@@ -1,0 +1,462 @@
+{
+  "_doc": "One entry per repo. flow: 'backend' (local test \u2192 alpha \u2192 main/beta \u2192 release), 'mobile' (simulator \u2192 PR to main \u2192 beta; ships with the app release train), 'lib' (publish; no envs). service: the release unit the board groups by. aliases: how ticket titles name it. main: where ticket PRs go. prod: the release PR base. alpha: 'alpha-pr' (a <branch>-alpha PR into alpha; merging it deploys), 'cb-deploy' (comment `cb deploy` on the PR builds it on alpha), or 'none'. beta: merging to main deploys the beta environment (so 'test in main' happens on beta).",
+  "cb-auth": {
+    "path": "~/Documents/projects/chalkboard/chalkboardHQ/cb-auth",
+    "owner": "ChalkboardHQ",
+    "service": "auth",
+    "aliases": [
+      "cb-auth",
+      "[auth]"
+    ],
+    "main": "master",
+    "prod": "master",
+    "alpha": "none",
+    "beta": true,
+    "flow": "backend"
+  },
+  "cb-backoffice": {
+    "path": "~/Documents/projects/chalkboard/chalkboardHQ/cb-backoffice",
+    "owner": "ChalkboardHQ",
+    "service": "backoffice",
+    "aliases": [
+      "cb-backoffice",
+      "[backoffice]"
+    ],
+    "main": "main",
+    "prod": "main",
+    "alpha": "alpha-pr",
+    "beta": true,
+    "flow": "backend"
+  },
+  "cb-ci-cd-workflows": {
+    "path": "~/Documents/projects/chalkboard/chalkboardHQ/cb-ci-cd-workflows",
+    "owner": "ChalkboardHQ",
+    "service": "ci-cd-workflows",
+    "aliases": [
+      "cb-ci-cd-workflows",
+      "[ci-cd-workflows]"
+    ],
+    "main": "master",
+    "prod": "master",
+    "alpha": "none",
+    "beta": false,
+    "flow": "backend"
+  },
+  "cb-cli": {
+    "path": "~/Documents/projects/chalkboard/chalkboardHQ/cb-cli",
+    "owner": "ChalkboardHQ",
+    "service": "cli",
+    "aliases": [
+      "cb-cli",
+      "[cli]"
+    ],
+    "main": "main",
+    "prod": "main",
+    "alpha": "none",
+    "beta": false,
+    "flow": "backend"
+  },
+  "cb-dfs-api": {
+    "path": "~/Documents/projects/chalkboard/chalkboardHQ/cb-dfs-api",
+    "owner": "ChalkboardHQ",
+    "service": "dfs-api",
+    "aliases": [
+      "cb-dfs-api",
+      "[dfs-api]"
+    ],
+    "main": "main",
+    "prod": "master",
+    "alpha": "alpha-pr",
+    "beta": true,
+    "flow": "backend"
+  },
+  "cb-firebase-syncer": {
+    "path": "~/Documents/projects/chalkboard/chalkboardHQ/cb-firebase-syncer",
+    "owner": "ChalkboardHQ",
+    "service": "firebase-syncer",
+    "aliases": [
+      "cb-firebase-syncer",
+      "[firebase-syncer]"
+    ],
+    "main": "main",
+    "prod": "master",
+    "alpha": "alpha-pr",
+    "beta": true,
+    "flow": "backend"
+  },
+  "cb-hooks": {
+    "path": "~/Documents/projects/chalkboard/chalkboardHQ/cb-hooks",
+    "owner": "ChalkboardHQ",
+    "service": "hooks",
+    "aliases": [
+      "cb-hooks",
+      "[hooks]"
+    ],
+    "main": "main",
+    "prod": "master",
+    "alpha": "alpha-pr",
+    "beta": true,
+    "flow": "backend"
+  },
+  "cb-migrations": {
+    "path": "~/Documents/projects/chalkboard/chalkboardHQ/cb-migrations",
+    "owner": "ChalkboardHQ",
+    "service": "migrations",
+    "aliases": [
+      "[migrations]",
+      "cb-migrations",
+      "migrations"
+    ],
+    "main": "main",
+    "prod": "master",
+    "alpha": "alpha-pr",
+    "beta": true,
+    "flow": "backend"
+  },
+  "cb-packs-be": {
+    "path": "~/Documents/projects/chalkboard/chalkboardHQ/cb-packs-be",
+    "owner": "ChalkboardHQ",
+    "service": "packs-be",
+    "aliases": [
+      "cb-packs-be",
+      "[packs-be]"
+    ],
+    "main": "main",
+    "prod": "main",
+    "alpha": "none",
+    "beta": true,
+    "flow": "backend"
+  },
+  "cb-payments-api": {
+    "path": "~/Documents/projects/chalkboard/chalkboardHQ/cb-payments-api",
+    "owner": "ChalkboardHQ",
+    "service": "payments-api",
+    "aliases": [
+      "cb-payments-api",
+      "[payments-api]"
+    ],
+    "main": "main",
+    "prod": "master",
+    "alpha": "alpha-pr",
+    "beta": true,
+    "flow": "backend"
+  },
+  "cb-recommendation-engine": {
+    "path": "~/Documents/projects/chalkboard/chalkboardHQ/cb-recommendation-engine",
+    "owner": "ChalkboardHQ",
+    "service": "recommendation-engine",
+    "aliases": [
+      "cb-recommendation-engine",
+      "[recommendation-engine]"
+    ],
+    "main": "main",
+    "prod": "main",
+    "alpha": "alpha-pr",
+    "beta": true,
+    "flow": "backend"
+  },
+  "cb-recommendations-handler": {
+    "path": "~/Documents/projects/chalkboard/chalkboardHQ/cb-recommendations-handler",
+    "owner": "ChalkboardHQ",
+    "service": "recommendations-handler",
+    "aliases": [
+      "cb-recommendations-handler",
+      "[recommendations-handler]"
+    ],
+    "main": "main",
+    "prod": "master",
+    "alpha": "alpha-pr",
+    "beta": true,
+    "flow": "backend"
+  },
+  "cb-shared-libs": {
+    "path": "~/Documents/projects/chalkboard/chalkboardHQ/cb-shared-libs",
+    "owner": "ChalkboardHQ",
+    "service": "shared-libs",
+    "aliases": [
+      "cb-shared-libs",
+      "[shared-libs]"
+    ],
+    "main": "main",
+    "prod": "main",
+    "alpha": "none",
+    "beta": false,
+    "flow": "backend"
+  },
+  "cb-sport-image-processing": {
+    "path": "~/Documents/projects/chalkboard/chalkboardHQ/cb-sport-image-processing",
+    "owner": "ChalkboardHQ",
+    "service": "sport-image-processing",
+    "aliases": [
+      "cb-sport-image-processing",
+      "[sport-image-processing]"
+    ],
+    "main": "main",
+    "prod": "main",
+    "alpha": "none",
+    "beta": false,
+    "flow": "backend"
+  },
+  "cb-users-api": {
+    "path": "~/Documents/projects/chalkboard/chalkboardHQ/cb-users-api",
+    "owner": "ChalkboardHQ",
+    "service": "users-api",
+    "aliases": [
+      "cb-users-api",
+      "[users-api]"
+    ],
+    "main": "main",
+    "prod": "main",
+    "alpha": "alpha-pr",
+    "beta": true,
+    "flow": "backend"
+  },
+  "cb-wasm-plugins": {
+    "path": "~/Documents/projects/chalkboard/chalkboardHQ/cb-wasm-plugins",
+    "owner": "ChalkboardHQ",
+    "service": "wasm-plugins",
+    "aliases": [
+      "cb-wasm-plugins",
+      "[wasm-plugins]"
+    ],
+    "main": "main",
+    "prod": "master",
+    "alpha": "none",
+    "beta": false,
+    "flow": "backend"
+  },
+  "chalkboard-adminpanel": {
+    "path": "~/Documents/projects/chalkboard/chalkboardHQ/chalkboard-adminpanel",
+    "owner": "ChalkboardHQ",
+    "service": "adminpanel",
+    "aliases": [
+      "[admin]",
+      "[adminpanel]",
+      "admin panel",
+      "adminpanel",
+      "chalkboard-adminpanel"
+    ],
+    "main": "main",
+    "prod": "master",
+    "alpha": "alpha-pr",
+    "beta": true,
+    "flow": "backend"
+  },
+  "chalkboard-links": {
+    "path": "~/Documents/projects/chalkboard/chalkboardHQ/chalkboard-links",
+    "owner": "ChalkboardHQ",
+    "service": "chalkboard-links",
+    "aliases": [
+      "chalkboard-links",
+      "[chalkboard-links]"
+    ],
+    "main": "alpha",
+    "prod": "master",
+    "alpha": "alpha-pr",
+    "beta": true,
+    "flow": "backend"
+  },
+  "chalkboard-payments": {
+    "path": "~/Documents/projects/chalkboard/chalkboardHQ/chalkboard-payments",
+    "owner": "ChalkboardHQ",
+    "service": "chalkboard-payments",
+    "aliases": [
+      "chalkboard-payments",
+      "[chalkboard-payments]"
+    ],
+    "main": "main",
+    "prod": "main",
+    "alpha": "alpha-pr",
+    "beta": true,
+    "flow": "backend"
+  },
+  "claude-skills": {
+    "path": "~/Documents/projects/chalkboard/chalkboardHQ/claude-skills",
+    "owner": "ChalkboardHQ",
+    "service": "claude-skills",
+    "aliases": [
+      "claude-skills",
+      "[claude-skills]"
+    ],
+    "main": "master",
+    "prod": "master",
+    "alpha": "none",
+    "beta": false,
+    "flow": "backend"
+  },
+  "docker-list": {
+    "path": "~/Documents/projects/chalkboard/chalkboardHQ/docker-list",
+    "owner": "ChalkboardHQ",
+    "service": "docker-list",
+    "aliases": [
+      "docker-list",
+      "[docker-list]"
+    ],
+    "main": "master",
+    "prod": "master",
+    "alpha": "none",
+    "beta": false,
+    "flow": "backend"
+  },
+  "documentation": {
+    "path": "~/Documents/projects/chalkboard/chalkboardHQ/documentation",
+    "owner": "ChalkboardHQ",
+    "service": "documentation",
+    "aliases": [
+      "documentation",
+      "[documentation]"
+    ],
+    "main": "master",
+    "prod": "master",
+    "alpha": "none",
+    "beta": false,
+    "flow": "backend"
+  },
+  "infra": {
+    "path": "~/Documents/projects/chalkboard/chalkboardHQ/infra",
+    "owner": "ChalkboardHQ",
+    "service": "infra",
+    "aliases": [
+      "[infra]",
+      "infra"
+    ],
+    "main": "master",
+    "prod": "master",
+    "alpha": "none",
+    "beta": true,
+    "flow": "backend"
+  },
+  "infra-modules-github": {
+    "path": "~/Documents/projects/chalkboard/chalkboardHQ/infra-modules-github",
+    "owner": "ChalkboardHQ",
+    "service": "infra-modules-github",
+    "aliases": [
+      "infra-modules-github",
+      "[infra-modules-github]"
+    ],
+    "main": "main",
+    "prod": "main",
+    "alpha": "none",
+    "beta": false,
+    "flow": "backend"
+  },
+  "proto-auth": {
+    "path": "~/Documents/projects/chalkboard/chalkboardHQ/proto-auth",
+    "owner": "ChalkboardHQ",
+    "service": "proto-auth",
+    "aliases": [
+      "proto-auth",
+      "[proto-auth]"
+    ],
+    "main": "master",
+    "prod": "master",
+    "alpha": "none",
+    "beta": false,
+    "flow": "backend"
+  },
+  "rmq-queue-contracts": {
+    "path": "~/Documents/projects/chalkboard/chalkboardHQ/rmq-queue-contracts",
+    "owner": "cb-libs",
+    "service": "rmq-queue-contracts",
+    "aliases": [
+      "rmq-queue-contracts",
+      "[rmq-queue-contracts]"
+    ],
+    "main": "main",
+    "prod": "main",
+    "alpha": "none",
+    "beta": false,
+    "flow": "backend"
+  },
+  "taild-mobile": {
+    "path": "~/Documents/projects/chalkboard/chalkboardHQ/taild-mobile",
+    "owner": "ChalkboardHQ",
+    "service": "mobile",
+    "aliases": [
+      "[mobile]",
+      "app",
+      "mobile",
+      "taild-mobile"
+    ],
+    "main": "main",
+    "prod": "master",
+    "alpha": "cb-deploy",
+    "beta": true,
+    "flow": "mobile"
+  },
+  "constants": {
+    "path": "~/Documents/projects/chalkboard/cb-libs/constants",
+    "owner": "cb-libs",
+    "service": "lib:constants",
+    "aliases": [
+      "constants",
+      "[constants]"
+    ],
+    "main": "main",
+    "prod": "main",
+    "alpha": "none",
+    "beta": false,
+    "library": true,
+    "flow": "lib"
+  },
+  "microservice-transport": {
+    "path": "~/Documents/projects/chalkboard/cb-libs/microservice-transport",
+    "owner": "cb-libs",
+    "service": "lib:microservice-transport",
+    "aliases": [
+      "microservice-transport",
+      "[microservice-transport]"
+    ],
+    "main": "main",
+    "prod": "main",
+    "alpha": "none",
+    "beta": false,
+    "library": true,
+    "flow": "lib"
+  },
+  "middlewares": {
+    "path": "~/Documents/projects/chalkboard/cb-libs/middlewares",
+    "owner": "cb-libs",
+    "service": "lib:middlewares",
+    "aliases": [
+      "middlewares",
+      "[middlewares]"
+    ],
+    "main": "main",
+    "prod": "main",
+    "alpha": "none",
+    "beta": false,
+    "library": true,
+    "flow": "lib"
+  },
+  "models": {
+    "path": "~/Documents/projects/chalkboard/cb-libs/models",
+    "owner": "cb-libs",
+    "service": "lib:models",
+    "aliases": [
+      "models",
+      "[models]"
+    ],
+    "main": "main",
+    "prod": "main",
+    "alpha": "none",
+    "beta": false,
+    "library": true,
+    "flow": "lib"
+  },
+  "recommendations": {
+    "path": "~/Documents/projects/chalkboard/cb-libs/recommendations",
+    "owner": "cb-libs",
+    "service": "lib:recommendations",
+    "aliases": [
+      "recommendations",
+      "[recommendations]"
+    ],
+    "main": "main",
+    "prod": "main",
+    "alpha": "none",
+    "beta": false,
+    "library": true,
+    "flow": "lib"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "_doc": "linear_sync: when true, `pipe set` also moves the Linear status for stages that name one in stages.json (In Progress, Code Review, In QA, Ready for Production, Done). project: each queen's limits (max of its tickets in flight at once; days in one stage before it checks on the shepherd). work_dir: where bots start (a folder Claude Code already trusts, so they don't stop on its trust prompt).",
+  "user": "Dylan",
+  "linear_sync": false,
+  "project": {
+    "max_active": 2,
+    "stuck_days": 2
+  },
+  "work_dir": "~/Documents/projects/chalkboard",
+  "linear_team": "Platform",
+  "notion_parent": ""
+}

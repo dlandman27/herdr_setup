@@ -1,0 +1,1105 @@
+#!/usr/bin/env python3
+"""pipe: the pipeline ledger. One JSON file per ticket in ~/.claude/pipeline/tickets/.
+
+The Herdr board (mods/pipeline-board), the ticket window (mods/pipeline-agents, pr-review)
+and every pipeline bot read and write tickets through this command. Run `pipe help`.
+"""
+import fcntl, html, json, os, re, shlex, subprocess, sys, time
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
+
+ROOT = os.environ.get("PIPELINE_ROOT", os.path.expanduser("~/.claude/pipeline"))
+TICKETS = os.path.join(ROOT, "tickets")
+ARCHIVE = os.path.join(TICKETS, "archive")
+PROJECTS = os.path.join(ROOT, "projects")
+MEMORY = os.path.join(ROOT, "memory")
+ROLES_DIR = os.path.join(ROOT, "roles")
+ROLES = ["shepherd", "builder", "qa", "release", "monitor"]
+# Bee names per job: each job has its look (mods/pipeline-board/bees/build.py, which writes
+# robots/<slug>.svg for every name here; keep its NAMES in step). The board shows the job; the name
+# tells two bees of one job apart.
+ROBOTS = {
+    "shepherd": ["Clover", "Hazel", "Mabel", "Poppy", "Juniper"],
+    "builder": ["Buzz", "Bumble", "Waxwing", "Honeycomb", "Pollen", "Nectar", "Drizzle", "Hexley", "Bramble", "Fuzz"],
+    "qa": ["Stinger", "Sentry", "Warden", "Keeper"],
+    "release": ["Zephyr", "Swift", "Comet"],
+    "monitor": ["Lookout"],
+}
+# Queens, one per project, in the order projects get them: each has a headshot in
+# mods/pipeline-board/queens/<slug>.svg (queens/build.py).
+QUEENS = ["Cleopatra", "Elizabeth I", "Nefertiti", "Snow Queen", "Victoria", "Queen of Hearts", "Boudica",
+          "Catherine the Great", "Titania", "Marie Antoinette", "Isabella", "Guinevere"]
+# Bots run in auto mode: a permission prompt would stall them with nobody watching.
+# Bots skip Dylan's personal Claude mods (CLAUDE_CODE_PLUGIN_DIRS: helix spinner, dashboard, notepad…).
+BOT = ["claude", "--permission-mode", "auto", "--settings", os.path.expanduser("~/.claude/pipeline/bot-settings.json")]
+
+
+def now():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+
+
+def die(msg, code=1):
+    print(f"pipe: {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
+def load_json(name):
+    with open(os.path.join(ROOT, name)) as f:
+        return json.load(f)
+
+
+def stages():
+    return load_json("stages.json")["stages"]
+
+
+def repos():
+    return {k: v for k, v in load_json("repos.json").items() if not k.startswith("_")}
+
+
+def norm_id(i):
+    i = i.strip().upper()
+    if not re.fullmatch(r"[A-Z][A-Z0-9]*-\d+", i):
+        die(f"not a ticket id: {i}")
+    return i
+
+
+def path(i):
+    return os.path.join(TICKETS, f"{i}.json")
+
+
+@contextmanager
+def locked():
+    os.makedirs(TICKETS, exist_ok=True)
+    with open(os.path.join(TICKETS, ".lock"), "w") as lk:
+        fcntl.flock(lk, fcntl.LOCK_EX)
+        yield
+
+
+def read(i, must=True):
+    try:
+        with open(path(i)) as f:
+            return json.load(f)
+    except FileNotFoundError:
+        if must:
+            die(f"{i} is not tracked (pipe start {i} first)")
+        return None
+
+
+def write(t):
+    t["updated"] = now()
+    tmp = path(t["id"]) + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(t, f, indent=2)
+        f.write("\n")
+    os.replace(tmp, path(t["id"]))
+
+
+@contextmanager
+def ticket(i, must=True):
+    """Read-modify-write one ticket under the ledger lock."""
+    with locked():
+        t = read(i, must)
+        yield t
+        if t is not None:
+            write(t)
+
+
+def opts(args, flags, multi=()):
+    """Split --flag value pairs out of args. flags: names taking a value; multi: repeatable."""
+    out, rest, it = {m: [] for m in multi}, [], iter(args)
+    for a in it:
+        if a.startswith("--") and a[2:] in flags + list(multi):
+            k = a[2:]
+            try:
+                v = next(it)
+            except StopIteration:
+                die(f"--{k} needs a value")
+            if k in multi:
+                out[k].append(v)
+            else:
+                out[k] = v
+        elif a.startswith("--") and "=" in a and a[2:].split("=", 1)[0] in flags:
+            k, v = a[2:].split("=", 1)
+            out[k] = v
+        else:
+            rest.append(a)
+    return out, rest
+
+
+def run(cmd, **kw):
+    return subprocess.run(cmd, capture_output=True, text=True, **kw)
+
+
+def hc(*args):
+    return run(["hc", *args])
+
+
+def live_terminals():
+    r = hc("ls", "--json")
+    try:
+        data = json.loads(r.stdout or "[]")
+    except json.JSONDecodeError:
+        return {}
+    items = data.get("terminals", data) if isinstance(data, dict) else data
+    return {x.get("address") or x.get("id"): x for x in items if isinstance(x, dict)}
+
+
+def linear_key():
+    k = os.environ.get("LINEAR_API_KEY")
+    if k:
+        return k
+    for svc in ("herdr-linear", "linear-api-key"):
+        r = run(["security", "find-generic-password", "-s", svc, "-w"])
+        if r.returncode == 0 and r.stdout.strip():
+            return r.stdout.strip()
+    return None
+
+
+def linear(query, variables=None):
+    import ssl, urllib.request
+    key = linear_key()
+    if not key:
+        die("no Linear key: add one to the keychain as herdr-linear")
+    req = urllib.request.Request(
+        "https://api.linear.app/graphql",
+        data=json.dumps({"query": query, "variables": variables or {}}).encode(),
+        headers={"Content-Type": "application/json", "Authorization": key},
+    )
+    # python.org builds ship without CA certs unless "Install Certificates" was run: use macOS's bundle.
+    ctx = ssl.create_default_context(cafile="/etc/ssl/cert.pem" if os.path.exists("/etc/ssl/cert.pem") else None)
+    with urllib.request.urlopen(req, timeout=20, context=ctx) as r:
+        j = json.load(r)
+    if j.get("errors"):
+        die("Linear: " + j["errors"][0].get("message", "error"))
+    return j["data"]
+
+
+def config():
+    try:
+        return load_json("config.json")
+    except FileNotFoundError:
+        return {}
+
+
+# ── projects ────────────────────────────────────────────────────────────────
+
+DONE_TYPES = {"completed", "canceled", "duplicate"}
+LOG_KEEP = 200  # the board shows each step's history from it
+# A hive's life, before and after its Linear tickets exist. The queen moves it along; Dylan approves
+# at each *-approval phase.
+HIVE_PHASES = ["prd", "prd-review", "prd-approval", "tech", "tech-review", "tech-approval",
+               "breakdown", "breakdown-approval", "creating", "building", "done"]
+
+
+def slug(name):
+    return re.sub(r"[^a-z0-9]+", "-", (name or "").lower()).strip("-")
+
+
+def milestone_rank(name):
+    """M0, M1 … in number order, then anything else (e.g. "Old plan: …") by name."""
+    m = re.match(r"M(\d+)\b", name or "")
+    return (int(m.group(1)) if m else 10**6, name or "")
+
+
+def parse_time(s):
+    return datetime.fromisoformat(s.replace("Z", "+00:00"))
+
+
+def plan_project(project, ledger, state, cfg, stage_phase, at):
+    """What a project needs next, from Linear's project + the ledger. Pure: no I/O.
+
+    The queen acts on `start` and `stuck`; the board draws the hive from `tickets` and `milestones`."""
+    issues = project.get("issues", {}).get("nodes", [])
+    led = {t["id"]: t for t in ledger}
+    max_active = cfg.get("max_active", 2)
+    stuck_days = cfg.get("stuck_days", 2)
+
+    def finished(i, state_type):
+        t = led.get(i)
+        return state_type in DONE_TYPES or bool(t and stage_phase.get(t.get("stage")) == "shipped")
+
+    def blockers(x, open_only=True):
+        return [r["issue"]["identifier"] for r in x.get("inverseRelations", {}).get("nodes", [])
+                if r.get("type") == "blocks"
+                and not (open_only and finished(r["issue"]["identifier"], (r["issue"].get("state") or {}).get("type")))]
+
+    def milestone(x):
+        return (x.get("projectMilestone") or {}).get("name")
+
+    def mine(x):
+        return bool((x.get("assignee") or {}).get("isMe"))
+
+    def card(x):
+        return {"id": x["identifier"], "title": x["title"], "milestone": milestone(x),
+                "unblocks": [y["identifier"] for y in issues if x["identifier"] in blockers(y, open_only=False)]}
+
+    done = {x["identifier"] for x in issues if finished(x["identifier"], x["state"]["type"])}
+    open_ = [x for x in issues if x["identifier"] not in done]
+
+    def started(x):
+        return x["identifier"] in led or x["state"]["type"] == "started"
+
+    active = [x["identifier"] for x in open_ if started(x) and mine(x)]
+    blocked = [{"id": x["identifier"], "title": x["title"], "by": blockers(x)} for x in open_ if blockers(x)]
+    priority = lambda x: x.get("priority") or 5  # Linear: 0 = none, 1 urgent … 4 low
+    number = lambda x: int(x["identifier"].split("-")[1])
+    startable = sorted((x for x in open_ if not started(x) and mine(x)
+                        and x["state"]["type"] in ("backlog", "unstarted", "triage") and not blockers(x)),
+                       key=lambda x: (milestone_rank(milestone(x)), priority(x), number(x)))
+
+    stuck = []
+    for x in open_:
+        t = led.get(x["identifier"])
+        if not t:
+            continue
+        since = next((h["at"] for h in reversed(t.get("history", [])) if h.get("stage") == t["stage"]), t.get("updated"))
+        if since and at - parse_time(since) > timedelta(days=stuck_days):
+            stuck.append({"id": x["identifier"], "stage": t["stage"], "days": (at - parse_time(since)).days})
+
+    room = max(0, max_active - len(active))
+    names = sorted({m["name"] for m in project.get("projectMilestones", {}).get("nodes", [])} | {milestone(x) for x in issues if milestone(x)},
+                   key=milestone_rank)
+    milestones = [{"name": n, "done": sum(1 for x in issues if milestone(x) == n and x["identifier"] in done),
+                   "total": sum(1 for x in issues if milestone(x) == n)} for n in names]
+    tickets = [{"id": x["identifier"], "title": x["title"], "url": x.get("url"), "milestone": milestone(x),
+                "state": x["state"]["name"], "type": x["state"]["type"], "mine": mine(x),
+                "done": x["identifier"] in done, "blockedBy": blockers(x)}
+               for x in sorted(issues, key=lambda x: (milestone_rank(milestone(x)), number(x)))]
+    return {
+        "project": project.get("name"), "slug": slug(project.get("name")), "updated": at.isoformat(),
+        "lead": state.get("lead"), "queen": state.get("queen"), "paused": bool(state.get("paused")), "log": state.get("log", [])[-LOG_KEEP:],
+        "phase": state.get("phase", "building"), "idea": state.get("idea"), "docs": state.get("docs", {}),
+        "linear": state.get("linear"), "needs": state.get("needs"),
+        "milestones": [m for m in milestones if m["total"]],
+        "active": active, "blocked": blocked, "startable": [x["identifier"] for x in startable], "stuck": stuck,
+        "next": card(startable[0]) if startable else None,
+        "start": [] if state.get("paused") else [card(x) for x in startable[:room]],
+        "tickets": tickets,
+    }
+
+
+# ── commands ────────────────────────────────────────────────────────────────
+
+
+def cmd_stages(args):
+    """stages                       print stages.json (the board checks pipe runs with this)"""
+    print(json.dumps(load_json("stages.json"), indent=2))
+
+
+def cmd_start(args):
+    """start ID [--title T] [--url U] [--service S] [--repo R]   track a ticket (idempotent)"""
+    o, rest = opts(args, ["title", "url", "service", "repo"])
+    if not rest:
+        die("usage: pipe start ID [--title T] [--url U] [--service S] [--repo R]")
+    i = norm_id(rest[0])
+    with locked():
+        t = read(i, must=False)
+        fresh = t is None
+        if fresh:
+            t = {"id": i, "title": "", "url": "", "stage": "starting", "created": now(), "history": [{"stage": "starting", "at": now()}],
+                 "prs": [], "agents": {}, "robots": {}, "sessions": {}}
+        for k in ("title", "url", "service", "repo"):
+            if o.get(k):
+                t[k] = o[k]
+        if o.get("repo") and not o.get("service"):
+            t["service"] = repos().get(o["repo"], {}).get("service", t.get("service"))
+        write(t)
+    print(json.dumps(t, indent=2))
+
+
+def set_stage(t, stage, note=None, sync=True):
+    st = stages()
+    if stage not in st:
+        die(f"unknown stage {stage!r}; see pipe stages")
+    prev = t.get("stage")
+    t["stage"] = stage
+    entry = {"stage": stage, "at": now()}
+    if note:
+        entry["note"] = note
+        t["note"] = note
+    elif stage != prev:
+        t.pop("note", None)
+    t.setdefault("history", []).append(entry)
+    info = st[stage]
+    # A ✋ stage is itself the ask: it shows in Needs you until the stage moves on.
+    if info.get("you"):
+        t["needs"] = {"text": info.get("ask", info.get("label", stage)), "at": now(), "auto": True}
+    elif (t.get("needs") or {}).get("auto"):
+        t.pop("needs", None)
+    if sync and info.get("linear") and (config().get("linear_sync") or info.get("linear_always")):
+        # Try twice; if Linear still refuses, say so on the ticket instead of failing silently
+        # (a ticket left In Review keeps everything it blocks blocked).
+        for attempt in (1, 2):
+            try:
+                linear_status(t["id"], info["linear"])
+                t.pop("linear_error", None)
+                break
+            except (SystemExit, OSError) as e:
+                if attempt == 2:
+                    t["linear_error"] = f"couldn't move Linear to {info['linear']}: {e}"
+                    t["note"] = f"Linear still needs moving to {info['linear']} (pipe linear {t['id']} \"{info['linear']}\")"
+                    print(f"pipe: warning: {t['linear_error']}", file=sys.stderr)
+                else:
+                    time.sleep(2)
+
+
+def cmd_set(args):
+    """set ID STAGE [--note N]     move a ticket to a stage"""
+    o, rest = opts(args, ["note"])
+    if len(rest) < 2:
+        die("usage: pipe set ID STAGE [--note N]")
+    i = norm_id(rest[0])
+    with ticket(i) as t:
+        set_stage(t, rest[1], o.get("note"))
+    print(f"{i} → {rest[1]}")
+
+
+def cmd_note(args):
+    """note ID TEXT                 the card's one-line status"""
+    if len(args) < 2:
+        die("usage: pipe note ID TEXT")
+    i = norm_id(args[0])
+    with ticket(i) as t:
+        t["note"] = " ".join(args[1:])
+    print(f"{i}: noted")
+
+
+def cmd_need(args):
+    """need ID TEXT [--option A]... ask Dylan something (Needs you strip; answer comes by hc send)"""
+    o, rest = opts(args, ["from"], multi=["option"])
+    if len(rest) < 2:
+        die("usage: pipe need ID TEXT [--option A] [--option B] [--from TERMINAL]")
+    i = norm_id(rest[0])
+    with ticket(i) as t:
+        t["needs"] = {"text": " ".join(rest[1:]), "at": now()}
+        if o["option"]:
+            t["needs"]["options"] = o["option"]
+        if o.get("from"):  # the session that asked: the board answers it and opens it
+            t["needs"]["from"] = o["from"]
+        t.setdefault("history", []).append({"stage": t["stage"], "at": now(), "note": "asked: " + t["needs"]["text"]})
+    print(f"{i}: needs you")
+
+
+def cmd_clear(args):
+    """clear ID                     clear what the ticket needs from Dylan"""
+    if not args:
+        die("usage: pipe clear ID")
+    i = norm_id(args[0])
+    with ticket(i) as t:
+        t.pop("needs", None)
+    print(f"{i}: cleared")
+
+
+FIELDS = {"title", "url", "repo", "service", "branch", "base", "worktree", "version", "release", "doc"}
+
+
+def cmd_field(args):
+    """field ID key=value...        set fields: title url repo service branch base worktree version release doc
+                                   (repos: for multi-repo tickets, field ID repos=a,b)"""
+    if len(args) < 2:
+        die("usage: pipe field ID key=value ...")
+    i = norm_id(args[0])
+    with ticket(i) as t:
+        for kv in args[1:]:
+            if "=" not in kv:
+                die(f"not key=value: {kv}")
+            k, v = kv.split("=", 1)
+            if k == "repos":
+                t["repos"] = [x for x in v.split(",") if x]
+            elif k in FIELDS:
+                if v:
+                    t[k] = v
+                else:
+                    t.pop(k, None)
+                if k == "repo" and v and "service" not in t:
+                    t["service"] = repos().get(v, {}).get("service")
+            elif k.startswith("worktrees."):
+                t.setdefault("worktrees", {})[k.split(".", 1)[1]] = v
+            else:
+                die(f"unknown field {k}")
+    print(f"{i}: updated")
+
+
+def pr_meta(url):
+    r = run(["gh", "pr", "view", url, "--json", "baseRefName,headRefName,number,state"])
+    return json.loads(r.stdout) if r.returncode == 0 else {}
+
+
+def cmd_pr(args):
+    """pr ID URL [--base B] [--kind code|alpha|release]   record a PR on the ticket"""
+    o, rest = opts(args, ["base", "kind"])
+    if len(rest) < 2:
+        die("usage: pipe pr ID URL [--base B] [--kind code|alpha|release]")
+    i, url = norm_id(rest[0]), rest[1].rstrip("/")
+    if not re.match(r"https://github\.com/[^/]+/[^/]+/pull/\d+$", url):
+        die(f"not a PR url: {url}")
+    meta = {} if o.get("base") else pr_meta(url)
+    base = o.get("base") or meta.get("baseRefName")
+    kind = o.get("kind") or ("alpha" if base == "alpha" else "release" if (meta.get("headRefName") or "").startswith("release") else "code")
+    with ticket(i) as t:
+        prs = t.setdefault("prs", [])
+        cur = next((p for p in prs if p["url"] == url), None)
+        if cur is None:
+            cur = {"url": url}
+            prs.append(cur)
+        cur.update({k: v for k, v in {"base": base, "kind": kind, "branch": meta.get("headRefName")}.items() if v})
+    print(f"{i}: {url} ({kind} → {base})")
+
+
+def taken_robots(role):
+    used = set()
+    for n in os.listdir(TICKETS) if os.path.isdir(TICKETS) else []:
+        if n.endswith(".json"):
+            try:
+                with open(os.path.join(TICKETS, n)) as f:
+                    t = json.load(f)
+            except (OSError, json.JSONDecodeError):
+                continue
+            if t.get("stage") != "released" and t.get("robots", {}).get(role):
+                used.add(t["robots"][role])
+    return used
+
+
+def pick_robot(role, t):
+    if t.get("robots", {}).get(role):
+        return t["robots"][role]
+    pool = ROBOTS.get(role, ["Buzz"])
+    used = taken_robots(role)
+    for name in pool:
+        if name not in used:
+            return name
+    n = 2
+    while True:
+        for name in pool:
+            if f"{name} {n}" not in used:
+                return f"{name} {n}"
+        n += 1
+
+
+def claude_session_of(address):
+    """The Claude Code session id running in a terminal, from ~/.claude/sessions/<pid>.json."""
+    r = hc("get", address, "--json")
+    try:
+        g = json.loads(r.stdout)
+    except json.JSONDecodeError:
+        return None, None
+    pids = [g.get("pid"), (g.get("foreground") or {}).get("pid")]
+    cwd = (g.get("foreground") or {}).get("cwd") or g.get("cwd")
+    for pid in filter(None, pids):
+        try:
+            with open(os.path.expanduser(f"~/.claude/sessions/{pid}.json")) as f:
+                return json.load(f).get("sessionId"), cwd
+        except (OSError, json.JSONDecodeError):
+            continue
+    return None, cwd
+
+
+def register(i, role, address, robot=None):
+    if role not in ROLES:
+        die(f"unknown role {role}; one of {', '.join(ROLES)}")
+    with ticket(i) as t:
+        name = robot or pick_robot(role, t)
+        t.setdefault("agents", {})[role] = address
+        t.setdefault("robots", {})[role] = name
+        s = t.setdefault("sessions", {}).setdefault(role, {})
+        s["robot"] = name
+    hc("label", address, f"pipe.ticket={i}", f"pipe.role={role}", f"pipe.robot={name}")
+    return name
+
+
+def cmd_agent(args):
+    """agent ID ROLE [--terminal T] [--robot NAME]   register a terminal (default: you) as the ticket's ROLE bot"""
+    o, rest = opts(args, ["terminal", "robot"])
+    if len(rest) < 2:
+        die("usage: pipe agent ID ROLE [--terminal T]")
+    i, role = norm_id(rest[0]), rest[1]
+    address = o.get("terminal") or os.environ.get("HC_TERMINAL_ID")
+    if not address:
+        die("no terminal: pass --terminal or run inside herdr-core ($HC_TERMINAL_ID)")
+    name = register(i, role, address, o.get("robot"))
+    print(json.dumps({"ticket": i, "role": role, "terminal": address, "robot": name}))
+
+
+def role_brief(role):
+    p = os.path.join(ROLES_DIR, f"{role}.md")
+    try:
+        with open(p) as f:
+            return f.read().strip()
+    except FileNotFoundError:
+        return ""
+
+
+def cmd_spawn(args):
+    """spawn ID ROLE --cwd DIR [--name N] TASK   start a bot (Claude, auto mode) for the ticket as your child"""
+    o, rest = opts(args, ["cwd", "name", "robot"])
+    if len(rest) < 3 or not o.get("cwd"):
+        die("usage: pipe spawn ID ROLE --cwd DIR TASK")
+    i, role, task = norm_id(rest[0]), rest[1], " ".join(rest[2:])
+    t = read(i)
+    old = t.get("agents", {}).get(role)
+    if old and old in live_terminals():
+        die(f"{i} already has a live {role}: {old} (pipe retire {i} {role} first, or hc send {old})")
+    me = os.environ.get("HC_TERMINAL_ID")
+    brief = role_brief(role)
+    header = (f"You are the {role} bot for {i} ({t.get('title', '')}) in Dylan's ticket pipeline. "
+              f"Ledger: `pipe show {i}`.")
+    if me:
+        header += f" Your shepherd is terminal {me}: report to it with `hc send {me} \"…\"` when done or stuck."
+    remembered = memory_for(t, role)
+    recall = ("## What earlier bots learned (read first; add to it when you finish: `pipe memory add …`)\n" + remembered) if remembered else ""
+    first = "\n\n".join(x for x in [header, brief, recall, "## Your task\n" + task] if x)
+    name = o.get("name") or f"{i.lower()}-{role}"
+    labels = ["--label", f"pipe.ticket={i}", "--label", f"pipe.role={role}"]
+    # herdr-core starts programs without the user's shell setup (claude, gh and nvm's node live
+    # on PATH only after ~/.zshrc), so bots start through an interactive login zsh.
+    shell = ["zsh", "-lic", 'exec "$@"', "zsh"]
+    r = hc("run", "--bg", "--json", "--name", name, "--cwd", os.path.expanduser(o["cwd"]), *labels, *shell, *BOT, first)
+    if r.returncode != 0:
+        die((r.stderr or r.stdout).strip() or "hc run failed")
+    try:
+        info = json.loads(r.stdout)
+    except json.JSONDecodeError:
+        info = {}
+    address = info.get("address") or info.get("terminal") or info.get("id")
+    if not address:
+        die("hc run gave no address: " + r.stdout.strip())
+    robot = register(i, role, address, o.get("robot"))
+    with ticket(i) as t:
+        t["sessions"][role]["cwd"] = os.path.expanduser(o["cwd"])
+    fm = info.get("first_message") or {}
+    print(json.dumps({"ticket": i, "role": role, "terminal": address, "robot": robot, "task_sent": fm.get("sent", True)}))
+
+
+def cmd_kickoff(args):
+    """kickoff ID [--title T] [--url U]   track the ticket and start its shepherd (the queen's way to start work)"""
+    o, rest = opts(args, ["title", "url"])
+    if not rest:
+        die("usage: pipe kickoff ID [--title T] [--url U]")
+    i = norm_id(rest[0])
+    with locked():
+        t = read(i, must=False) or {"id": i, "title": "", "url": "", "stage": "starting", "created": now(),
+                                    "history": [], "prs": [], "agents": {}, "robots": {}, "sessions": {}}
+        for k in ("title", "url"):
+            if o.get(k):
+                t[k] = o[k]
+        t.pop("needs", None)
+        set_stage(t, "starting")
+        write(t)
+    shell = ["zsh", "-lic", 'exec "$@"', "zsh"]  # same login shell as cmd_spawn: claude lives on the zshrc PATH
+    work = os.path.expanduser(config().get("work_dir", "~/Documents/projects/chalkboard"))  # trusted by Claude Code: no trust prompt
+    r = hc("run", "--bg", "--json", "--outlive-parent", "--name", i.lower(), "--cwd", work, *shell, *BOT, f"/shepherd {i}")
+    if r.returncode != 0:
+        die((r.stderr or r.stdout).strip() or "hc run failed")
+    try:
+        info = json.loads(r.stdout)
+    except json.JSONDecodeError:
+        info = {}
+    print(json.dumps({"ticket": i, "terminal": info.get("address") or info.get("terminal") or info.get("id")}))
+
+
+def cmd_retire(args):
+    """retire ID ROLE [--keep]       end a bot (its session id is kept so it can be resumed)"""
+    o, rest = opts(args, [])
+    keep = "--keep" in rest
+    rest = [x for x in rest if x != "--keep"]
+    if len(rest) < 2:
+        die("usage: pipe retire ID ROLE [--keep]")
+    i, role = norm_id(rest[0]), rest[1]
+    t = read(i)
+    addr = t.get("agents", {}).get(role)
+    if not addr:
+        die(f"{i} has no {role}")
+    sid, cwd = claude_session_of(addr)
+    with ticket(i) as t:
+        s = t.setdefault("sessions", {}).setdefault(role, {})
+        if sid:
+            s["id"] = sid
+        if cwd:
+            s.setdefault("cwd", cwd)
+        t["agents"].pop(role, None)
+    if not keep:
+        hc("kill", addr)
+    print(f"{i}: {role} retired ({addr}{', session ' + sid if sid else ''})")
+
+
+def cmd_draft(args):
+    """draft ID --channel C [--thread-of WHAT] --text T   a Slack message for Dylan to copy"""
+    o, rest = opts(args, ["channel", "thread-of", "text"])
+    if not rest or not o.get("channel") or not o.get("text"):
+        die("usage: pipe draft ID --channel C [--thread-of WHAT] --text T")
+    i = norm_id(rest[0])
+    with ticket(i) as t:
+        t["draft"] = {"channel": o["channel"].lstrip("#"), "text": o["text"], "at": now()}
+        if o.get("thread-of"):
+            t["draft"]["thread"] = o["thread-of"]
+    print(f"{i}: draft saved")
+
+
+def cmd_copy(args):
+    """copy ID                      put the ticket's Slack draft on the clipboard (HTML + plain text)"""
+    if not args:
+        die("usage: pipe copy ID")
+    i = norm_id(args[0])
+    d = read(i).get("draft")
+    if not d:
+        die(f"{i} has no draft")
+    text = d["text"]
+    if re.search(r"<(a|br|b|strong|i|em|p|meta)\b", text, re.I):
+        plain = html.unescape(re.sub(r"<br\s*/?>", "\n", re.sub(r"<a [^>]*href=\"([^\"]+)\"[^>]*>(.*?)</a>", r"\2 (\1)", text)))
+        plain = re.sub(r"<[^>]+>", "", plain)
+        hexhtml = text.encode().hex()
+        script = (f'set the clipboard to {{«class HTML»:«data HTML{hexhtml}», string:{json.dumps(plain)}}}')
+        r = run(["osascript", "-e", script])
+        if r.returncode != 0:
+            r = run(["pbcopy"], input=plain)
+    else:
+        r = run(["pbcopy"], input=text)
+    if r.returncode != 0:
+        die(r.stderr.strip() or "copy failed")
+    print(f"{i}: draft copied")
+
+
+def linear_status(i, status):
+    d = linear("query($id:String!){ issue(id:$id){ id team { states { nodes { id name } } } } }", {"id": i})
+    issue = d["issue"]
+    match = next((s for s in issue["team"]["states"]["nodes"] if s["name"].lower() == status.lower()), None)
+    if not match:
+        die(f"no Linear status {status!r} on {i}'s team")
+    linear("mutation($id:String!,$s:String!){ issueUpdate(id:$id, input:{stateId:$s}){ success } }", {"id": issue["id"], "s": match["id"]})
+
+
+def cmd_linear(args):
+    """linear ID STATUS             set the Linear status (e.g. "In Progress", "Code Review")"""
+    if len(args) < 2:
+        die("usage: pipe linear ID STATUS")
+    i = norm_id(args[0])
+    linear_status(i, " ".join(args[1:]))
+    print(f"{i}: Linear → {' '.join(args[1:])}")
+
+
+def cmd_issue(args):
+    """issue ID                     the Linear issue: title, status, description, comments, branch (JSON)"""
+    if not args:
+        die("usage: pipe issue ID")
+    i = norm_id(args[0])
+    d = linear("""query($id:String!){ issue(id:$id){ identifier title url description branchName estimate
+      state { name type } project { name } labels { nodes { name } } assignee { name }
+      comments(first:50){ nodes { body createdAt user { name } } }
+      relations { nodes { type relatedIssue { identifier title state { name } } } } } }""", {"id": i})
+    print(json.dumps(d["issue"], indent=2))
+
+
+PROJECT_QUERY = """query($name: String!) { projects(first: 1, filter: { name: { eq: $name } }) { nodes { id name
+  projectMilestones(first: 20) { nodes { name } }
+  issues(first: 100) { nodes { identifier title url priority state { name type } projectMilestone { name } assignee { isMe }
+    inverseRelations(first: 10) { nodes { type issue { identifier state { type } } } } } } } } }"""
+
+
+def fetch_project(name, must=True):
+    nodes = linear(PROJECT_QUERY, {"name": name})["projects"]["nodes"]
+    if not nodes:
+        if must:
+            die(f"no Linear project named {name!r}")
+        return None
+    return nodes[0]
+
+
+def pick_queen(state):
+    """The project's queen name: kept once given, else the first not held by another project."""
+    if state.get("queen"):
+        return state["queen"]
+    used = set()
+    for n in os.listdir(PROJECTS) if os.path.isdir(PROJECTS) else []:
+        if n.endswith(".json") and n != f"{state.get('slug') or slug(state.get('project', ''))}.json":
+            try:
+                with open(os.path.join(PROJECTS, n)) as f:
+                    q = json.load(f).get("queen")
+            except (OSError, json.JSONDecodeError):
+                continue
+            if q:
+                used.add(q)
+    n = 1
+    while True:
+        for name in QUEENS:
+            cand = name if n == 1 else f"{name} {n}"
+            if cand not in used:
+                return cand
+        n += 1
+
+
+def hive_path(name):
+    return os.path.join(PROJECTS, f"{slug(name)}.json")
+
+
+def read_hive(name):
+    try:
+        with open(hive_path(name)) as f:
+            return json.load(f)
+    except (FileNotFoundError, json.JSONDecodeError):
+        return None
+
+
+def write_hive(h):
+    os.makedirs(PROJECTS, exist_ok=True)
+    out = hive_path(h["project"])
+    tmp = out + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(h, f, indent=2)
+        f.write("\n")
+    os.replace(tmp, out)
+
+
+def cmd_project(args):
+    """project NAME [--lead T] [--log TEXT] [--pause|--resume]   the project's plan for its queen and hive (JSON; saved in projects/)"""
+    o, rest = opts(args, ["lead", "log"])
+    flags = {a for a in rest if a in ("--pause", "--resume")}
+    rest = [a for a in rest if a not in flags]
+    if not rest:
+        die('usage: pipe project "Project name" [--lead TERMINAL] [--log TEXT] [--pause|--resume]')
+    name = " ".join(rest)
+    state = read_hive(name) or {}
+    # A new hive has no Linear project until its breakdown is approved and created.
+    proj = fetch_project(state.get("linear") or name, must=not state.get("phase") or state["phase"] in ("building", "done"))
+    if proj is None:
+        proj = {"name": state.get("project", name), "projectMilestones": {"nodes": []}, "issues": {"nodes": []}}
+    os.makedirs(PROJECTS, exist_ok=True)
+    out = hive_path(state.get("project", name))
+    with locked():
+        state = read_hive(name) or {}
+        state.setdefault("project", name)
+        state["queen"] = pick_queen(state)
+        if o.get("lead"):
+            state["lead"] = o["lead"]
+        if o.get("log"):
+            state["log"] = (state.get("log", []) + [{"at": now(), "text": o["log"], "phase": state.get("phase", "building")}])[-LOG_KEEP:]
+        if "--pause" in flags:
+            state["paused"] = True
+        if "--resume" in flags:
+            state["paused"] = False
+        phase = {k: v.get("phase") for k, v in stages().items()}
+        plan = plan_project(proj, all_tickets(), state, config().get("project", {}), phase, parse_time(now()))
+        plan["project"] = state.get("project", name)  # the hive's own name, even before Linear has it
+        plan["slug"] = slug(plan["project"])
+        tmp = out + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(plan, f, indent=2)
+            f.write("\n")
+        os.replace(tmp, out)
+    print(json.dumps(plan, indent=2))
+
+
+def cmd_hive(args):
+    """hive new NAME --idea TEXT | set NAME [--phase P] [--prd URL] [--tech URL] [--breakdown URL] [--linear NAME] |
+  need NAME TEXT [--option A]... [--from T] | clear NAME | log NAME TEXT | ls   a project's life before and around its tickets"""
+    if not args:
+        die("usage: pipe hive new|set|need|clear|ls …")
+    sub, rest = args[0], args[1:]
+    if sub == "ls":
+        out = []
+        for n in sorted(os.listdir(PROJECTS)) if os.path.isdir(PROJECTS) else []:
+            if n.endswith(".json"):
+                try:
+                    with open(os.path.join(PROJECTS, n)) as f:
+                        h = json.load(f)
+                    out.append({k: h.get(k) for k in ("project", "queen", "phase", "lead", "needs", "docs", "linear")})
+                except (OSError, json.JSONDecodeError):
+                    pass
+        print(json.dumps(out, indent=2))
+        return
+    o, rest = opts(rest, ["idea", "phase", "prd", "tech", "breakdown", "linear", "from"], multi=["option"])
+    if not rest:
+        die(f"usage: pipe hive {sub} NAME …")
+    name = rest[0] if sub != "need" else rest[0]
+    with locked():
+        h = read_hive(name)
+        if sub == "new":
+            if h:
+                die(f"a hive named {h['project']!r} already exists")
+            if not o.get("idea"):
+                die('usage: pipe hive new NAME --idea "what it should do"')
+            h = {"project": name, "slug": slug(name), "queen": pick_queen({"project": name}), "phase": "prd", "idea": o["idea"], "created": now(), "docs": {},
+                 "log": [{"at": now(), "text": "Hive started from Dylan's idea", "phase": "idea"}], "tickets": [], "milestones": []}
+        elif not h:
+            die(f"no hive named {name!r} (pipe hive ls)")
+        elif sub == "set":
+            if o.get("phase"):
+                if o["phase"] not in HIVE_PHASES:
+                    die(f"phase must be one of {', '.join(HIVE_PHASES)}")
+                h.setdefault("log", []).append({"at": now(), "text": f"Moved on to {o['phase']}", "phase": h.get("phase", "building")})
+                h["phase"] = o["phase"]
+            for k in ("prd", "tech", "breakdown"):
+                if o.get(k):
+                    h.setdefault("docs", {})[k] = o[k]
+            if o.get("linear"):
+                h["linear"] = o["linear"]
+        elif sub == "need":
+            if len(rest) < 2:
+                die("usage: pipe hive need NAME TEXT [--option A] [--from TERMINAL]")
+            h["needs"] = {"text": " ".join(rest[1:]), "at": now()}
+            if o["option"]:
+                h["needs"]["options"] = o["option"]
+            if o.get("from"):
+                h["needs"]["from"] = o["from"]
+        elif sub == "clear":
+            h.pop("needs", None)
+        elif sub == "log":
+            if len(rest) < 2:
+                die("usage: pipe hive log NAME TEXT")
+            h.setdefault("log", []).append({"at": now(), "text": " ".join(rest[1:]), "phase": h.get("phase", "building")})
+        else:
+            die(f"unknown: pipe hive {sub}")
+        h["log"] = h.get("log", [])[-LOG_KEEP:]
+        write_hive(h)
+    print(json.dumps({k: h.get(k) for k in ("project", "phase", "needs", "docs")}))
+
+
+CONFIG_KEYS = {"notion_parent", "linear_team"}
+
+
+def cmd_config(args):
+    """config KEY [VALUE]           read or set a setting the queens keep (notion_parent, linear_team)"""
+    if not args or args[0] not in CONFIG_KEYS:
+        die(f"usage: pipe config {'|'.join(sorted(CONFIG_KEYS))} [VALUE]")
+    if len(args) == 1:
+        print(config().get(args[0], ""))
+        return
+    with locked():
+        c = config()
+        c[args[0]] = " ".join(args[1:])
+        p = os.path.join(ROOT, "config.json")
+        with open(p + ".tmp", "w") as f:
+            json.dump(c, f, indent=2)
+            f.write("\n")
+        os.replace(p + ".tmp", os.path.realpath(p))
+    print(f"{args[0]} = {' '.join(args[1:])}")
+
+
+# ── memory ──────────────────────────────────────────────────────────────────
+# What bots learn, kept between tickets: one markdown file per repo, per project and per role,
+# each with three sections. Bots read it before they start (cmd_spawn puts it in their brief)
+# and add to it when they finish. Plain files under memory/, readable and editable by hand.
+
+MEMORY_KINDS = ("repo", "project", "role")
+MEMORY_SECTIONS = {"knowledge": "Codebase knowledge", "patterns": "Team patterns", "learnings": "Task learnings"}
+MEMORY_KEEP = {"knowledge": 60, "patterns": 40, "learnings": 40}  # oldest bullets drop off past these
+
+
+def memory_path(kind, name):
+    return os.path.join(MEMORY, f"{kind}s", f"{slug(name)}.md")
+
+
+def read_memory(kind, name):
+    """{section key: [bullet lines]} for one memory file (empty when there's none yet)."""
+    out = {k: [] for k in MEMORY_SECTIONS}
+    try:
+        with open(memory_path(kind, name)) as f:
+            text = f.read()
+    except FileNotFoundError:
+        return out
+    current = None
+    titles = {v: k for k, v in MEMORY_SECTIONS.items()}
+    for line in text.splitlines():
+        if line.startswith("## "):
+            current = titles.get(line[3:].strip())
+        elif current and line.startswith("- "):
+            out[current].append(line[2:].strip())
+    return out
+
+
+def write_memory(kind, name, sections):
+    os.makedirs(os.path.dirname(memory_path(kind, name)), exist_ok=True)
+    lines = [f"# {name}", ""]
+    for key, title in MEMORY_SECTIONS.items():
+        lines += [f"## {title}", ""] + [f"- {b}" for b in sections[key][-MEMORY_KEEP[key]:]] + [""]
+    tmp = memory_path(kind, name) + ".tmp"
+    with open(tmp, "w") as f:
+        f.write("\n".join(lines))
+    os.replace(tmp, memory_path(kind, name))
+
+
+def _same(a, b):
+    norm = lambda x: re.sub(r"^\[[^\]]*\]\s*", "", x).strip().lower().rstrip(".")
+    return norm(a) == norm(b)
+
+
+def add_memory(kind, name, section, text, ticket=None):
+    """Adds one bullet; returns False when the same thing is already remembered."""
+    sections = read_memory(kind, name)
+    text = " ".join(text.split())
+    if any(_same(b, text) for b in sections[section]):
+        return False
+    stamp = now()[:10] + (f" {ticket}" if ticket else "")
+    sections[section].append(f"[{stamp}] {text}")
+    write_memory(kind, name, sections)
+    return True
+
+
+def render_memory(kind, name):
+    sec = read_memory(kind, name)
+    if not any(sec.values()):
+        return ""
+    parts = [f"### {kind.title()}: {name}"]
+    for key, title in MEMORY_SECTIONS.items():
+        if sec[key]:
+            parts.append(f"{title}:\n" + "\n".join(f"- {b}" for b in sec[key]))
+    return "\n".join(parts)
+
+
+def project_of(ticket_id):
+    for n in sorted(os.listdir(PROJECTS)) if os.path.isdir(PROJECTS) else []:
+        if n.endswith(".json"):
+            try:
+                with open(os.path.join(PROJECTS, n)) as f:
+                    p = json.load(f)
+            except (OSError, json.JSONDecodeError):
+                continue
+            if any(x.get("id") == ticket_id for x in p.get("tickets", [])):
+                return p.get("project")
+    return None
+
+
+def memory_for(t, role=None, limit=8000):
+    """Everything remembered that bears on this ticket: its repos, its project, the role's patterns."""
+    blocks = [render_memory("repo", r) for r in (t.get("repos") or ([t["repo"]] if t.get("repo") else []))]
+    proj = project_of(t["id"])
+    if proj:
+        blocks.append(render_memory("project", proj))
+    if role:
+        blocks.append(render_memory("role", role))
+    text = "\n\n".join(b for b in blocks if b)
+    return text if len(text) <= limit else text[:limit] + "\n…(trimmed; `pipe memory show` for the rest)"
+
+
+def cmd_memory(args):
+    """memory for ID [--role R] | show repo|project|role NAME | add repo|project|role NAME --section knowledge|patterns|learnings [--ticket ID] TEXT
+                                   what bots learned, kept between tickets (memory/<kind>s/<name>.md)"""
+    if not args:
+        die("usage: pipe memory for|show|add …")
+    sub, rest = args[0], args[1:]
+    o, rest = opts(rest, ["section", "ticket", "role"])
+    if sub == "for":
+        if not rest:
+            die("usage: pipe memory for ID [--role R]")
+        text = memory_for(read(norm_id(rest[0])), o.get("role"))
+        print(text or "Nothing remembered for this ticket's repos or project yet.")
+        return
+    if len(rest) < 2 or rest[0] not in MEMORY_KINDS:
+        die(f"usage: pipe memory {sub} repo|project|role NAME …")
+    kind, name = rest[0], rest[1]
+    if sub == "show":
+        print(render_memory(kind, name) or f"Nothing remembered for {kind} {name} yet.")
+    elif sub == "add":
+        if o.get("section") not in MEMORY_SECTIONS or len(rest) < 3:
+            die(f"usage: pipe memory add {kind} NAME --section knowledge|patterns|learnings [--ticket ID] TEXT")
+        added = add_memory(kind, name, o["section"], " ".join(rest[2:]), norm_id(o["ticket"]) if o.get("ticket") else None)
+        print("remembered" if added else "already remembered")
+    else:
+        die(f"unknown: pipe memory {sub}")
+
+
+def cmd_queen(args):
+    """queen ID                     the terminal of the queen leading the ticket's project (empty if none)"""
+    if not args:
+        die("usage: pipe queen ID")
+    i = norm_id(args[0])
+    for n in sorted(os.listdir(PROJECTS)) if os.path.isdir(PROJECTS) else []:
+        if not n.endswith(".json"):
+            continue
+        try:
+            with open(os.path.join(PROJECTS, n)) as f:
+                p = json.load(f)
+        except (OSError, json.JSONDecodeError):
+            continue
+        if any(t.get("id") == i for t in p.get("tickets", [])) and p.get("lead") and p["lead"] in live_terminals():
+            print(p["lead"])
+            return
+    print("")
+
+
+def cmd_show(args):
+    """show ID                      the ticket's ledger entry (JSON)"""
+    if not args:
+        die("usage: pipe show ID")
+    print(json.dumps(read(norm_id(args[0])), indent=2))
+
+
+def all_tickets():
+    out = []
+    for n in sorted(os.listdir(TICKETS)) if os.path.isdir(TICKETS) else []:
+        if n.endswith(".json"):
+            try:
+                with open(os.path.join(TICKETS, n)) as f:
+                    out.append(json.load(f))
+            except (OSError, json.JSONDecodeError):
+                pass
+    return out
+
+
+def cmd_ls(args):
+    """ls [--json]                  every tracked ticket"""
+    ts = all_tickets()
+    if "--json" in args:
+        print(json.dumps(ts, indent=2))
+        return
+    st = stages()
+    live = live_terminals()
+    for t in sorted(ts, key=lambda x: x.get("updated", ""), reverse=True):
+        bots = " ".join(f"{r}:{a}{'' if a in live else '✗'}" for r, a in t.get("agents", {}).items())
+        need = f"  ✋ {t['needs']['text']}" if t.get("needs") else ""
+        print(f"{t['id']:10} {st.get(t['stage'], {}).get('label', t['stage']):20} {t.get('title', '')[:50]:50} {bots}{need}")
+
+
+def cmd_archive(args):
+    """archive ID                   move a finished ticket out of the board"""
+    if not args:
+        die("usage: pipe archive ID")
+    i = norm_id(args[0])
+    with locked():
+        read(i)
+        os.makedirs(ARCHIVE, exist_ok=True)
+        os.replace(path(i), os.path.join(ARCHIVE, f"{i}.json"))
+    print(f"{i}: archived")
+
+
+def cmd_repo(args):
+    """repo NAME|TITLE              repos.json entry for a repo name, or the repo a ticket title names"""
+    if not args:
+        die("usage: pipe repo NAME|TITLE")
+    q = " ".join(args)
+    rs = repos()
+    if q in rs:
+        print(json.dumps({q: rs[q]}, indent=2))
+        return
+    low = q.lower()
+    hits = {}
+    for name, r in rs.items():
+        for a in [name, r.get("service"), *r.get("aliases", [])]:
+            if a and (low.startswith(f"{a.lower()}:") or low.startswith(f"{a.lower()} ") or f" {a.lower()}:" in low or f" {a.lower()} " in f" {low} "):
+                hits[name] = r
+    print(json.dumps(hits, indent=2))
+
+
+def cmd_help(args=None):
+    print("pipe: the pipeline ledger (~/.claude/pipeline). Commands:\n")
+    for name, fn in COMMANDS.items():
+        if fn.__doc__:
+            print("  " + fn.__doc__.strip().replace("\n", "\n  "))
+    print("\nStages: " + ", ".join(stages()))
+
+
+COMMANDS = {
+    "stages": cmd_stages, "start": cmd_start, "set": cmd_set, "note": cmd_note, "need": cmd_need,
+    "clear": cmd_clear, "field": cmd_field, "pr": cmd_pr, "agent": cmd_agent, "spawn": cmd_spawn,
+    "kickoff": cmd_kickoff, "retire": cmd_retire, "draft": cmd_draft, "copy": cmd_copy, "linear": cmd_linear, "issue": cmd_issue, "project": cmd_project, "hive": cmd_hive, "config": cmd_config, "memory": cmd_memory, "queen": cmd_queen,
+    "show": cmd_show, "ls": cmd_ls, "archive": cmd_archive, "repo": cmd_repo, "help": cmd_help,
+}
+
+if __name__ == "__main__":
+    a = sys.argv[1:]
+    if not a or a[0] in ("-h", "--help"):
+        cmd_help()
+        sys.exit(0)
+    fn = COMMANDS.get(a[0])
+    if not fn:
+        die(f"unknown command {a[0]}; pipe help")
+    fn(a[1:])

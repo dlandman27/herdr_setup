@@ -1,0 +1,185 @@
+{
+  "_doc": "Ticket stages for the pipeline. phase = board column. you = the stage waits on Dylan (shows in Needs you; `ask` is what the strip says). Stages without a phase (paused, blocked, waiting-game) keep the column of the last real stage. Backend: building \u2192 testing-local \u2192 ci-running \u2192 review-alpha-pr (you merge) \u2192 deploying-alpha \u2192 qa-alpha \u2192 awaiting-approvals \u2192 ready-to-merge (you) \u2192 deploying-beta \u2192 qa-beta \u2192 ready-for-prod \u2192 release. Mobile: building \u2192 testing-local (simulator) \u2192 ci-running \u2192 [qa-alpha via `cb deploy` if not flagged] \u2192 awaiting-approvals \u2192 ready-to-merge (you) \u2192 deploying-beta \u2192 test-beta-build (you) \u2192 in-app-release. linear_always: this stage moves the Linear status even with linear_sync off (Released \u2192 Done, so blocked tickets free up).",
+  "phases": [
+    {
+      "key": "todo",
+      "label": "Todo"
+    },
+    {
+      "key": "build",
+      "label": "Build"
+    },
+    {
+      "key": "alpha",
+      "label": "Alpha"
+    },
+    {
+      "key": "beta",
+      "label": "Main (beta)"
+    },
+    {
+      "key": "ready",
+      "label": "Ready for Prod"
+    },
+    {
+      "key": "preparing",
+      "label": "Preparing"
+    },
+    {
+      "key": "ship",
+      "label": "Ship"
+    },
+    {
+      "key": "releasing",
+      "label": "Releasing"
+    },
+    {
+      "key": "shipped",
+      "label": "Shipped"
+    }
+  ],
+  "stages": {
+    "starting": {
+      "phase": "build",
+      "label": "Starting",
+      "linear": "In Progress"
+    },
+    "scoping": {
+      "phase": "build",
+      "label": "Scoping"
+    },
+    "building": {
+      "phase": "build",
+      "label": "Building",
+      "linear": "In Progress"
+    },
+    "testing-local": {
+      "phase": "build",
+      "label": "Testing locally",
+      "linear": "In Progress"
+    },
+    "self-review": {
+      "phase": "build",
+      "label": "Self-review"
+    },
+    "ci-running": {
+      "phase": "build",
+      "label": "CI running"
+    },
+    "ci-failing": {
+      "phase": "build",
+      "label": "CI failing"
+    },
+    "review-alpha-pr": {
+      "phase": "alpha",
+      "label": "Merge to alpha",
+      "you": true,
+      "ask": "Review and merge the alpha PR",
+      "linear": "Code Review"
+    },
+    "deploying-alpha": {
+      "phase": "alpha",
+      "label": "Deploying alpha"
+    },
+    "qa-alpha": {
+      "phase": "alpha",
+      "label": "Testing in alpha"
+    },
+    "qa-alpha-failed": {
+      "phase": "alpha",
+      "label": "Alpha QA failed"
+    },
+    "alpha-verified": {
+      "phase": "alpha",
+      "label": "Alpha verified"
+    },
+    "awaiting-approvals": {
+      "phase": "alpha",
+      "label": "Awaiting approvals",
+      "linear": "Code Review"
+    },
+    "ready-to-merge": {
+      "phase": "alpha",
+      "label": "Ready to merge to main",
+      "you": true,
+      "ask": "Approved and green: merge to main?",
+      "linear": "Code Review"
+    },
+    "changes-requested": {
+      "phase": "alpha",
+      "label": "Changes requested"
+    },
+    "deploying-beta": {
+      "phase": "beta",
+      "label": "Deploying main \u2192 beta",
+      "linear": "In QA"
+    },
+    "qa-beta": {
+      "phase": "beta",
+      "label": "Testing main (beta)",
+      "linear": "In QA"
+    },
+    "qa-beta-failed": {
+      "phase": "beta",
+      "label": "Beta QA failed"
+    },
+    "beta-verified": {
+      "phase": "beta",
+      "label": "Main verified"
+    },
+    "test-beta-build": {
+      "phase": "beta",
+      "label": "Test the beta build",
+      "you": true,
+      "ask": "Test it on the beta app build (TestFlight / Firebase)",
+      "linear": "In QA"
+    },
+    "ready-for-prod": {
+      "phase": "ready",
+      "label": "Ready for prod",
+      "linear": "Ready for Production"
+    },
+    "preparing": {
+      "phase": "preparing",
+      "label": "Preparing release"
+    },
+    "ready-to-ship": {
+      "phase": "ship",
+      "label": "Ready to ship",
+      "you": true,
+      "ask": "Ready to release"
+    },
+    "shipping": {
+      "phase": "releasing",
+      "label": "Shipping"
+    },
+    "monitoring": {
+      "phase": "releasing",
+      "label": "Monitoring prod"
+    },
+    "released": {
+      "phase": "shipped",
+      "label": "Released",
+      "linear": "Done",
+      "linear_always": true
+    },
+    "in-app-release": {
+      "phase": "shipped",
+      "label": "In the app release",
+      "linear": "Ready for Production"
+    },
+    "paused": {
+      "label": "Paused"
+    },
+    "blocked": {
+      "label": "Blocked"
+    },
+    "waiting-game": {
+      "label": "Waiting on QA"
+    },
+    "escalated": {
+      "phase": "releasing",
+      "label": "Escalated"
+    }
+  }
+}

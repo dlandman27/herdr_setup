@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""ship: release a prod PR, the step that is Dylan's (the board's Release button, two clicks).
+
+  ship --pr URL [--lead TERMINAL] ID...
+
+A final check first: the PR must be open, mergeable, approved and green, and its branch current
+with its base. A branch that has fallen behind is updated (gh pr update-branch) and the tickets go
+back to preparing: exit 3, "not shipped: …", so the captain re-checks the updated branch. Anything
+else that isn't ready: exit 1 with why. Otherwise the PR is merged (repos.json prodMerge: merge,
+squash or rebase; default merge), the tickets move to shipping and the release captain is told to
+follow the rollout.
+"""
+import json, os, re, subprocess, sys
+
+PIPE = os.path.join(os.path.dirname(os.path.realpath(__file__)), "pipe")
+ROOT = os.environ.get("PIPELINE_ROOT", os.path.expanduser("~/.claude/pipeline"))
+
+
+def run(cmd):
+    return subprocess.run(cmd, capture_output=True, text=True)
+
+
+def pipe(*a):
+    return run([PIPE, *a])
+
+
+def main(argv):
+    pr, lead, ids, it = None, None, [], iter(argv)
+    for a in it:
+        if a == "--pr":
+            pr = next(it, None)
+        elif a == "--lead":
+            lead = next(it, None)
+        else:
+            ids.append(a.upper())
+    if not pr or not ids:
+        print("usage: ship --pr URL [--lead TERMINAL] ID...", file=sys.stderr)
+        return 2
+    m = re.match(r"https://github\.com/([^/]+)/([^/]+)/pull/(\d+)", pr)
+    if not m:
+        print(f"not a PR url: {pr}", file=sys.stderr)
+        return 2
+    repo = m.group(2)
+    v = run(["gh", "pr", "view", pr, "--json", "state,mergeable,mergeStateStatus,reviewDecision,baseRefName,headRefName,statusCheckRollup,isDraft,number"])
+    if v.returncode != 0:
+        print(f"gh: {v.stderr.strip()}")
+        return 1
+    p = json.loads(v.stdout)
+
+    if p["state"] == "MERGED":
+        note = f"#{p['number']} already merged"
+    else:
+        if p["state"] != "OPEN":
+            print(f"not shipped: #{p['number']} is {p['state'].lower()}")
+            return 1
+        if p.get("isDraft"):
+            print(f"not shipped: #{p['number']} is a draft")
+            return 1
+        checks = p.get("statusCheckRollup") or []
+        failing = [c.get("name") or c.get("context") for c in checks
+                   if (c.get("conclusion") or c.get("state") or "").upper() in ("FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED")]
+        pending = [c.get("name") or c.get("context") for c in checks
+                   if (c.get("status") or "").upper() in ("QUEUED", "IN_PROGRESS", "PENDING") or (c.get("state") or "").upper() == "PENDING"]
+        state = p.get("mergeStateStatus")
+        if state == "BEHIND":
+            u = run(["gh", "pr", "update-branch", pr])
+            for i in ids:
+                pipe("set", i, "preparing", "--note", f"#{p['number']} was behind {p['baseRefName']}; branch updated, re-check before shipping")
+            if lead:
+                run(["hc", "send", lead, f"Release blocked: {pr} was behind {p['baseRefName']}. "
+                     f"{'I updated the branch' if u.returncode == 0 else 'Updating it failed: ' + u.stderr.strip()}. "
+                     "Re-run the final diff check (the update may bring in commits that shouldn't ship), wait for CI, then `pipe set <ID> ready-to-ship` again."])
+            print(f"not shipped: branch was behind {p['baseRefName']}{' and was updated' if u.returncode == 0 else ''}")
+            return 3
+        if state == "DIRTY" or p.get("mergeable") == "CONFLICTING":
+            for i in ids:
+                pipe("set", i, "preparing", "--note", f"#{p['number']} has conflicts with {p['baseRefName']}")
+            if lead:
+                run(["hc", "send", lead, f"Release blocked: {pr} has merge conflicts with {p['baseRefName']}. Resolve them, re-check, then set ready-to-ship again."])
+            print(f"not shipped: conflicts with {p['baseRefName']}")
+            return 3
+        if failing:
+            print(f"not shipped: checks failing: {', '.join(failing[:5])}")
+            return 1
+        if pending:
+            print(f"not shipped: checks still running: {', '.join(pending[:5])}")
+            return 1
+        if p.get("reviewDecision") not in (None, "", "APPROVED"):
+            print(f"not shipped: review is {p['reviewDecision'].lower().replace('_', ' ')}")
+            return 1
+        try:
+            with open(os.path.join(ROOT, "repos.json")) as f:
+                method = json.load(f).get(repo, {}).get("prodMerge", "merge")
+        except (OSError, json.JSONDecodeError):
+            method = "merge"
+        r = run(["gh", "pr", "merge", pr, f"--{method}"])
+        if r.returncode != 0:
+            # gh can merge and still fail a local step; the PR's state is what counts.
+            again = run(["gh", "pr", "view", pr, "--json", "state", "--jq", ".state"])
+            if again.stdout.strip() != "MERGED":
+                print(f"merge failed: {(r.stderr or r.stdout).strip()}")
+                return 1
+        note = f"merged #{p['number']} into {p['baseRefName']}"
+
+    for i in ids:
+        pipe("set", i, "shipping", "--note", note)
+    if lead:
+        run(["hc", "send", lead, f"Dylan released {pr} ({note}) for {', '.join(ids)}. Follow the prod rollout: "
+             "set each ticket to monitoring once it deploys, watch for errors, then `pipe set <ID> released`."])
+    print(f"shipped: {note}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

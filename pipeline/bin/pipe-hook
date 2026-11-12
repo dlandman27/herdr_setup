@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""Claude Code hook: a pipeline bot waiting on Dylan raises a ✋ on the board, and loses it when answered.
+
+Installed for every Claude session (install.sh), but it only acts in terminals labelled by
+`pipe agent`/`pipe spawn` (pipe.ticket), so ordinary sessions are untouched. It doesn't rely on
+Herdr's agent status, which Claude Code doesn't always report.
+
+  PreToolUse AskUserQuestion   the question and its options
+  Notification                 a permission prompt or other dialog waiting in the session
+  Stop                         the turn ended on a question (last paragraph has a "?")
+  UserPromptSubmit / PostToolUse AskUserQuestion   answered: clear the ✋ this session raised
+"""
+import json, os, subprocess, sys
+
+PIPE = os.path.join(os.path.dirname(os.path.realpath(__file__)), "pipe")
+TICKETS = os.path.expanduser("~/.claude/pipeline/tickets")
+
+
+def labels(addr):
+    try:
+        out = subprocess.run(["hc", "get", addr, "--json"], capture_output=True, text=True, timeout=5).stdout
+        return json.loads(out).get("labels") or {}
+    except Exception:
+        return {}
+
+
+def current_need(tid):
+    try:
+        return json.load(open(os.path.join(TICKETS, f"{tid}.json"))).get("needs")
+    except Exception:
+        return None
+
+
+def raise_need(tid, addr, who, text, options=()):
+    need = current_need(tid)
+    # Never cover a real question or a ✋ stage: those come from the shepherd and the stages.
+    if need and need.get("from") != addr:
+        return
+    args = [PIPE, "need", tid, f"{who}: {text}", "--from", addr]
+    for o in list(options)[:3]:
+        args += ["--option", o]
+    subprocess.run(args, capture_output=True, timeout=10)
+
+
+def clear_need(tid, addr):
+    need = current_need(tid)
+    if need and need.get("from") == addr:
+        subprocess.run([PIPE, "clear", tid], capture_output=True, timeout=10)
+
+
+def last_question(transcript):
+    """The final paragraph of the last assistant message, if it asks something."""
+    try:
+        lines = open(transcript).read().splitlines()
+    except Exception:
+        return None
+    for line in reversed(lines):
+        try:
+            e = json.loads(line)
+        except Exception:
+            continue
+        if e.get("type") != "assistant":
+            continue
+        parts = (e.get("message") or {}).get("content") or []
+        text = "\n".join(p.get("text", "") for p in parts if isinstance(p, dict) and p.get("type") == "text").strip()
+        if not text:
+            continue
+        para = [p.strip() for p in text.split("\n\n") if p.strip()][-1]
+        return " ".join(para.split())[:300] if "?" in para else None
+    return None
+
+
+def main():
+    addr = os.environ.get("HC_TERMINAL_ID")
+    if not addr:
+        return
+    try:
+        ev = json.load(sys.stdin)
+    except Exception:
+        return
+    lab = labels(addr)
+    tid = lab.get("pipe.ticket")
+    if not tid:
+        return
+    who = lab.get("pipe.robot") or lab.get("pipe.role") or "bot"
+    name, tool = ev.get("hook_event_name"), ev.get("tool_name")
+
+    if name == "PreToolUse" and tool == "AskUserQuestion":
+        qs = (ev.get("tool_input") or {}).get("questions") or []
+        if qs:
+            q = qs[0]
+            raise_need(tid, addr, who, q.get("question", "has a question"), [o.get("label", "") for o in q.get("options", [])])
+    elif name == "PermissionRequest":
+        raise_need(tid, addr, who, f"wants permission for {tool or 'a tool'}")
+    elif name == "Notification":
+        kind = ev.get("notification_type", "")
+        if kind != "idle_prompt":  # idle is a bot waiting for its shepherd: normal
+            raise_need(tid, addr, who, ev.get("message") or "is waiting in its session")
+    elif name == "Stop" and not ev.get("stop_hook_active"):
+        q = last_question(ev.get("transcript_path", ""))
+        if q:
+            raise_need(tid, addr, who, q)
+    elif name == "UserPromptSubmit" or (name == "PostToolUse" and tool == "AskUserQuestion"):
+        clear_need(tid, addr)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception:
+        pass  # a hook must never get in the bot's way

@@ -1,0 +1,34 @@
+{
+  "global": {
+    "cmd-shift-c": "prompt-copy.copy",
+    "cmd-shift-x": "prompt-copy.cut",
+    "ctrl-shift-j": "claude-chat.swap",
+    "ctrl-shift-o": "view-toggle.toggle",
+    "cmd-escape": "pr-review.close"
+  },
+  "layout:main-chat": {
+    "cmd-1": "my-agents.agent1",
+    "cmd-2": "my-agents.agent2",
+    "cmd-3": "my-agents.agent3",
+    "cmd-4": "my-agents.agent4",
+    "cmd-5": "my-agents.agent5",
+    "cmd-6": "my-agents.agent6",
+    "cmd-7": "my-agents.agent7",
+    "cmd-8": "my-agents.agent8",
+    "cmd-9": "my-agents.agent9"
+  },
+  "layout:pipeline": {
+    "cmd-shift-f": "pr-review.find",
+    "alt-s": "pr-review.session",
+    "alt-c": "pr-review.changes",
+    "cmd-1": "pipeline-agents.agent1",
+    "cmd-2": "pipeline-agents.agent2",
+    "cmd-3": "pipeline-agents.agent3",
+    "cmd-4": "pipeline-agents.agent4",
+    "cmd-5": "pipeline-agents.agent5",
+    "cmd-6": "pipeline-agents.agent6",
+    "cmd-7": "pipeline-agents.agent7",
+    "cmd-8": "pipeline-agents.agent8",
+    "cmd-9": "pipeline-agents.agent9"
+  }
+}
