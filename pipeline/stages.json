@@ -46,7 +46,8 @@
     },
     "scoping": {
       "phase": "build",
-      "label": "Scoping"
+      "label": "Scoping",
+      "linear": "In Progress"
     },
     "building": {
       "phase": "build",
@@ -60,15 +61,18 @@
     },
     "self-review": {
       "phase": "build",
-      "label": "Self-review"
+      "label": "Self-review",
+      "linear": "In Progress"
     },
     "ci-running": {
       "phase": "build",
-      "label": "CI running"
+      "label": "CI running",
+      "linear": "In Progress"
     },
     "ci-failing": {
       "phase": "build",
-      "label": "CI failing"
+      "label": "CI failing",
+      "linear": "In Progress"
     },
     "review-alpha-pr": {
       "phase": "alpha",
@@ -79,19 +83,23 @@
     },
     "deploying-alpha": {
       "phase": "alpha",
-      "label": "Deploying alpha"
+      "label": "Deploying alpha",
+      "linear": "Code Review"
     },
     "qa-alpha": {
       "phase": "alpha",
-      "label": "Testing in alpha"
+      "label": "Testing in alpha",
+      "linear": "Code Review"
     },
     "qa-alpha-failed": {
       "phase": "alpha",
-      "label": "Alpha QA failed"
+      "label": "Alpha QA failed",
+      "linear": "Code Review"
     },
     "alpha-verified": {
       "phase": "alpha",
-      "label": "Alpha verified"
+      "label": "Alpha verified",
+      "linear": "Code Review"
     },
     "awaiting-approvals": {
       "phase": "alpha",
@@ -107,12 +115,13 @@
     },
     "changes-requested": {
       "phase": "alpha",
-      "label": "Changes requested"
+      "label": "Changes requested",
+      "linear": "Code Review"
     },
     "deploying-beta": {
       "phase": "beta",
       "label": "Deploying main \u2192 beta",
-      "linear": "In QA"
+      "linear": "Ready for QA"
     },
     "qa-beta": {
       "phase": "beta",
@@ -121,11 +130,13 @@
     },
     "qa-beta-failed": {
       "phase": "beta",
-      "label": "Beta QA failed"
+      "label": "Beta QA failed",
+      "linear": "In QA"
     },
     "beta-verified": {
       "phase": "beta",
-      "label": "Main verified"
+      "label": "Main verified",
+      "linear": "In QA"
     },
     "test-beta-build": {
       "phase": "beta",
@@ -141,21 +152,25 @@
     },
     "preparing": {
       "phase": "preparing",
-      "label": "Preparing release"
+      "label": "Preparing release",
+      "linear": "Ready for Production"
     },
     "ready-to-ship": {
       "phase": "ship",
       "label": "Ready to ship",
       "you": true,
-      "ask": "Ready to release"
+      "ask": "Ready to release",
+      "linear": "Ready for Production"
     },
     "shipping": {
       "phase": "releasing",
-      "label": "Shipping"
+      "label": "Shipping",
+      "linear": "in Release"
     },
     "monitoring": {
       "phase": "releasing",
-      "label": "Monitoring prod"
+      "label": "Monitoring prod",
+      "linear": "in Release"
     },
     "released": {
       "phase": "shipped",
@@ -166,7 +181,7 @@
     "in-app-release": {
       "phase": "shipped",
       "label": "In the app release",
-      "linear": "Ready for Production"
+      "linear": "in Release"
     },
     "paused": {
       "label": "Paused"

@@ -1,5 +1,5 @@
 // The board's look: shadcn/ui's neutral dark theme (ui.shadcn.com, v4), mapped onto the names the
-// board already uses. Surfaces and text come from shadcn; the status colors (one per pipeline
+// board already uses. docs/ui-system.md has the rules (which token for what). Surfaces and text come from shadcn; the status colors (one per pipeline
 // state) are the board's own and stay as they were. ui.js builds shadcn's components from these.
 export const O = {
   bg: "#0a0a0a",          // background
@@ -15,9 +15,21 @@ export const O = {
   mutedFg: "#a1a1a1",     // muted-foreground
   passive: "#737373",     // ring / disabled text
   primary: "#e5e5e5", primaryFg: "#171717",
+  rail: "#0f0f0f",         // the Hive sidebar's surface
+  borderStrong: "#ffffff40", // a hovered control's border
   working: "#60a5fa", needs: "#f06445", validating: "#facc15", review: "#f59e0b", ready: "#4ade80", failed: "#ff6467",
   violet: "#a78bfa",
+  // The hive's gold: queens, the queen button, project progress.
+  gold: "#f2b33d", goldHover: "#f7c562", goldFg: "#1a1206", goldMutedFg: "#4a3510", goldSoft: "#fff3d6", goldDeep: "#c98a1b",
 };
+
+// The one type scale. Everything uses these; nothing in between.
+//   xs: meta, mono IDs, labels, badges · sm: secondary text, buttons · base: body, rows
+//   md: card titles · lg: page titles · xl: big numbers
+export const T = { xs: 11, sm: 12, base: 13, md: 14, lg: 16, xl: 22 };
+// Corner radius: xs for swatches, sm for small controls and chips, md for buttons and inputs,
+// lg for cards and panels; round things use rounded_full().
+export const R = { xs: 2, sm: 6, md: 8, lg: 12 };
 export const SANS = "Geist";
 export const MONO = "Geist Mono";
 

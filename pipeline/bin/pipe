@@ -205,6 +205,18 @@ def parse_time(s):
     return datetime.fromisoformat(s.replace("Z", "+00:00"))
 
 
+def doc_links(text):
+    """Notion, Google Docs, Figma and Linear links in a description, with their link text: [(title, url)]."""
+    out, seen = [], set()
+    for title, url in re.findall(r"\[([^\]]+)\]\(<?(https?://[^)>\s]+)>?\)", text):
+        if url not in seen:
+            seen.add(url); out.append({"title": title, "url": url})
+    for url in re.findall(r"(?<![(<])(https?://(?:www\.)?(?:app\.)?(?:notion\.(?:so|com)|docs\.google\.com|figma\.com)/[^\s)>]+)", text):
+        if url not in seen:
+            seen.add(url); out.append({"title": url, "url": url})
+    return out
+
+
 def plan_project(project, ledger, state, cfg, stage_phase, at):
     """What a project needs next, from Linear's project + the ledger. Pure: no I/O.
 
@@ -270,6 +282,11 @@ def plan_project(project, ledger, state, cfg, stage_phase, at):
         "lead": state.get("lead"), "queen": state.get("queen"), "paused": bool(state.get("paused")), "log": state.get("log", [])[-LOG_KEEP:],
         "phase": state.get("phase", "building"), "idea": state.get("idea"), "docs": state.get("docs", {}),
         "linear": state.get("linear"), "needs": state.get("needs"),
+        # The spec as Linear has it: what the queen reads first (a project that joined mid-build has
+        # no PRD/tech plan of hers, only this and the docs it links).
+        "spec": {"url": project.get("url"), "summary": project.get("description"), "description": project.get("content"),
+                 "target": project.get("targetDate"), "links": doc_links(project.get("content") or project.get("description") or ""),
+                 "milestones": {m["name"]: m.get("description") for m in (project.get("projectMilestones") or {}).get("nodes", []) if m.get("description")}},
         "milestones": [m for m in milestones if m["total"]],
         "active": active, "blocked": blocked, "startable": [x["identifier"] for x in startable], "stuck": stuck,
         "next": card(startable[0]) if startable else None,
@@ -390,11 +407,11 @@ def cmd_clear(args):
     print(f"{i}: cleared")
 
 
-FIELDS = {"title", "url", "repo", "service", "branch", "base", "worktree", "version", "release", "doc"}
+FIELDS = {"title", "url", "repo", "service", "branch", "base", "worktree", "version", "release", "doc", "also_shipping", "announced"}
 
 
 def cmd_field(args):
-    """field ID key=value...        set fields: title url repo service branch base worktree version release doc
+    """field ID key=value...        set fields: title url repo service branch base worktree version release doc also_shipping announced
                                    (repos: for multi-repo tickets, field ID repos=a,b)"""
     if len(args) < 2:
         die("usage: pipe field ID key=value ...")
@@ -659,13 +676,21 @@ def cmd_copy(args):
     print(f"{i}: draft copied")
 
 
-def linear_status(i, status):
-    d = linear("query($id:String!){ issue(id:$id){ id team { states { nodes { id name } } } } }", {"id": i})
+def linear_status(i, status, force=False):
+    """Moves the issue to `status`. Returns the status it was in, or None when nothing changed: already
+    there, or closed (Done, Canceled, Duplicate), which the pipeline never reopens unless forced."""
+    d = linear("query($id:String!){ issue(id:$id){ id state { name type } team { states { nodes { id name } } } } }", {"id": i})
     issue = d["issue"]
     match = next((s for s in issue["team"]["states"]["nodes"] if s["name"].lower() == status.lower()), None)
     if not match:
         die(f"no Linear status {status!r} on {i}'s team")
+    cur = issue.get("state") or {}
+    if cur.get("name", "").lower() == status.lower():
+        return None
+    if cur.get("type") in DONE_TYPES and not force:
+        return None
     linear("mutation($id:String!,$s:String!){ issueUpdate(id:$id, input:{stateId:$s}){ success } }", {"id": issue["id"], "s": match["id"]})
+    return cur.get("name") or "?"
 
 
 def cmd_linear(args):
@@ -673,8 +698,36 @@ def cmd_linear(args):
     if len(args) < 2:
         die("usage: pipe linear ID STATUS")
     i = norm_id(args[0])
-    linear_status(i, " ".join(args[1:]))
-    print(f"{i}: Linear → {' '.join(args[1:])}")
+    was = linear_status(i, " ".join(args[1:]), force=True)
+    print(f"{i}: Linear → {' '.join(args[1:])}" + ("" if was else " (already there)"))
+
+
+def cmd_sync(args):
+    """sync [--dry]                 move every ticket in flight to its stage's Linear status (catch-up)"""
+    dry = "--dry" in args
+    st = stages()
+    moved = 0
+    for t in all_tickets():
+        want = st.get(t.get("stage"), {}).get("linear")
+        if not want:
+            continue
+        if dry:
+            print(f"{t['id']}: {t['stage']} → {want}")
+            continue
+        try:
+            was = linear_status(t["id"], want)
+        except (SystemExit, OSError) as e:
+            print(f"{t['id']}: couldn't move to {want}: {e}", file=sys.stderr)
+            continue
+        if was:
+            moved += 1
+            print(f"{t['id']}: {was} → {want}")
+        with locked():
+            t2 = read(t["id"], must=False)
+            if t2 and t2.pop("linear_error", None) is not None:
+                write(t2)
+    if not dry:
+        print(f"{moved} moved")
 
 
 def cmd_issue(args):
@@ -690,7 +743,8 @@ def cmd_issue(args):
 
 
 PROJECT_QUERY = """query($name: String!) { projects(first: 1, filter: { name: { eq: $name } }) { nodes { id name
-  projectMilestones(first: 20) { nodes { name } }
+  url description content targetDate
+  projectMilestones(first: 20) { nodes { name description } }
   issues(first: 100) { nodes { identifier title url priority state { name type } projectMilestone { name } assignee { isMe }
     inverseRelations(first: 10) { nodes { type issue { identifier state { type } } } } } } } } }"""
 
@@ -1023,6 +1077,80 @@ def cmd_show(args):
     print(json.dumps(read(norm_id(args[0])), indent=2))
 
 
+def make_digest(tickets, hives, stage_info, at, hours=24, stuck_days=2):
+    """The morning digest: what moved, shipped, is stuck and waits on Dylan, and what each queen did,
+    over the last `hours`. Pure: no I/O."""
+    since = at - timedelta(hours=hours)
+    label = lambda st: stage_info.get(st, {}).get("label", st)
+    moved, shipped, stuck, needs = [], [], [], []
+    for t in tickets:
+        hist = [h for h in t.get("history", []) if h.get("at")]
+        recent = [h for h in hist if parse_time(h["at"]) >= since]
+        title = (t.get("title") or "")[:70]
+        if recent:
+            before = next((h["stage"] for h in reversed(hist) if parse_time(h["at"]) < since), None)
+            path = ([before] if before else []) + [h["stage"] for h in recent]
+            path = [x for i, x in enumerate(path) if i == 0 or x != path[i - 1]]
+            if t.get("stage") == "released" and any(h["stage"] == "released" for h in recent):
+                shipped.append({"id": t["id"], "title": title})
+            elif len(path) > 1:
+                moved.append({"id": t["id"], "title": title, "from": label(path[0]), "to": label(path[-1]), "steps": len(path) - 1})
+        if t.get("stage") not in ("released", None) and hist:
+            entered = next((h["at"] for h in reversed(hist) if h["stage"] == t["stage"]), hist[-1]["at"])
+            days = (at - parse_time(entered)).total_seconds() / 86400
+            if days > stuck_days:
+                stuck.append({"id": t["id"], "title": title, "stage": label(t["stage"]), "days": int(days)})
+        if t.get("needs"):
+            needs.append({"id": t["id"], "text": t["needs"].get("text", "")[:160]})
+    queens = []
+    for h in hives:
+        lines = [e["text"] for e in h.get("log", []) if e.get("at") and parse_time(e["at"]) >= since]
+        if h.get("needs"):
+            needs.append({"id": h.get("project"), "text": h["needs"].get("text", "")[:160]})
+        if lines or h.get("phase") not in ("done", None):
+            queens.append({"project": h.get("project"), "queen": h.get("queen"), "phase": h.get("phase"), "did": lines[-5:], "count": len(lines)})
+    stuck.sort(key=lambda x: -x["days"])
+    return {"at": at.isoformat(), "hours": hours, "moved": moved, "shipped": shipped, "stuck": stuck, "needs": needs, "queens": queens}
+
+
+def digest_text(d):
+    """The digest as plain text (for Slack or a terminal)."""
+    out = [f"*Hive digest* · last {d['hours']}h"]
+    def sec(title, rows):
+        if rows:
+            out.append(f"\n*{title}*")
+            out.extend(f"• {r}" for r in rows)
+    sec("Shipped", [f"{x['id']} {x['title']}" for x in d["shipped"]])
+    sec("Moved", [f"{x['id']} {x['from']} → {x['to']}" + (f" ({x['steps']} steps)" if x["steps"] > 1 else "") for x in d["moved"]])
+    sec("Stuck", [f"{x['id']} at {x['stage']} for {x['days']} days" for x in d["stuck"]])
+    sec("Waiting on you", [f"{x['id']}: {x['text']}" for x in d["needs"]])
+    sec("Queens", [f"{q['queen'] or 'Queen'} ({q['project']}, {q['phase']}): {q['count']} things" + (f", last: {q['did'][-1]}" if q["did"] else "") for q in d["queens"]])
+    if len(out) == 1:
+        out.append("Quiet: nothing moved.")
+    return "\n".join(out)
+
+
+def cmd_digest(args):
+    """digest [--hours N] [--text]  the morning digest (saved to digest.json for the board; --text prints it plainly)"""
+    o, rest = opts(args, ["hours"])
+    hives = []
+    for n in sorted(os.listdir(PROJECTS)) if os.path.isdir(PROJECTS) else []:
+        if n.endswith(".json"):
+            try:
+                with open(os.path.join(PROJECTS, n)) as f:
+                    hives.append(json.load(f))
+            except (OSError, json.JSONDecodeError):
+                pass
+    d = make_digest(all_tickets(), hives, stages(), parse_time(now()), hours=int(o.get("hours") or 24),
+                    stuck_days=config().get("project", {}).get("stuck_days", 2))
+    d["text"] = digest_text(d)
+    out = os.path.join(ROOT, "digest.json")
+    with open(out + ".tmp", "w") as f:
+        json.dump(d, f, indent=2)
+    os.replace(out + ".tmp", out)
+    print(d["text"] if "--text" in rest else json.dumps(d, indent=2))
+
+
 def all_tickets():
     out = []
     for n in sorted(os.listdir(TICKETS)) if os.path.isdir(TICKETS) else []:
@@ -1090,7 +1218,7 @@ def cmd_help(args=None):
 COMMANDS = {
     "stages": cmd_stages, "start": cmd_start, "set": cmd_set, "note": cmd_note, "need": cmd_need,
     "clear": cmd_clear, "field": cmd_field, "pr": cmd_pr, "agent": cmd_agent, "spawn": cmd_spawn,
-    "kickoff": cmd_kickoff, "retire": cmd_retire, "draft": cmd_draft, "copy": cmd_copy, "linear": cmd_linear, "issue": cmd_issue, "project": cmd_project, "hive": cmd_hive, "config": cmd_config, "memory": cmd_memory, "queen": cmd_queen,
+    "kickoff": cmd_kickoff, "retire": cmd_retire, "draft": cmd_draft, "copy": cmd_copy, "linear": cmd_linear, "sync": cmd_sync, "digest": cmd_digest, "issue": cmd_issue, "project": cmd_project, "hive": cmd_hive, "config": cmd_config, "memory": cmd_memory, "queen": cmd_queen,
     "show": cmd_show, "ls": cmd_ls, "archive": cmd_archive, "repo": cmd_repo, "help": cmd_help,
 }
 

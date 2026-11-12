@@ -7,7 +7,7 @@
 // "Review alpha PR" opens a review window: the builder's session beside the PR diff, with the
 // merge (or markets-engine alpha deploy) button. Release comes with the release leads.
 import { View, div, svg, image } from "gpui-kit";
-import { O, SANS, MONO, COLUMN_COLOR, statusColor } from "./look.js";
+import { O, T, R, SANS, MONO, COLUMN_COLOR, statusColor } from "./look.js";
 import { v_flex, h_flex, TextareaState, Textarea, TextView, InputState, Input } from "gpui-base";
 import { exec, home, agents, terminals, panes, spaces, focused, layout as herdrLayout, run, theme, props, openOverlay, closeOverlay, watchFolder, shared, setShared, notify, playSound } from "herdr";
 import * as fs from "fs/promises";
@@ -27,6 +27,7 @@ const PROJECT_CARD_H = 262;
 // The work area is one stack: the board, or the dashboard (tabs and terminals). The Hive sidebar
 // and the agent strip on top stay put and switch it.
 const STACK = "work-stack";
+const SIDEBAR_W = 248, STRIP_H = 44, HEADER_H = 44; // the pipeline layout's Hive sidebar and strip, and the board's header
 const findNode = (n, id) => (n?.id === id ? n : (n?.children ?? []).map((c) => findNode(c, id)).find(Boolean) ?? null);
 const showing = () => (findNode(herdrLayout(), STACK)?.active === "dash" ? "dash" : "board");
 const showBoard = () => run("layout.select", { stack: STACK, child: "board" });
@@ -38,7 +39,7 @@ const confirmClose = (title, detail, command) => openOverlay({ mod: "confirm", k
 // What the board calls each agent: its job.
 const JOB = (role) => (role === "queen" ? "Queen" : ROLES_SHORT[role] ?? role);
 const ROLE_ORDER = ["shepherd", "builder", "qa", "release", "monitor"];
-const BOT_STATUS = { working: ["working", "#3b82f6"], blocked: ["waiting on you", "#f59e0b"], error: ["error", "#ef4444"], done: ["done", "#22c55e"], idle: ["idle", "#737373"] };
+const BOT_STATUS = { working: ["working", O.working], blocked: ["waiting on you", O.review], error: ["error", O.failed], done: ["done", O.ready], idle: ["idle", O.passive] };
 // Herdr's space avatar colours (the spaces mod).
 const SPACE_MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
 const ROLES_SHORT = { shepherd: "Shepherd", builder: "Builder", qa: "QA", release: "Release", monitor: "Monitor" };
@@ -51,7 +52,7 @@ const PHASE_LABEL = { prd: "Writing the PRD", "prd-review": "A critic is reviewi
   tech: "Writing the tech plan", "tech-review": "A critic is reviewing the tech plan", "tech-approval": "The tech plan is waiting for you",
   breakdown: "Breaking it into milestones and tickets", "breakdown-approval": "The breakdown is waiting for you",
   creating: "Creating the tickets in Linear", building: "Building", done: "Done" };
-const HIVE = { comb: "#2b261c", honey: "#f2b33d", honeyDeep: "#c98a1b", wax: "#f7d68a" };
+const HIVE = { comb: "#2b261c", honey: O.gold, honeyDeep: O.goldDeep, wax: "#f7d68a" };
 const REMIND_MS = 30 * 60 * 1000; // re-announce a need nobody has answered
 const QUIET = 999999; // a herdr.seen turn no bot reaches: every finish counts as seen
 const RELEASE_PHASES = new Set(["ready", "preparing", "ship", "releasing"]);
@@ -67,12 +68,12 @@ const REVIEW = new Set(["review-alpha-pr", "ready-to-ship"]);
 const BOT_SETTINGS = `${home()}/.claude/pipeline/bot-settings.json`;
 const BOT = ["claude", "--permission-mode", "auto", "--settings", BOT_SETTINGS];
 const LINEAR_EVERY = 60 * 1000;
+const DIGEST_HOUR = 9; // the morning digest is made from 9:00 local, once a day
 // Keychain item holding a Linear personal API key (linear.app → Settings → Security & access).
 const LINEAR_KEYCHAIN = "herdr-linear";
 const COLUMNS = ["todo", "build", "alpha", "beta", "ready", "preparing", "ship", "releasing", "shipped"];
 // Where a Linear status puts a ticket no agent has reported on.
 const BY_LINEAR = { Backlog: "todo", "Ready for QA": "beta", "in Release": "releasing", Todo: "todo", "In Progress": "build", "Code Review": "alpha", "In QA": "beta", "Ready for Production": "ready" };
-const PHASE_COLOR = { todo: "#9aa0aa", build: "#5b8def", alpha: "#8b7cf6", beta: "#22a99a", ready: "#3fae6a", preparing: "#c9a227", ship: "#e3814f", releasing: "#e05c8c", shipped: "#7d8590" };
 const CHANNEL = { sports: "#sports, today's Daily PR Review thread", "eng-release": "#eng-release" };
 
 function ago(iso) {
@@ -101,7 +102,7 @@ const prLabel = (url) => `#${url.split("/").pop()}`;
 export default class PipelineBoard extends View {
   init(_props, cx) {
     // The Hive sidebar and the agent strip: drawn from what the board copy shares ("pipeline.side").
-    if (props()?.part === "strip") {
+    if (props()?.part === "strip" || props()?.queenBar) {
       try { this.tab = shared("pipeline.view") || localStorage.getItem("tab") || "inbox"; } catch { this.tab = "inbox"; }
       this.plans = {};
       this.planErrors = {};
@@ -172,6 +173,9 @@ export default class PipelineBoard extends View {
     });
     this.refreshLinear(cx);
     cx.timer.every(LINEAR_EVERY, (cx) => this.refreshLinear(cx));
+    // The morning digest: made once a day from 9:00 (by the copy doing the chores), read by all.
+    this.readDigest(cx);
+    cx.timer.every(5 * 60 * 1000, (cx) => this.readDigest(cx));
     cx.timer.every(60000, (cx) => { this.announceNeeds(); cx.notify(); }); // "time in stage", reminders
     // The board may be hidden behind the dashboard, where it doesn't render: keep bots quiet anyway.
     this.quietBots();
@@ -182,6 +186,25 @@ export default class PipelineBoard extends View {
         await this.load();
         cx.notify();
       }
+    });
+  }
+
+  async loadDigest() {
+    try { this.digest = JSON.parse(await fs.readFile(`${ROOT}/digest.json`, "utf8")); } catch { this.digest = null; }
+  }
+
+  readDigest(cx, force = false) {
+    cx.spawn(async (cx) => {
+      await this.loadDigest();
+      const day = (iso) => (iso ? new Date(iso).toDateString() : null);
+      const due = new Date().getHours() >= DIGEST_HOUR && day(this.digest?.at) !== new Date().toDateString();
+      if (force || (this.owner && due)) {
+        this.digestBusy = true; cx.notify();
+        await exec(PIPE, ["digest"]).catch(() => null);
+        await this.loadDigest();
+        this.digestBusy = false;
+      }
+      cx.notify();
     });
   }
 
@@ -346,18 +369,24 @@ export default class PipelineBoard extends View {
       this.finishQueenTab();
       if (this.pendingFocus && panes().some((p) => p.terminal === this.pendingFocus)) { run("pane.focus", { terminal: this.pendingFocus }); this.pendingFocus = null; }
     }
+    if (props()?.queenBar) return this.queenBar(props().queenBar);
+    const full = shared("pipeline.openQueen");
+    if (props()?.part === "sidebar" && full && full.at !== this.fullAt) {
+      this.fullAt = full.at;
+      if (Date.now() - full.at < 10000) this.openQueen(full.name, cx, full.lead, full.queen);
+    }
     if (props()?.part === "sidebar") {
       const cards = this.cards();
       const waiting = cards.filter((c) => c.you || c.stuck).length + this.hiveNames().filter((n) => this.plans[n]?.needs).length;
       const side = this.sideData(cards, waiting, cards.filter((c) => c.phase !== "todo" && c.phase !== "shipped").length);
       const packed = JSON.stringify(side);
       if (packed !== this.packedSide) { this.packedSide = packed; setShared("pipeline.side", side); }
-      return v_flex().size_full().min_h(0).pt(30).bg("#0f0f0f").font_family(SANS).text_size(12.5).text_color(O.fg).child(this.sidebar(t, side));
+      return v_flex().size_full().min_h(0).pt(30).bg(O.rail).font_family(SANS).text_size(T.base).text_color(O.fg).child(this.sidebar(t, side));
     }
     if (props()?.part === "strip") return this.strip(t, shared("pipeline.side") ?? {});
     if (props()?.queen) {
       const name = this.queenOnly, plan = this.plans[name];
-      return v_flex().size_full().min_h(0).bg(O.bg).font_family(SANS).text_size(12.5).text_color(O.fg).px(14).py(14).gap(14).overflow_y_scrollbar()
+      return v_flex().size_full().min_h(0).bg(O.bg).font_family(SANS).text_size(T.base).text_color(O.fg).px(14).py(14).gap(14).overflow_y_scrollbar()
         .children(plan ? this.queenPanel(t, name, plan, this.queenState(plan), true) : [div().text_color(O.passive).child("Reading the project…")]);
     }
     if (props()?.newHive) return this.newHiveView(t);
@@ -394,12 +423,15 @@ export default class PipelineBoard extends View {
       .min_h(0)
       .bg(O.bg)
       .font_family(SANS)
-      .text_size(12.5)
+      .text_size(T.base)
       .text_color(O.fg)
       .child(this.header(t, inFlight, mine.length + hiveNeeds.length))
       .child(h_flex().flex_1().min_h(0).items_start()
         .when(props()?.part !== "main", (el) => el.child(this.sidebar(t, side)))
-        .child(v_flex().flex_1().min_w(0).h_full().min_h(0).child(this.mainView(t, cards, mine, hiveNeeds, phases))));
+        .child(v_flex().id("main-area").flex_1().min_w(0).h_full().min_h(0).relative()
+          .on_size_change((size) => { this.mainSize = size; })
+          .child(this.mainView(t, cards, mine, hiveNeeds, phases))
+          .children(this.queenFab())));
   }
 
   // ── Sidebar ─────────────────────────────────────────────────────────────
@@ -429,8 +461,10 @@ export default class PipelineBoard extends View {
 
   sideData(cards, needCount, inFlight) {
     const agentsAll = this.agentData(cards);
+    let seen = null;
+    try { seen = localStorage.getItem("digestSeen"); } catch {}
     return {
-      needCount, inFlight,
+      needCount, inFlight, digestNew: Boolean(this.digest?.at) && this.digest.at !== seen && this.tab !== "digest",
       loose: cards.filter((c) => !c.project && c.phase !== "shipped").length,
       projects: this.hiveNames().map((name) => {
         const plan = this.plans[name];
@@ -446,42 +480,75 @@ export default class PipelineBoard extends View {
   sidebar(t, side) {
     const view = this.currentView(side.projects?.map((p) => p.name));
     const needCount = side.needCount ?? 0;
-    const nav = (id, icon, label, count, alert = false, extra = null) => h_flex().id(`nav-${projectSlug(id)}`).h(30).px(8).gap(9).items_center().rounded(7).cursor_pointer().min_w(0)
+    const nav = (id, icon, label, count, alert = false, extra = null) => h_flex().id(`nav-${projectSlug(id)}`).h(30).px(8).gap(9).items_center().rounded(R.sm).cursor_pointer().min_w(0)
       .when(view === id, (el) => el.bg(O.muted).text_color(O.fg))
       .when(view !== id, (el) => el.text_color(O.mutedFg).hover((s) => s.bg(O.hover).text_color(O.fg)))
       .on_click((_e, cx) => { this.pickTab(id); cx.notify(); })
       .child(icon)
-      .child(div().flex_1().min_w(0).truncate().text_size(12.5).child(label))
+      .child(div().flex_1().min_w(0).truncate().text_size(T.base).child(label))
       .when(Boolean(extra), (el) => el.child(extra))
-      .when(count != null && count !== 0, (el) => el.child(div().flex_none().font_family(MONO).text_size(10.5).text_color(alert ? O.needs : O.passive).child(String(count))));
+      .when(count != null && count !== 0, (el) => el.child(div().flex_none().font_family(MONO).text_size(T.xs).text_color(alert ? O.needs : O.passive).child(String(count))));
     const glyph = (path, color) => svg(path).size(14).flex_none().text_color(color ?? O.mutedFg);
-    const group = (label, right) => h_flex().px(8).pt(16).pb(6).items_center().child(div().flex_1().text_size(11).text_color(O.passive).child(label)).when(Boolean(right), (el) => el.child(right));
+    const group = (label, right) => h_flex().px(8).pt(16).pb(6).items_center().child(div().flex_1().text_size(T.xs).text_color(O.passive).child(label)).when(Boolean(right), (el) => el.child(right));
     // A project's done share as a little honey cell filling up.
-    const cell = (done, total, finished) => div().size(14).flex_none().rounded(4).bg(HIVE.comb).relative().overflow_hidden()
+    const cell = (done, total, finished) => div().size(14).flex_none().rounded(R.sm).bg(HIVE.comb).relative().overflow_hidden()
       .child(div().absolute().left(0).bottom(0).w(14).h(Math.max(1, Math.round(14 * (total ? done / total : 0)))).bg(finished ? O.ready : HIVE.honey));
     const running = (side.agents ?? []).filter((a) => a.role !== "shepherd");
     const loose = side.loose ?? 0;
     const inFlight = side.inFlight ?? 0;
-    return v_flex().id("sidebar").w(248).flex_none().h_full().bg("#0f0f0f").border_r(1).border_color(O.border).px(8).py(10).gap(2).overflow_y_scrollbar()
+    return v_flex().id("sidebar").w(248).on_mouse_up("left", (_e, cx) => { if (this.drag) { this.drag = null; this.dragOver = null; cx.notify(); } }).flex_none().h_full().bg(O.rail).border_r(1).border_color(O.border).px(8).py(10).gap(2).overflow_y_scrollbar()
       .child(this.spaceMark())
-      .child(nav("inbox", glyph("mods/pr-review/icons/status-review.svg", needCount ? O.needs : null), "Needs you", needCount, true))
-      .child(nav("board", glyph("mods/pr-review/icons/pipeline.svg"), "Board", inFlight))
-      .child(nav("bots", glyph("mods/pr-review/icons/service.svg"), "Agents", running.length || null))
-      .child(group("Projects", div().id("nav-new").size(18).rounded(5).flex().items_center().justify_center().text_size(15).text_color(O.passive).cursor_pointer()
+      .children(this.ordered("top", {
+        inbox: () => nav("inbox", glyph("mods/pr-review/icons/status-review.svg", needCount ? O.needs : null), "Needs you", needCount, true),
+        digest: () => nav("digest", glyph("mods/pr-review/icons/cycle.svg"), "Digest", null, false,
+          side.digestNew ? ui.dot(HIVE.honey, 6) : null),
+        board: () => nav("board", glyph("mods/pr-review/icons/pipeline.svg"), "Board", inFlight),
+        bots: () => nav("bots", glyph("mods/pr-review/icons/service.svg"), "Agents", running.length || null),
+      }))
+      .child(group("Projects", div().id("nav-new").size(18).rounded(R.sm).flex().items_center().justify_center().text_size(T.lg).text_color(O.passive).cursor_pointer()
         .hover((s) => s.bg(O.muted).text_color(O.fg)).tooltip("New project")
         .on_click(() => openOverlay({ mod: "pipeline-board", kind: "dialog", width: 560, height: 440, props: { newHive: true } }))
         .child("+")))
-      .children((side.projects ?? []).map((p) => nav(p.name, cell(p.done, p.total, p.finished), p.name, p.needs || null, true,
-        p.needs ? null : div().size(6).flex_none().rounded_full().bg(p.state === "leading" ? O.ready : p.state === "paused" ? O.validating : O.passive))))
+      .children(this.ordered("projects", Object.fromEntries((side.projects ?? []).map((p) => [p.name, () => nav(p.name, cell(p.done, p.total, p.finished), p.name, p.needs || null, true,
+        p.needs ? null : ui.dot(p.state === "leading" ? O.ready : p.state === "paused" ? O.validating : O.passive, 6))]))))
       .child(nav("unsorted", glyph("mods/pr-review/icons/status-backlog.svg"), "No project", loose || null))
       .child(div().flex_1().min_h(16))
       .when(running.length > 0 && !props()?.part, (el) => el.child(v_flex().gap(1).pt(8).border_t(1).border_color(O.border)
         .child(group("Running", null).pt(2))
-        .children(running.slice(0, 10).map((r) => h_flex().id(`run-${r.key}`).gap(8).items_center().px(8).h(24).rounded(6).cursor_pointer().min_w(0)
+        .children(running.slice(0, 10).map((r) => h_flex().id(`run-${r.key}`).gap(8).items_center().px(8).h(24).rounded(R.sm).cursor_pointer().min_w(0)
           .hover((s) => s.bg(O.hover)).on_click((_e, cx) => this.openAgent(r, side, cx))
-          .child(div().size(7).flex_none().rounded_full().bg(r.role === "queen" ? HIVE.honey : r.role === "qa" ? O.violet : O.working))
-          .child(div().flex_none().text_size(12).font_medium().child(r.who))
-          .child(div().min_w(0).truncate().text_size(11.5).text_color(O.mutedFg).child(`${ROLES_SHORT[r.role] ?? r.role} · ${r.ticket ?? r.project}`))))));
+          .child(ui.dot(r.role === "queen" ? HIVE.honey : r.role === "qa" ? O.violet : O.working, 7))
+          .child(div().flex_none().text_size(T.sm).font_medium().child(r.who))
+          .child(div().min_w(0).truncate().text_size(T.sm).text_color(O.mutedFg).child(`${ROLES_SHORT[r.role] ?? r.role} · ${r.ticket ?? r.project}`))))));
+  }
+
+  // Sidebar items in Dylan's order (shared "pipeline.navOrder"; new ones go last), each draggable
+  // within its group: press on one, release over another, and it moves to that spot.
+  ordered(group, items) {
+    const saved = (shared("pipeline.navOrder") ?? {})[group] ?? [];
+    const keys = [...saved.filter((k) => k in items), ...Object.keys(items).filter((k) => !saved.includes(k))];
+    return keys.map((k) => {
+      const dragging = this.drag?.group === group && this.drag.key === k;
+      const over = this.drag?.group === group && this.dragOver === k && !dragging;
+      const below = over && keys.indexOf(this.drag.key) < keys.indexOf(k);
+      return div().id(`sort-${group}-${projectSlug(k)}`).w_full()
+        .border_t(2).border_b(2).border_color(O.rail) // the sidebar's own colour: room for the drop line
+        .when(over && !below, (el) => el.border_t(2).border_color(HIVE.honey))
+        .when(below, (el) => el.border_b(2).border_color(HIVE.honey))
+        .when(dragging, (el) => el.opacity(0.45))
+        .on_mouse_down("left", (_e, cx) => { this.drag = { group, key: k }; this.dragOver = k; cx.notify(); })
+        .on_hover((hovered, cx) => { if (hovered && this.drag?.group === group && this.dragOver !== k) { this.dragOver = k; cx.notify(); } })
+        .on_mouse_up("left", (_e, cx) => {
+          const d = this.drag;
+          if (d?.group === group && d.key !== k) {
+            const next = keys.filter((x) => x !== d.key);
+            next.splice(next.indexOf(k) + (keys.indexOf(d.key) < keys.indexOf(k) ? 1 : 0), 0, d.key);
+            setShared("pipeline.navOrder", { ...(shared("pipeline.navOrder") ?? {}), [group]: next });
+          }
+          this.drag = null; this.dragOver = null; cx.notify();
+        })
+        .child(items[k]());
+    });
   }
 
   // An agent's headshot: a queen's (queens/), a robot's (robots/), else none.
@@ -511,7 +578,7 @@ export default class PipelineBoard extends View {
     const focusedTerm = focused()?.terminal;
     const live = side.agents ?? [];
     const botAddrs = new Set(live.map((a) => a.addr));
-    const chip = (id, active, dot, label, sub, onClick, face = null, tip = null, onClose = null) => h_flex().id(id).h(28).px(face ? 6 : 10).pr(10).gap(7).flex_none().items_center().rounded(7).cursor_pointer()
+    const chip = (id, active, dot, label, sub, onClick, face = null, tip = null, onClose = null) => h_flex().id(id).h(28).px(face ? 6 : 10).pr(10).gap(7).flex_none().items_center().rounded(R.sm).cursor_pointer()
       .when(active, (el) => el.bg(O.muted).border(1).border_color(O.input))
       .when(!active, (el) => el.hover((s) => s.bg(O.hover)))
       .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); onClick(cx); cx.notify(); })
@@ -519,16 +586,16 @@ export default class PipelineBoard extends View {
       // A face with its status as a dot on the corner, or just the dot.
       .when(Boolean(face), (el) => el.child(div().size(20).flex_none().relative().child(face)
         .when(Boolean(dot), (f) => f.child(div().absolute().right(-2).bottom(-2).size(8).rounded_full().border(1).border_color(O.bg).bg(dot)))))
-      .when(!face && Boolean(dot), (el) => el.child(div().size(7).flex_none().rounded_full().bg(dot)))
-      .child(div().flex_none().text_size(12).font_medium().text_color(active ? O.fg : O.mutedFg).child(label))
-      .when(Boolean(sub), (el) => el.child(div().flex_none().font_family(MONO).text_size(10.5).text_color(O.passive).child(sub)))
+      .when(!face && Boolean(dot), (el) => el.child(ui.dot(dot, 7)))
+      .child(div().flex_none().text_size(T.sm).font_medium().text_color(active ? O.fg : O.mutedFg).child(label))
+      .when(Boolean(sub), (el) => el.child(div().flex_none().font_family(MONO).text_size(T.xs).text_color(O.passive).child(sub)))
       // ×: close it, after Herdr's confirm dialog.
-      .when(Boolean(onClose), (el) => el.child(h_flex().id(`${id}-x`).size(16).flex_none().items_center().justify_center().rounded(4)
-        .text_size(12).text_color(O.passive).cursor_pointer().hover((st) => st.bg(O.hover).text_color(O.fg)).tooltip("Close this session…")
+      .when(Boolean(onClose), (el) => el.child(h_flex().id(`${id}-x`).size(16).flex_none().items_center().justify_center().rounded(R.sm)
+        .text_size(T.sm).text_color(O.passive).cursor_pointer().hover((st) => st.bg(O.hover).text_color(O.fg)).tooltip("Close this session…")
         .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); onClose(); })
         .child("×")));
     const sep = () => div().w(1).h(18).mx(4).flex_none().bg(O.border);
-    const groupLabel = (text) => div().flex_none().px(4).text_size(10.5).text_color(O.passive).child(text);
+    const groupLabel = (text) => div().flex_none().px(4).text_size(T.xs).text_color(O.passive).child(text);
     const dotOf = (a) => (a.status === "blocked" ? BOT_STATUS.blocked[1] : a.status === "error" ? BOT_STATUS.error[1] : a.role === "queen" ? HIVE.honey : a.status === "working" ? O.working : O.passive);
     const byProject = new Map();
     for (const a of live.filter((x) => x.role !== "shepherd")) {
@@ -538,11 +605,13 @@ export default class PipelineBoard extends View {
     }
     const tabs = (spaces().find((x) => x.active)?.tabs ?? []).filter((tb) => !tb.settled);
     const paneTerms = panes();
-    const other = tabs.filter((tb) => !paneTerms.some((p) => p.tab === tb.id && p.terminal && botAddrs.has(p.terminal)));
+    const queenChats = new Set(Object.values(shared("pipeline.queenChats") ?? {}));
+    const other = tabs.filter((tb) => !queenChats.has(tb.id) && !paneTerms.some((p) => p.tab === tb.id && p.terminal && botAddrs.has(p.terminal)));
     const items = [chip("s-board", on === "board", null, "Board", null, () => showBoard())];
     for (const [proj, list] of byProject) {
       items.push(sep(), groupLabel(proj.split(":")[0]));
-      for (const a of list) items.push(chip(`s-${a.key}`, on === "dash" && focusedTerm === a.addr, dotOf(a), JOB(a.role), a.ticket, (cx) => this.openAgent(a, side, cx), this.face(a, 20), a.who, () => this.askClose(a)));
+      const shownTab = tabs.find((tb) => tb.active)?.id;
+      for (const a of list) items.push(chip(`s-${a.key}`, on === "dash" && (focusedTerm === a.addr || (a.role === "queen" && shownTab === (shared("pipeline.queenChats") ?? {})[a.project])), dotOf(a), JOB(a.role), a.ticket, (cx) => this.openAgent(a, side, cx), this.face(a, 20), a.who, () => this.askClose(a)));
     }
     if (other.length) {
       items.push(sep(), groupLabel("Other"));
@@ -553,6 +622,66 @@ export default class PipelineBoard extends View {
       .font_family(SANS).text_color(O.fg).children(items);
   }
 
+  // The queen floating bottom right: on a project page, that project's queen (Start her if she isn't
+  // running); elsewhere, one button per running queen. A tap opens her thread in her tab.
+  queenFab() {
+    const view = this.currentView();
+    const names = this.hiveNames().includes(view) ? [view]
+      : this.hiveNames().filter((n) => this.queenState(this.plans[n]) !== "idle");
+    if (!names.length) return [];
+    const fab = (name, i) => {
+      const plan = this.plans[name];
+      const live = this.queenState(plan) !== "idle";
+      const queen = plan?.queen;
+      const waiting = Boolean(plan?.needs);
+      return h_flex().id(`fab-${projectSlug(name)}`).h(48).pl(6).pr(16).gap(10).items_center().rounded_full().cursor_pointer()
+        .bg(live ? HIVE.honey : O.card).border(1).border_color(live ? O.goldHover : O.input)
+        .shadow_lg().hover((st) => st.bg(live ? O.goldHover : O.cardHover))
+        .tooltip(live ? `Open ${queen ?? "the queen"}'s thread` : `Start ${queen ?? "a queen"} for ${name}`)
+        .on_click((_e, cx) => { cx.stop_propagation(); live ? this.popQueen(name) : this.startQueen(name); cx.notify(); })
+        .child(ui.dot(live ? O.goldSoft : O.muted, 36).flex().items_center().justify_center().relative()
+          .child(queenIcon(queen, 26))
+          .when(waiting, (el) => el.child(div().absolute().right(-1).top(-1).size(11).rounded_full().border(2).border_color(live ? HIVE.honey : O.card).bg(O.needs))))
+        .child(v_flex()
+          .child(div().text_size(T.base).font_semibold().text_color(live ? O.goldFg : O.fg).child(queen ?? "Queen"))
+          .child(div().text_size(T.xs).text_color(live ? O.goldMutedFg : O.mutedFg).child(live ? (names.length > 1 ? name.split(":")[0] : waiting ? "has a question" : "Open thread") : "Start queen")));
+    };
+    return [v_flex().absolute().right(24).bottom(24).gap(10).items_end().children(names.map(fab))];
+  }
+
+  // Her chat as a small window over the bottom right (above this button): a header with her face,
+  // Full screen and close, then Miguel's chat view on her session. Drag it anywhere; it reopens there.
+  popQueen(name) {
+    const plan = this.plans[name];
+    if (!plan?.lead) return;
+    const W = 440, H = 600, m = this.mainSize;
+    const at = m ? { x: Math.max(0, SIDEBAR_W + m.width - W - 24), y: Math.max(0, STRIP_H + HEADER_H + m.height - H - 88) } : undefined;
+    openOverlay({
+      // frame "none": the window is drawn by its layout, a rounded card with a border and shadow.
+      kind: "window", frame: "none", key: `queen-chat-${projectSlug(name)}`, width: W, height: H, ...(at ? { at } : {}),
+      layout: { type: "column", radius: 16, border: { width: 1, color: "border" }, shadow: "lg", background: "background", padding: [0, 0], children: [
+        { type: "block", size: { px: 44 }, content: { mod: "pipeline-board", props: { queenBar: { name, lead: plan.lead, queen: plan.queen ?? null } } } },
+        { type: "block", size: { weight: 1 }, radius: 16, content: { mod: "claude-chat", props: { terminal: plan.lead } } },
+      ] },
+    });
+  }
+
+  // The popout's header: her face and name, Full screen (her tab, with her panel) and close.
+  queenBar({ name, lead, queen }) {
+    const btn = (id, label, onClick) => h_flex().id(id).h(26).px(9).items_center().rounded(R.sm).text_size(T.sm).font_medium().text_color(O.goldMutedFg)
+      .cursor_pointer().hover((st) => st.bg(O.goldHover)).on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); onClick(cx); }).child(label);
+    return h_flex().size_full().px(10).gap(8).items_center().rounded_t(R.lg + 4).bg(HIVE.honey).font_family(SANS).text_color(O.goldFg)
+      .child(ui.dot(O.goldSoft, 30).flex().items_center().justify_center().child(queenIcon(queen, 22)))
+      .child(v_flex().flex_1().min_w(0)
+        .child(div().text_size(T.base).font_semibold().child(queen ?? "Queen"))
+        .child(div().truncate().text_size(T.xs).text_color(O.goldMutedFg).child(name)))
+      .child(btn("qb-full", "⤢ Full screen", () => {
+        closeOverlay(props().overlay);
+        setShared("pipeline.openQueen", { name, lead, queen, at: Date.now() });
+      }))
+      .child(btn("qb-close", "✕", () => closeOverlay(props().overlay)));
+  }
+
   // The space this board is in, with its avatar as Herdr's spaces list draws it (same colour).
   spaceMark() {
     const all = spaces();
@@ -561,24 +690,24 @@ export default class PipelineBoard extends View {
     const color = (shared("space.colors") ?? {})[w?.id] ?? "ansi6";
     const fill = color.startsWith("#") ? color : SPACE_MARK[color] ?? SPACE_MARK.ansi6;
     return h_flex().gap(9).items_center().px(6).pt(2).pb(10).min_w(0)
-      .child(h_flex().size(22).flex_none().rounded(6).bg(fill).items_center().justify_center()
-        .text_size(11.5).font_bold().text_color("#ffffff").child([...name][0]?.toUpperCase() ?? "?"))
-      .child(div().min_w(0).truncate().text_size(14).font_semibold().child(name));
+      .child(h_flex().size(22).flex_none().rounded(R.sm).bg(fill).items_center().justify_center()
+        .text_size(T.sm).font_bold().text_color("#ffffff").child([...name][0]?.toUpperCase() ?? "?"))
+      .child(div().min_w(0).truncate().text_size(T.md).font_semibold().child(name));
   }
 
   // Which view is showing: a saved tab that no longer exists falls back to Needs you.
   currentView(names = null) {
     const v = this.tab;
-    if (["inbox", "board", "bots", "unsorted"].includes(v) || (names ?? this.hiveNames()).includes(v)) return v;
+    if (["inbox", "digest", "board", "bots", "unsorted"].includes(v) || (names ?? this.hiveNames()).includes(v)) return v;
     return "inbox";
   }
 
   // The top of each view: its title, a line under it, and controls on the right.
   viewHead(title, description, right = null, badge = null) {
     return h_flex().flex_none().gap(10).items_center().flex_wrap().px(20).py(12).border_b(1).border_color(O.border)
-      .child(div().text_size(15).font_semibold().child(title))
+      .child(div().text_size(T.lg).font_semibold().child(title))
       .when(Boolean(badge), (el) => el.child(badge))
-      .when(Boolean(description), (el) => el.child(div().text_size(12.5).text_color(O.mutedFg).child(description)))
+      .when(Boolean(description), (el) => el.child(div().text_size(T.base).text_color(O.mutedFg).child(description)))
       .child(div().flex_1())
       .when(Boolean(right), (el) => el.child(right));
   }
@@ -603,14 +732,58 @@ export default class PipelineBoard extends View {
       .child(this.viewHead("No project", "Tickets that aren't in a Linear project", this.sortControl()))
       .child(this.columns(t, cards.filter((c) => !c.project), phases));
     if (view === "bots") return this.botsView(t);
+    if (view === "digest") return this.digestView();
     if (this.hiveNames().includes(view)) return this.projectView(t, view, cards);
     // Needs you
     const count = mine.length + hiveNeeds.length;
     return v_flex().flex_1().min_h(0)
       .child(this.viewHead("Needs you", count ? "Everything waiting on you" : null))
-      .child(v_flex().flex_1().min_h(0).px(20).py(16).overflow_y_scrollbar()
+      .child(v_flex().flex_1().min_h(0).px(20).py(16).gap(14).overflow_y_scrollbar()
         .child(count ? this.needsStrip(t, mine, hiveNeeds)
-          : ui.card("inbox-empty").p(24).items_center().gap(6).child(ui.cardTitle("Nothing needs you")).child(ui.cardDescription("Questions from bots and queens land here."))));
+          : ui.emptyState("inbox-empty", "Nothing needs you", "Questions from bots and queens land here.")));
+  }
+
+  digestView() {
+    if (this.digest?.at) { try { localStorage.setItem("digestSeen", this.digest.at); } catch {} }
+    return v_flex().flex_1().min_h(0)
+      .child(this.viewHead("Digest", `Made each morning at ${DIGEST_HOUR}:00 from the last 24 hours`))
+      .child(v_flex().flex_1().min_h(0).px(20).py(16).gap(14).overflow_y_scrollbar()
+        .children(this.digest ? this.digestCard(true) : [ui.emptyState("digest-none", "No digest yet", `The first one comes at ${DIGEST_HOUR}:00.`, ui.button("dg-make", this.digestBusy ? "Making…" : "Make one now", { variant: "default", onClick: this.digestBusy ? null : (cx) => this.readDigest(cx, true) }))]));
+  }
+
+  // This morning's digest: shipped, moved, stuck, waiting on you, and each queen's day. Hide hides it
+  // until tomorrow's; Refresh makes it again now.
+  digestCard(page = false) {
+    const d = this.digest;
+    let hidden = null;
+    try { hidden = localStorage.getItem("digestHidden"); } catch {}
+    if (!d || (!page && hidden === d.at)) return [];
+    const row = (id, left, right, color) => h_flex().id(id).gap(10).items_center().min_h(24)
+      .child(div().w(84).flex_none().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(left))
+      .child(div().flex_1().min_w(0).truncate().text_size(T.base).text_color(color ?? O.fg).child(right));
+    const open = (id) => (_e, cx) => { const c = this.cards().find((x) => x.id === id); if (c) this.openTicket(c); };
+    const sec = (key, title, rows) => (rows.length ? [v_flex().gap(2).child(ui.label(title)).children(rows)] : []);
+    const when = new Date(d.at);
+    return [ui.card("digest").p(16).gap(12)
+      .child(h_flex().gap(8).items_center()
+        .child(ui.cardTitle(when.toDateString() === new Date().toDateString() && when.getHours() < 12 ? "This morning" : "Digest"))
+        .child(div().text_size(T.sm).text_color(O.mutedFg).child(`last ${d.hours}h · made ${when.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`))
+        .child(div().flex_1())
+        .child(ui.button("dg-refresh", this.digestBusy ? "Making…" : "Refresh", { variant: "ghost", size: "xs", onClick: this.digestBusy ? null : (cx) => this.readDigest(cx, true) }))
+        .when(!page, (el) => el.child(ui.button("dg-hide", "Hide", { variant: "ghost", size: "xs", onClick: (cx) => { try { localStorage.setItem("digestHidden", d.at); } catch {} cx.notify(); } }))))
+      .child(h_flex().gap(8)
+        .child(ui.badge(`${d.shipped.length} shipped`, d.shipped.length ? "success" : "outline"))
+        .child(ui.badge(`${d.moved.length} moved`, d.moved.length ? "info" : "outline"))
+        .child(ui.badge(`${d.stuck.length} stuck`, d.stuck.length ? "warning" : "outline"))
+        .child(ui.badge(`${d.needs.length} waiting on you`, d.needs.length ? "needs" : "outline")))
+      .children(sec("sh", "SHIPPED", d.shipped.map((x) => row(`dg-s-${x.id}`, x.id, x.title, O.ready).cursor_pointer().on_click(open(x.id)))))
+      .children(sec("mv", "MOVED", d.moved.map((x) => row(`dg-m-${x.id}`, x.id, `${x.from} → ${x.to}${x.steps > 1 ? `  (${x.steps} steps)` : ""}`).cursor_pointer().on_click(open(x.id)))))
+      .children(sec("st", "STUCK", d.stuck.map((x) => row(`dg-k-${x.id}`, x.id, `${x.stage} for ${x.days} days · ${x.title}`, O.validating).cursor_pointer().on_click(open(x.id)))))
+      .children(sec("q", "QUEENS", d.queens.map((q, i) => h_flex().id(`dg-q-${i}`).gap(10).items_start().min_h(24)
+        .child(queenIcon(q.queen, 18))
+        .child(v_flex().flex_1().min_w(0)
+          .child(div().text_size(T.base).child(`${q.queen ?? "Queen"} · ${q.project}`))
+          .child(div().text_size(T.sm).text_color(O.mutedFg).truncate().child(q.count ? `${q.count} things · last: ${q.did[q.did.length - 1]}` : `quiet · ${q.phase}`))))))];
   }
 
   // Every agent, by project: the same dashboard each project's Agents tab shows.
@@ -628,34 +801,34 @@ export default class PipelineBoard extends View {
     const live = list.filter((a) => a.live);
     const count = (pred) => live.filter(pred).length;
     const tile = (id, n, label, color) => ui.card(id).flex_1().min_w(0).p(14).gap(2)
-      .child(div().text_size(22).font_semibold().text_color(n && color ? color : O.fg).child(String(n)))
-      .child(div().text_size(11.5).text_color(O.mutedFg).child(label));
+      .child(div().text_size(T.xl).font_semibold().text_color(n && color ? color : O.fg).child(String(n)))
+      .child(div().text_size(T.sm).text_color(O.mutedFg).child(label));
     const head = (a) => (a.robot ? image(`mods/pipeline-board/robots/${slug(a.robot.replace(/ \d+$/, ""))}.svg`).w(20).h(20).flex_none()
       : a.role === "queen" ? queenIcon(a.queen, 20)
-      : div().size(20).flex_none().rounded_full().bg(O.muted));
+      : ui.dot(O.muted, 20));
     const botRow = (a, i) => {
       const [label, color] = stat(a);
-      return h_flex().id(`ag-${a.key}`).gap(10).items_center().h(38).px(6).rounded(6)
+      return h_flex().id(`ag-${a.key}`).gap(10).items_center().h(38).px(6).rounded(R.sm)
         .when(i > 0, (el) => el.border_t(1).border_color(O.border))
         .when(a.live, (el) => el.cursor_pointer().hover((st) => st.bg(O.hover)).on_click((_e, cx) => (a.role === "queen" ? this.openQueen(a.project, cx) : this.focus(a.addr))))
         .when(!a.live, (el) => el.opacity(0.55))
         .child(head(a))
-        .child(div().w(90).flex_none().truncate().text_size(12.5).font_medium().child(JOB(a.role)))
-        .child(div().w(120).flex_none().truncate().text_size(11.5).text_color(O.mutedFg).child(a.who))
-        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(O.mutedFg).child(a.doing ?? ""))
+        .child(div().w(90).flex_none().truncate().text_size(T.base).font_medium().child(JOB(a.role)))
+        .child(div().w(120).flex_none().truncate().text_size(T.sm).text_color(O.mutedFg).child(a.who))
+        .child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(O.mutedFg).child(a.doing ?? ""))
         .child(h_flex().w(120).flex_none().gap(6).items_center().justify_end()
-          .child(div().size(7).flex_none().rounded_full().bg(color))
-          .child(div().text_size(11.5).text_color(color).child(label)));
+          .child(ui.dot(color, 7))
+          .child(div().text_size(T.sm).text_color(color).child(label)));
     };
     const ticketCard = (id, bots) => {
       const c = cards.find((x) => x.id === id);
       const liveN = bots.filter((b) => b.live).length;
       return ui.card(`agt-${id}`).p(14).gap(4)
         .child(h_flex().gap(8).items_center().pb(6)
-          .child(div().flex_none().font_family(MONO).text_size(11).text_color(O.mutedFg).child(id))
-          .child(div().flex_1().min_w(0).truncate().text_size(13).font_medium().id(`agt-open-${id}`).cursor_pointer()
+          .child(div().flex_none().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(id))
+          .child(div().flex_1().min_w(0).truncate().text_size(T.base).font_medium().id(`agt-open-${id}`).cursor_pointer()
             .on_click(() => c && this.openTicket(c)).child(c?.title ?? bots[0]?.title ?? ""))
-          .when(Boolean(c), (el) => el.child(div().flex_none().text_size(11.5).text_color(COLUMN_COLOR[c.phase] ?? O.mutedFg).child(c.label)))
+          .when(Boolean(c), (el) => el.child(div().flex_none().text_size(T.sm).text_color(COLUMN_COLOR[c.phase] ?? O.mutedFg).child(c.label)))
           .child(ui.badge(liveN ? `${liveN} running` : "idle", liveN ? "success" : "outline")))
         .children(bots.map(botRow));
     };
@@ -667,8 +840,8 @@ export default class PipelineBoard extends View {
       const order = [...byTicket].sort(([a, xa], [b, xb]) => (xb.some((x) => x.live) - xa.some((x) => x.live)) || a.localeCompare(b, undefined, { numeric: true }));
       return v_flex().gap(10)
         .when(Boolean(title), (el) => el.child(h_flex().gap(8).items_center().pt(6)
-          .child(div().text_size(14).font_semibold().child(title))
-          .child(div().font_family(MONO).text_size(10.5).text_color(O.mutedFg).child(`${items.filter((a) => a.live).length} running`))))
+          .child(div().text_size(T.md).font_semibold().child(title))
+          .child(div().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(`${items.filter((a) => a.live).length} running`))))
         .when(queens.length > 0, (el) => el.child(ui.card(`agq-${key}`).p(14).gap(4).child(ui.label("QUEEN")).children(queens.map(botRow))))
         .children(order.map(([id, bots]) => ticketCard(id, bots)));
     };
@@ -680,7 +853,7 @@ export default class PipelineBoard extends View {
         .child(tile("agt-work", count((a) => a.status === "working"), "working", O.working))
         .child(tile("agt-wait", count((a) => a.status === "blocked"), "waiting on you", BOT_STATUS.blocked[1]))
         .child(tile("agt-err", count((a) => a.status === "error"), "errored", BOT_STATUS.error[1])))
-      .when(!list.length, (el) => el.child(ui.card("agt-none").p(24).items_center().child(ui.cardDescription("No agents yet. Bots show here once a ticket starts."))))
+      .when(!list.length, (el) => el.child(ui.emptyState("agt-none", "No agents yet", "Bots show here once a ticket starts.")))
       .children([...groups].sort(([a], [b]) => (a === "No project") - (b === "No project")).map(([k, items]) => section(projectSlug(k), byProject ? k : null, items)));
   }
 
@@ -705,7 +878,7 @@ export default class PipelineBoard extends View {
       const mine = cards.filter((c) => c.project === name);
       body = v_flex().flex_1().min_h(0)
         .child(h_flex().px(20).pt(12).pb(2).gap(10).items_center()
-          .child(div().text_size(12.5).text_color(O.mutedFg).child(`${mine.filter((c) => c.phase !== "todo" && c.phase !== "shipped").length} in flight · ${mine.length} of your tickets in this project`))
+          .child(div().text_size(T.base).text_color(O.mutedFg).child(`${mine.filter((c) => c.phase !== "todo" && c.phase !== "shipped").length} in flight · ${mine.length} of your tickets in this project`))
           .child(div().flex_1()).child(this.sortControl()))
         .child(this.columns(t, mine, phases));
     } else if (tab === "queen") body = v_flex().flex_1().min_h(0).px(20).py(16).overflow_y_scrollbar()
@@ -727,72 +900,95 @@ export default class PipelineBoard extends View {
         .child(this.lifecycle(t, plan))
         .child(h_flex().gap(14).items_start().px(20).py(16)
           .child(ui.card("pinflight").flex_1().min_w(0).p(16).gap(4).child(ui.label("IN FLIGHT AND NEXT"))
-            .when(!rows.length, (el) => el.child(div().text_size(12.5).text_color(O.mutedFg).child("Nothing open.")))
-            .children(rows.map(({ x, phase, led }, i) => h_flex().id(`pf-${x.id}`).gap(10).items_center().h(34).px(4).rounded(6).cursor_pointer()
+            .when(!rows.length, (el) => el.child(div().text_size(T.base).text_color(O.mutedFg).child("Nothing open.")))
+            .children(rows.map(({ x, phase, led }, i) => h_flex().id(`pf-${x.id}`).gap(10).items_center().h(34).px(4).rounded(R.sm).cursor_pointer()
               .when(i > 0, (el) => el.border_t(1).border_color(O.border)).hover((s) => s.bg(O.hover))
               .on_click(() => this.openTicket(cards.find((c) => c.id === x.id) ?? { id: x.id, title: x.title, url: x.url, phase, prs: [], tracked: false }))
-              .child(div().w(76).flex_none().font_family(MONO).text_size(11).text_color(O.mutedFg).child(x.id))
-              .child(div().flex_1().min_w(0).truncate().text_size(12.5).child(x.title))
+              .child(div().w(76).flex_none().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(x.id))
+              .child(div().flex_1().min_w(0).truncate().text_size(T.base).child(x.title))
               .when(Boolean(led?.needs), (el) => el.child(ui.badge("needs you", "needs")))
               .when((x.blockedBy ?? []).length > 0 && phase === "todo", (el) => el.child(ui.badge(`blocked by ${x.blockedBy.join(", ")}`, "outline")))
-              .child(div().flex_none().text_size(12).text_color(COLUMN_COLOR[phase] ?? O.mutedFg).child(led ? this.stages.stages?.[led.stage]?.label ?? led.stage : x.state)))))
+              .child(div().flex_none().text_size(T.sm).text_color(COLUMN_COLOR[phase] ?? O.mutedFg).child(led ? this.stages.stages?.[led.stage]?.label ?? led.stage : x.state)))))
           .child(v_flex().w(320).flex_none().gap(14)
             .child(ui.card("pms").p(16).gap(8).child(ui.label("MILESTONES"))
-              .children((plan.milestones ?? []).filter((m) => /^M\d+/.test(m.name)).map((m) => h_flex().id(`pm-${projectSlug(m.name)}`).gap(10).items_center().text_size(12).tooltip(m.name)
+              .children((plan.milestones ?? []).filter((m) => /^M\d+/.test(m.name)).map((m) => h_flex().id(`pm-${projectSlug(m.name)}`).gap(10).items_center().text_size(T.sm).tooltip(m.name)
                 .child(div().w(28).flex_none().font_medium().child(milestoneShort(m.name)))
                 .child(div().flex_1().child(ui.progress(`pmp-${projectSlug(m.name)}`, 100 * m.done / Math.max(1, m.total), { color: m.done === m.total ? O.ready : HIVE.honey, h: 5 })))
-                .child(div().w(36).flex_none().font_family(MONO).text_size(10.5).text_color(O.mutedFg).child(`${m.done}/${m.total}`)))))
+                .child(div().w(36).flex_none().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(`${m.done}/${m.total}`)))))
             .children(this.queenPanel(t, name, plan, state))));
     }
     return v_flex().flex_1().min_h(0).child(head).child(body);
   }
 
-  // The queen in her own Herdr tab: her live session, with her panel split beside it. If the tab is
-  // already open, switch to it. (Herdr's splits start even; drag the divider to make her wider.)
+  // The queen in her own Herdr tab, as a chat: Miguel's claude-chat view on her session (bubbles, a
+  // message box; her terminal keeps running underneath), with her panel split beside it. If her chat
+  // tab is already open, switch to it. (Herdr's splits start even; drag the divider to make her wider.)
   openQueen(name, cx, lead = null, queen = null) {
     const plan = this.plans[name] ?? (lead ? { lead, queen } : null);
     if (!plan?.lead || this.queenState(plan) === "idle") return this.startQueen(name);
-    // The tab lives on the dashboard; the board covers it until the work stack shows the dashboard.
     showDash();
-    const shown = panes().find((p) => p.terminal === plan.lead);
-    this.queenTab = { name, lead: plan.lead, queen: plan.queen ?? queen, at: Date.now() };
-    if (!shown) run("terminal.keep", { terminal: plan.lead, place: "tab" });
-    // terminal.keep finishes in the background: look again shortly to add the panel beside her.
+    const space = spaces().find((x) => x.active);
+    const open = space?.tabs.find((tb) => tb.id === (shared("pipeline.queenChats") ?? {})[name]);
+    if (open) return run("tab.select", { id: open.id });
+    const title = `${plan.queen ?? queen ?? "Queen"} · ${name.split(":")[0]}`;
+    this.queenTab = { name, title, before: new Set((space?.tabs ?? []).map((tb) => tb.id)), at: Date.now() };
+    run("tab.new", { name: title, mod: "claude-chat", props: { terminal: plan.lead } });
+    // tab.new finishes in the background: look again shortly to add the panel beside her.
     // Keep the tasks: GPUI cancels a timer whose Task is dropped.
     this.queenTimers = cx ? [100, 400, 900, 1600, 3000, 6000].map((ms) => cx.timer.after(ms, () => this.finishQueenTab())) : [];
-    this.finishQueenTab();
   }
 
-  // Once her pane exists, split her panel to the right of it and name the tab.
+  // Once her chat tab exists, split her panel to the right of it and remember the tab.
   finishQueenTab() {
     const q = this.queenTab;
     if (!q) return;
     if (Date.now() - q.at > 15000) { this.queenTab = null; return; }
-    const all = panes();
-    const pane = all.find((p) => p.terminal === q.lead);
-    if (!pane) return;
+    const tab = (spaces().find((x) => x.active)?.tabs ?? []).find((tb) => !q.before.has(tb.id) && tb.name === q.title);
+    const chat = tab && panes().find((p) => p.tab === tab.id);
+    if (!chat) return;
     this.queenTab = null;
-    // Her panel once per tab: reopening the tab only focuses it.
-    // panes() may leave mod panes out, so remember the tabs this board already gave a panel too.
-    this.queenPanels ??= new Set();
-    if (!this.queenPanels.has(pane.tab) && !all.some((p) => p.tab === pane.tab && p.mod === "pipeline-board"))
-      this.queenPanels.add(pane.tab), run("pane.split", { pane: pane.pane, direction: "right", mod: "pipeline-board", props: { queen: q.name } });
-    run("tab.rename", { id: pane.tab, name: `${q.queen ?? "Queen"} · ${q.name.split(":")[0]}` });
-    run("pane.focus", { terminal: q.lead });
+    run("pane.split", { pane: chat.pane, direction: "right", mod: "pipeline-board", props: { queen: q.name } });
+    run("pane.focus", { pane: chat.pane });
+    setShared("pipeline.queenChats", { ...(shared("pipeline.queenChats") ?? {}), [q.name]: tab.id });
   }
 
   // The project's pull requests: every PR its bots opened (the ledger), with GitHub's live state.
+  // The project's PRs: what its bots recorded, and for tickets with none recorded (untracked, or
+  // worked by hand), GitHub's PRs with the ticket ID in the title.
   prsOf(name, cards) {
     const rows = [];
-    for (const c of cards.filter((x) => x.project === name))
-      for (const pr of c.raw?.prs ?? []) rows.push({ c, pr, gh: this.prState?.[pr.url] });
+    for (const c of cards.filter((x) => x.project === name)) {
+      const own = c.raw?.prs ?? [];
+      const found = own.length ? [] : this.prFound?.[c.id]?.urls ?? [];
+      for (const pr of [...own, ...found.map((url) => ({ url, found: true }))]) rows.push({ c, pr, gh: this.prState?.[pr.url] });
+    }
     return rows;
+  }
+
+  // gh search for each ticket here without recorded PRs: titles naming the ticket, in Chalkboard's orgs.
+  findPrs(name, cards, cx) {
+    this.prFound ??= {};
+    const want = cards.filter((x) => x.project === name && !(x.raw?.prs ?? []).length && x.phase !== "todo")
+      .filter((x) => !this.prFound[x.id] || Date.now() - this.prFound[x.id].at > 600000).map((x) => x.id);
+    if (!want.length || this.prFinding) return;
+    this.prFinding = true;
+    cx.spawn(async (cx) => {
+      for (const id of want) {
+        const r = await exec("gh", ["search", "prs", id, "--match", "title", "--owner", "ChalkboardHQ", "--owner", "cb-libs", "--json", "url,title", "--limit", "20"], { timeout: 30000 });
+        let urls = [];
+        try { urls = JSON.parse(r.stdout).filter((x) => new RegExp(`\\b${id}\\b`).test(x.title)).map((x) => x.url); } catch {}
+        this.prFound[id] = { urls, at: Date.now() };
+      }
+      this.prFinding = false;
+      cx.notify();
+    });
   }
 
   prsPane(t, name, cards, cx) {
     const rows = this.prsOf(name, cards);
     const stale = rows.filter((r) => !r.gh || Date.now() - r.gh.at > 120000).map((r) => r.pr.url);
     if (stale.length && !this.prLoading && cx) this.loadPrs(stale, cx);
+    if (cx) this.findPrs(name, cards, cx);
     const order = { OPEN: 0, DRAFT: 1, MERGED: 2, CLOSED: 3 };
     const state = (r) => (r.gh?.isDraft && r.gh.state === "OPEN" ? "DRAFT" : r.gh?.state);
     rows.sort((a, b) => (order[state(a)] ?? 0) - (order[state(b)] ?? 0) || a.c.id.localeCompare(b.c.id, undefined, { numeric: true }));
@@ -802,30 +998,30 @@ export default class PipelineBoard extends View {
       if (!runs.length) return null;
       const bad = runs.filter((x) => ["FAILURE", "ERROR", "TIMED_OUT", "CANCELLED"].includes(x.conclusion ?? x.state)).length;
       const wait = runs.filter((x) => !(x.conclusion ?? x.state) || ["PENDING", "IN_PROGRESS", "QUEUED"].includes(x.status ?? x.state)).length;
-      return bad ? ["checks failing", O.blocked ?? "#ef4444"] : wait ? ["checks running", O.mutedFg] : ["checks pass", O.ready];
+      return bad ? ["checks failing", O.blocked ?? O.failed] : wait ? ["checks running", O.mutedFg] : ["checks pass", O.ready];
     };
     const review = { APPROVED: "approved", CHANGES_REQUESTED: "changes asked", REVIEW_REQUIRED: "review needed" };
     const open = rows.filter((r) => state(r) === "OPEN").length;
     return v_flex().flex_1().min_h(0).px(20).py(16).overflow_y_scrollbar()
       .child(ui.card("pprs").p(16).gap(2)
         .child(h_flex().gap(8).items_center().pb(8).child(ui.label("PULL REQUESTS"))
-          .child(div().font_family(MONO).text_size(10.5).text_color(O.mutedFg).child(`${open} open · ${rows.length}`))
+          .child(div().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(`${open} open · ${rows.length}`))
           .child(div().flex_1())
-          .when(Boolean(this.prLoading), (el) => el.child(div().text_size(11.5).text_color(O.passive).child("Checking GitHub…"))))
-        .when(!rows.length, (el) => el.child(div().text_size(12.5).text_color(O.mutedFg).child("No PRs yet. They show here once a bot opens one.")))
+          .when(Boolean(this.prLoading || this.prFinding), (el) => el.child(div().text_size(T.sm).text_color(O.passive).child(this.prFinding ? "Searching GitHub for tickets without PRs…" : "Checking GitHub…"))))
+        .when(!rows.length, (el) => el.child(div().text_size(T.base).text_color(O.mutedFg).child("No PRs yet. They show here once a bot opens one.")))
         .children(rows.map(({ c, pr, gh }, i) => {
           const ck = checks(gh);
           const repo = pr.url.split("/")[4];
-          return h_flex().id(`pr-${i}`).gap(10).items_center().h(40).px(6).rounded(6).cursor_pointer()
+          return h_flex().id(`pr-${i}`).gap(10).items_center().h(40).px(6).rounded(R.sm).cursor_pointer()
             .when(i > 0, (el) => el.border_t(1).border_color(O.border)).hover((s) => s.bg(O.hover))
             .on_click(() => this.openPr(c, pr))
             .child(div().w(84).flex_none().child(ui.badge(state({ gh }) ? state({ gh }).toLowerCase() : "…", tone[state({ gh })] ?? "outline")))
             .child(v_flex().flex_1().min_w(0)
-              .child(div().truncate().text_size(12.5).child(gh?.title ?? c.title))
-              .child(div().truncate().font_family(MONO).text_size(10.5).text_color(O.mutedFg)
-                .child([c.id, `${repo} ${prLabel(pr.url)}`, `→ ${gh?.baseRefName ?? pr.base}`, gh ? `+${gh.additions} −${gh.deletions}` : null].filter(Boolean).join(" · "))))
-            .when(Boolean(gh && review[gh.reviewDecision] && gh.state === "OPEN"), (el) => el.child(div().flex_none().text_size(11.5).text_color(gh.reviewDecision === "APPROVED" ? O.ready : O.mutedFg).child(review[gh.reviewDecision])))
-            .when(Boolean(ck && gh?.state === "OPEN"), (el) => el.child(div().flex_none().text_size(11.5).text_color(ck[1]).child(ck[0])));
+              .child(div().truncate().text_size(T.base).child(gh?.title ?? c.title))
+              .child(div().truncate().font_family(MONO).text_size(T.xs).text_color(O.mutedFg)
+                .child([c.id, pr.found ? "found on GitHub" : null, `${repo} ${prLabel(pr.url)}`, `→ ${gh?.baseRefName ?? pr.base ?? "?"}`, gh ? `+${gh.additions} −${gh.deletions}` : null].filter(Boolean).join(" · "))))
+            .when(Boolean(gh && review[gh.reviewDecision] && gh.state === "OPEN"), (el) => el.child(div().flex_none().text_size(T.sm).text_color(gh.reviewDecision === "APPROVED" ? O.ready : O.mutedFg).child(review[gh.reviewDecision])))
+            .when(Boolean(ck && gh?.state === "OPEN"), (el) => el.child(div().flex_none().text_size(T.sm).text_color(ck[1]).child(ck[0])));
         })));
   }
 
@@ -863,14 +1059,14 @@ export default class PipelineBoard extends View {
     const byMs = new Map();
     for (const x of plan.tickets ?? []) { const k = x.milestone ?? "No milestone"; if (!byMs.has(k)) byMs.set(k, []); byMs.get(k).push(x); }
     return v_flex().gap(14).children([...byMs].map(([ms, xs]) => v_flex().gap(2)
-      .child(h_flex().gap(8).items_center().pb(4).child(div().text_size(12.5).font_semibold().child(ms))
-        .child(div().font_family(MONO).text_size(10.5).text_color(O.mutedFg).child(`${xs.filter((x) => x.done).length}/${xs.length}`)))
-      .children(xs.map((x) => h_flex().id(`tm-${x.id}`).gap(8).items_center().h(28).px(6).rounded(6).cursor_pointer().hover((st) => st.bg(O.hover))
+      .child(h_flex().gap(8).items_center().pb(4).child(div().text_size(T.base).font_semibold().child(ms))
+        .child(div().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(`${xs.filter((x) => x.done).length}/${xs.length}`)))
+      .children(xs.map((x) => h_flex().id(`tm-${x.id}`).gap(8).items_center().h(28).px(6).rounded(R.sm).cursor_pointer().hover((st) => st.bg(O.hover))
         .on_click((_e, cx) => { cx.stop_propagation(); setShared("pipeline.openTicket", { id: x.id }); })
-        .child(div().size(7).flex_none().rounded_full().bg(x.done ? O.ready : (x.blockedBy ?? []).length ? O.needs : x.type === "started" ? O.working : O.passive))
-        .child(div().w(80).flex_none().font_family(MONO).text_size(11).text_color(O.mutedFg).child(x.id))
-        .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(x.done ? O.mutedFg : O.fg).child(x.title))
-        .child(div().flex_none().text_size(11.5).text_color(O.passive).child(x.mine ? x.state : `${x.state} · teammate`))))));
+        .child(ui.dot(x.done ? O.ready : (x.blockedBy ?? []).length ? O.needs : x.type === "started" ? O.working : O.passive, 7))
+        .child(div().w(80).flex_none().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(x.id))
+        .child(div().flex_1().min_w(0).truncate().text_size(T.base).text_color(x.done ? O.mutedFg : O.fg).child(x.title))
+        .child(div().flex_none().text_size(T.sm).text_color(O.passive).child(x.mine ? x.state : `${x.state} · teammate`))))));
   }
 
   // Board order: as the ledger and Linear give them, or grouped by milestone (M0 first, then project).
@@ -1004,7 +1200,7 @@ export default class PipelineBoard extends View {
       const blocked = c.blockedBy.length > 0;
       const fill = c.mate ? null : fillAsset(c.phase);
       const capped = c.phase === "shipped";
-      const ink = capped ? "#1b1206" : c.mate ? O.mutedFg : O.fg;
+      const ink = capped ? O.goldFg : c.mate ? O.mutedFg : O.fg;
       const sub = c.mate ? "teammate" : blocked ? "blocked" : capped ? "capped" : milestoneShort(c.milestone);
       return div().id(`cell-${c.id}`).absolute().left(pos.x).top(pos.y).w(L.w).h(L.h)
         .when(big, (el) => el.cursor_pointer()
@@ -1017,7 +1213,7 @@ export default class PipelineBoard extends View {
           .child(div().font_family(MONO).text_size(Math.round(size / 5.5)).font_medium().text_color(ink).child(c.id.replace(/^[A-Z]+-/, "")))
           .child(c.robot
             ? image(`mods/pipeline-board/robots/${slug(c.robot.replace(/ \d+$/, ""))}.svg`).w(18).h(18)
-            : div().text_size(9.5).text_color(capped ? "#1b1206" : blocked ? O.passive : O.mutedFg).child(sub))))
+            : div().text_size(T.xs).text_color(capped ? O.goldFg : blocked ? O.passive : O.mutedFg).child(sub))))
         .when(big && blocked, (el) => el.child(svg("mods/pipeline-board/hive/lock.svg").absolute().left(Math.round(L.w * 0.66)).top(Math.round(L.h * 0.17)).size(11).text_color(O.mutedFg)))
         .when(c.needs, (el) => el.child(div().absolute().left(Math.round(L.w * 0.64)).top(Math.round(L.h * 0.1)).size(big ? 13 : 7).rounded_full().bg(O.needs)));
     };
@@ -1027,8 +1223,8 @@ export default class PipelineBoard extends View {
       .child(full("mods/pipeline-board/hive/hex.svg", qcol))
       .child(full("mods/pipeline-board/hive/rim.svg", q.state === "leading" ? HIVE.wax : O.passive))
       .when(q.state !== "none", (el) => el.child(v_flex().absolute().left(0).top(0).w(L.w).h(L.h).items_center().justify_center().gap(1)
-        .child(svg("mods/pipeline-board/hive/crown.svg").size(big ? 20 : 11).text_color(q.state === "leading" ? "#2a1d05" : O.mutedFg))
-        .when(big, (el) => el.child(div().text_size(10.5).font_semibold().text_color(q.state === "leading" ? "#1b1206" : O.mutedFg).child(q.state === "leading" ? "Queen" : q.state)))));
+        .child(svg("mods/pipeline-board/hive/crown.svg").size(big ? 20 : 11).text_color(q.state === "leading" ? O.goldFg : O.mutedFg))
+        .when(big, (el) => el.child(div().text_size(T.xs).font_semibold().text_color(q.state === "leading" ? O.goldFg : O.mutedFg).child(q.state === "leading" ? "Queen" : q.state)))));
     return div().relative().w(L.width).h(L.height).flex_none().child(queenEl).children(cells.map((c, i) => cell(c, L.cells[i])));
   }
 
@@ -1055,8 +1251,8 @@ export default class PipelineBoard extends View {
         .child(ui.progress(`msb-${i}`, i < at ? 100 : i === at ? (i === 5 && total ? 100 * capped / total : 50) : 0, { color: i < at ? O.ready : HIVE.honey, h: 5 }))));
     };
     const stat = (n, label, color) => h_flex().gap(4).items_baseline()
-      .child(div().text_size(16).font_semibold().text_color(n ? color ?? O.fg : O.passive).child(String(n)))
-      .child(div().text_size(11).text_color(O.mutedFg).child(label));
+      .child(div().text_size(T.lg).font_semibold().text_color(n ? color ?? O.fg : O.passive).child(String(n)))
+      .child(div().text_size(T.xs).text_color(O.mutedFg).child(label));
     const card = (name) => {
       const plan = this.plans[name];
       const state = this.queenState(plan);
@@ -1066,10 +1262,10 @@ export default class PipelineBoard extends View {
         .when(needs > 0, (el) => el.border_color(O.needs + "66")).cursor_pointer().hover((s) => s.bg(O.cardHover))
         .on_click((_e, cx) => { this.pickTab(name); cx.notify(); })
         .child(h_flex().gap(8).items_start()
-          .child(div().flex_1().min_w(0).truncate().text_size(14).font_semibold().child(name))
+          .child(div().flex_1().min_w(0).truncate().text_size(T.md).font_semibold().child(name))
           .child(ui.badge(state === "idle" ? "no queen" : `queen ${state}`, state === "leading" ? "success" : state === "paused" ? "warning" : "outline")))
         .child(plan ? steps(plan) : div().h(5))
-        .child(div().h(34).flex_none().overflow_hidden().text_size(12).text_color(O.mutedFg).line_height(1.4).child(plan
+        .child(div().h(34).flex_none().overflow_hidden().text_size(T.sm).text_color(O.mutedFg).line_height(1.4).child(plan
           ? (plan.phase && plan.phase !== "building" && plan.phase !== "done" ? PHASE_LABEL[plan.phase] ?? plan.phase
             : plan.phase === "done" ? "Done" : plan.next ? `Next: ${plan.next.id} ${plan.next.title}` : "Nothing startable right now")
           : this.planErrors[name] ?? "Reading the project…"))
@@ -1078,16 +1274,16 @@ export default class PipelineBoard extends View {
           .child(stat((plan.blocked ?? []).length, "blocked"))
           .child(stat(needs, "need you", O.needs))
           .child(div().flex_1())
-          .child(div().text_size(11).font_family(MONO).text_color(O.passive).child(`${plan.tickets.length - open.length}/${plan.tickets.length} done`))))
+          .child(div().text_size(T.xs).font_family(MONO).text_color(O.passive).child(`${plan.tickets.length - open.length}/${plan.tickets.length} done`))))
         .when(Boolean(plan) && (plan.milestones ?? []).length > 0, (el) => el.child(v_flex().gap(5).children(plan.milestones.filter((m) => /^M\d+/.test(m.name)).slice(0, 5).map((m) =>
-          h_flex().id(`pm-${projectSlug(name)}-${projectSlug(m.name)}`).gap(8).items_center().text_size(11)
+          h_flex().id(`pm-${projectSlug(name)}-${projectSlug(m.name)}`).gap(8).items_center().text_size(T.xs)
             .child(div().w(26).flex_none().font_medium().child(milestoneShort(m.name)))
             .child(div().flex_1().child(ui.progress(`pmb-${projectSlug(m.name)}`, 100 * m.done / Math.max(1, m.total), { color: m.done === m.total ? O.ready : HIVE.honey, h: 4 })))
-            .child(div().w(34).flex_none().font_family(MONO).text_size(10.5).text_color(O.mutedFg).child(`${m.done}/${m.total}`))))));
+            .child(div().w(34).flex_none().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(`${m.done}/${m.total}`))))));
     };
     const loose = this.unsortedCells(cards);
     const sectionHead = (title, description, right) => h_flex().gap(10).items_end().pt(4)
-      .child(v_flex().gap(2).child(div().text_size(15).font_semibold().child(title)).child(ui.cardDescription(description)))
+      .child(v_flex().gap(2).child(div().text_size(T.lg).font_semibold().child(title)).child(ui.cardDescription(description)))
       .child(div().flex_1()).when(Boolean(right), (el) => el.child(right));
     const board = v_flex().gap(10)
       .child(sectionHead("Board", "Every ticket you have in flight, by stage, across all projects.", h_flex().gap(8).items_center()
@@ -1100,17 +1296,17 @@ export default class PipelineBoard extends View {
       .child(sectionHead("My projects", "Each project with its queen, where it is, and what's next.", null))
       .child(h_flex().flex_wrap().items_start().gap(12)
         .children(names.map(card))
-        .child(v_flex().id("new-project").w(340).h(PROJECT_CARD_H).flex_none().items_center().justify_center().gap(6).rounded(12)
+        .child(v_flex().id("new-project").w(340).h(PROJECT_CARD_H).flex_none().items_center().justify_center().gap(6).rounded(R.lg)
           .border(1).border_color(O.input).border_dashed().cursor_pointer().hover((s) => s.bg(O.card))
           .on_click(() => openOverlay({ mod: "pipeline-board", kind: "dialog", width: 560, height: 440, props: { newHive: true } }))
-          .child(div().text_size(22).text_color(HIVE.honey).child("+"))
-          .child(div().text_size(13).font_semibold().child("New project"))
-          .child(div().text_size(11.5).text_color(O.mutedFg).child("An idea → PRD → tech plan → tickets → build"))))
-      .when(loose.length > 0, (el) => el.child(h_flex().id("loose").gap(8).items_center().px(14).h(38).rounded(8).border(1).border_color(O.border)
+          .child(div().text_size(T.xl).text_color(HIVE.honey).child("+"))
+          .child(div().text_size(T.base).font_semibold().child("New project"))
+          .child(div().text_size(T.sm).text_color(O.mutedFg).child("An idea → PRD → tech plan → tickets → build"))))
+      .when(loose.length > 0, (el) => el.child(h_flex().id("loose").gap(8).items_center().px(14).h(38).rounded(R.md).border(1).border_color(O.border)
         .cursor_pointer().hover((s) => s.bg(O.card)).on_click((_e, cx) => { this.pickTab("unsorted"); cx.notify(); })
-        .child(div().text_size(12.5).font_medium().child(`${loose.length} ticket${loose.length === 1 ? "" : "s"} in no project`))
-        .when(loose.some((c) => c.needs), (el) => el.child(div().text_size(11.5).text_color(O.needs).child(`${loose.filter((c) => c.needs).length} need you`)))
-        .child(div().flex_1()).child(div().text_size(11.5).text_color(O.mutedFg).child("Open →"))))
+        .child(div().text_size(T.base).font_medium().child(`${loose.length} ticket${loose.length === 1 ? "" : "s"} in no project`))
+        .when(loose.some((c) => c.needs), (el) => el.child(div().text_size(T.sm).text_color(O.needs).child(`${loose.filter((c) => c.needs).length} need you`)))
+        .child(div().flex_1()).child(div().text_size(T.sm).text_color(O.mutedFg).child("Open →"))))
       .child(ui.separator())
       .child(board);
   }
@@ -1129,8 +1325,8 @@ export default class PipelineBoard extends View {
           (v, cx) => { this.showDone ??= {}; this.showDone[key] = v; cx.notify(); }, { size: "xs" }))
         .child(div().flex_1())
         .children([["todo", "Not started"], ["build", "Build"], ["alpha", "Alpha"], ["beta", "Beta"], ["ready", "Ready / shipped"]].map(([k, l]) =>
-          h_flex().id(`key-${k}`).gap(5).items_center().text_size(11).text_color(O.mutedFg).child(div().size(9).rounded(2).bg(COLUMN_COLOR[k])).child(l)))
-        .child(h_flex().gap(5).items_center().text_size(11).text_color(O.mutedFg).child(div().size(9).rounded(2).bg(O.needs)).child("Needs you")))
+          h_flex().id(`key-${k}`).gap(5).items_center().text_size(T.xs).text_color(O.mutedFg).child(div().size(9).rounded(R.xs).bg(COLUMN_COLOR[k])).child(l)))
+        .child(h_flex().gap(5).items_center().text_size(T.xs).text_color(O.mutedFg).child(div().size(9).rounded(R.xs).bg(O.needs)).child("Needs you")))
       .child(shown ? this.graph(t, key, shown, plan) : div().p(40).text_color(O.passive).child(this.planErrors[name] ?? "Reading the project…"))
       .when(Boolean(shown) && Boolean(this.graphSel?.[key]), (el) => el.child(this.graphDetail(t, key, shown)));
   }
@@ -1142,27 +1338,27 @@ export default class PipelineBoard extends View {
     const parts = [];
     parts.push(ui.card("queen-card").p(16).gap(10)
       .child(h_flex().gap(8).items_center()
-        .child(div().size(36).flex_none().rounded(8).bg(state === "leading" ? HIVE.honey + "2b" : O.muted).flex().items_center().justify_center()
+        .child(div().size(36).flex_none().rounded(R.md).bg(state === "leading" ? HIVE.honey + "2b" : O.muted).flex().items_center().justify_center()
           .child(queenIcon(plan?.queen, 28)))
-        .child(v_flex().flex_1().min_w(0).gap(2).child(ui.cardTitle(plan?.queen ? `Queen ${plan.queen}` : "Queen")).child(div().truncate().text_size(12).text_color(O.mutedFg).child(name))))
+        .child(v_flex().flex_1().min_w(0).gap(2).child(ui.cardTitle(plan?.queen ? `Queen ${plan.queen}` : "Queen")).child(div().truncate().text_size(T.sm).text_color(O.mutedFg).child(name))))
       .child(ui.cardDescription(this.queenLine(plan, state)))
-      .when(Boolean(this.planErrors[name]), (el) => el.child(div().text_size(12).text_color(O.failed).child(this.planErrors[name])))
+      .when(Boolean(this.planErrors[name]), (el) => el.child(div().text_size(T.sm).text_color(O.failed).child(this.planErrors[name])))
       .child(h_flex().gap(6).flex_wrap()
         .when(!live, (el) => el.child(ui.button("q-start", "Start queen", { variant: "default", onClick: () => this.startQueen(name) })))
         .when(live && !beside, (el) => el.child(ui.button("q-open", "Open session", { variant: "secondary", onClick: (cx) => this.openQueen(name, cx) })))
         .when(state === "leading", (el) => el.child(ui.button("q-pause", "Pause", { variant: "outline", onClick: (cx) => this.setPaused(name, true, cx) })))
         .when(state === "paused", (el) => el.child(ui.button("q-resume", "Resume", { variant: "outline", onClick: (cx) => this.setPaused(name, false, cx) })))));
     if (plan?.next) parts.push(sec("q-next", "NEXT UP", v_flex().gap(4)
-      .child(div().text_size(12.5).line_height(1.4).child(`${plan.next.id} ${plan.next.title}`))
-      .when(plan.next.unblocks.length > 0, (el) => el.child(h_flex().gap(4).flex_wrap().child(div().text_size(11.5).text_color(O.mutedFg).child("unblocks"))
+      .child(div().text_size(T.base).line_height(1.4).child(`${plan.next.id} ${plan.next.title}`))
+      .when(plan.next.unblocks.length > 0, (el) => el.child(h_flex().gap(4).flex_wrap().child(div().text_size(T.sm).text_color(O.mutedFg).child("unblocks"))
         .children(plan.next.unblocks.map((u) => ui.badge(u, "outline")))))));
     if ((plan?.stuck ?? []).length) parts.push(sec("q-stuck", "STUCK", v_flex().gap(4)
-      .children(plan.stuck.map((x) => h_flex().id(`st-${x.id}`).gap(6).items_center().text_size(12)
-        .child(ui.badge(`${x.days}d`, "needs")).child(div().font_family(MONO).text_size(11).child(x.id)).child(div().truncate().text_color(O.mutedFg).child(x.stage))))));
+      .children(plan.stuck.map((x) => h_flex().id(`st-${x.id}`).gap(6).items_center().text_size(T.sm)
+        .child(ui.badge(`${x.days}d`, "needs")).child(div().font_family(MONO).text_size(T.xs).child(x.id)).child(div().truncate().text_color(O.mutedFg).child(x.stage))))));
     parts.push(sec("q-log", "WHAT SHE'S DONE", v_flex().gap(8)
-      .children([...(plan?.log ?? [])].reverse().slice(0, 12).map((x, i) => h_flex().id(`log-${i}`).gap(8).items_start().text_size(12)
-        .child(div().flex_1().min_w(0).line_height(1.45).child(x.text)).child(div().flex_none().font_family(MONO).text_size(10.5).text_color(O.passive).child(ago(x.at)))))
-      .when(!(plan?.log ?? []).length, (el) => el.child(div().text_size(12).text_color(O.passive).child("Nothing yet.")))));
+      .children([...(plan?.log ?? [])].reverse().slice(0, 12).map((x, i) => h_flex().id(`log-${i}`).gap(8).items_start().text_size(T.sm)
+        .child(div().flex_1().min_w(0).line_height(1.45).child(x.text)).child(div().flex_none().font_family(MONO).text_size(T.xs).text_color(O.passive).child(ago(x.at)))))
+      .when(!(plan?.log ?? []).length, (el) => el.child(div().text_size(T.sm).text_color(O.passive).child("Nothing yet.")))));
     return parts;
   }
 
@@ -1181,41 +1377,41 @@ export default class PipelineBoard extends View {
       const m = msOf.get(l.name);
       return div().id(`lane-${i}`).absolute().left(0).top(l.top).w(G.width).h(l.h).when(i > 0, (el) => el.border_t(1).border_color(O.border))
         .child(v_flex().absolute().left(14).top(10).w(150).gap(4)
-          .child(div().text_size(12.5).font_semibold().child(l.name ? milestoneShort(l.name) : "No milestone"))
-          .when(Boolean(l.name) && milestoneShort(l.name) !== l.name, (el) => el.child(div().text_size(11).text_color(O.mutedFg).child(l.name.replace(/^M\d+:\s*/, ""))))
+          .child(div().text_size(T.base).font_semibold().child(l.name ? milestoneShort(l.name) : "No milestone"))
+          .when(Boolean(l.name) && milestoneShort(l.name) !== l.name, (el) => el.child(div().text_size(T.xs).text_color(O.mutedFg).child(l.name.replace(/^M\d+:\s*/, ""))))
           .when(Boolean(m), (el) => el
             .child(div().w(110).child(ui.progress(`lane-bar-${i}`, 100 * m.done / Math.max(1, m.total), { color: m.done === m.total ? O.ready : HIVE.honey, h: 4 })))
-            .child(div().text_size(11).text_color(O.mutedFg).child(`${m.done}/${m.total} done`))));
+            .child(div().text_size(T.xs).text_color(O.mutedFg).child(`${m.done}/${m.total} done`))));
     });
-    const heads = G.heads.map((h) => div().absolute().left(h.x).top(12).text_size(10.5).text_color(O.passive)
+    const heads = G.heads.map((h) => div().absolute().left(h.x).top(12).text_size(T.xs).text_color(O.passive)
       .child(h.col === 0 ? "NOT WAITING ON ANYTHING" : `WAITS ON ${h.col} STEP${h.col > 1 ? "S" : ""}`));
     const edges = G.edges.flatMap((e, i) => e.segs.map((sg, j) => div().absolute().left(sg.x).top(sg.y).w(sg.w).h(sg.h)
-      .bg(hotEdge(e) ? HIVE.honey : "#ffffff2e")));
+      .bg(hotEdge(e) ? HIVE.honey : O.borderStrong)));
     const cardsEl = cells.map((c) => {
       const p = G.cards[c.id];
       const color = c.needs ? O.needs : c.mate ? O.passive : COLUMN_COLOR[c.phase] ?? O.passive;
       const warn = !c.done && (c.blockedBy ?? []).length > 0 && c.phase !== "todo";
-      return v_flex().id(`gc-${c.id}`).absolute().left(p.x).top(p.y).w(CARD.w).h(CARD.h).rounded(10).overflow_hidden()
-        .bg(sel === c.id ? O.cardHover : O.card).border(1).border_color(sel === c.id ? "#ffffff30" : O.border)
+      return v_flex().id(`gc-${c.id}`).absolute().left(p.x).top(p.y).w(CARD.w).h(CARD.h).rounded(R.lg).overflow_hidden()
+        .bg(sel === c.id ? O.cardHover : O.card).border(1).border_color(sel === c.id ? O.borderStrong : O.border)
         .opacity(lit(c.id) ? 1 : 0.35)
         .cursor_pointer().hover((st) => st.bg(O.cardHover))
         .on_click((_e, cx) => { this.graphSel ??= {}; this.graphSel[key] = this.graphSel[key] === c.id ? null : c.id; cx.notify(); })
         .child(div().absolute().left(0).top(0).w(4).h(CARD.h).bg(color))
         .child(v_flex().pl(13).pr(10).py(8).gap(3).h_full()
-          .child(h_flex().gap(6).items_center().font_family(MONO).text_size(10.5).text_color(O.mutedFg)
+          .child(h_flex().gap(6).items_center().font_family(MONO).text_size(T.xs).text_color(O.mutedFg)
             .child(c.id).child(div().flex_1())
             .when(c.needs, (el) => el.child(ui.badge("needs you", "needs")))
             .when(warn, (el) => el.child(ui.badge("started while blocked", "warning")))
             .when(c.mate, (el) => el.child(ui.badge("teammate", "outline"))))
-          .child(div().text_size(12).font_medium().line_height(1.3).max_h(32).overflow_hidden().child(twoLines(c.title)))
+          .child(div().text_size(T.sm).font_medium().line_height(1.3).max_h(32).overflow_hidden().child(twoLines(c.title)))
           .child(div().flex_1())
-          .child(h_flex().gap(6).items_center().text_size(11).min_w(0)
+          .child(h_flex().gap(6).items_center().text_size(T.xs).min_w(0)
             .child(div().min_w(0).truncate().text_color(color).child(c.status ?? ""))
             .child(div().flex_1())
             .when(Boolean(c.robot), (el) => el.child(image(`mods/pipeline-board/robots/${slug(c.robot.replace(/ \d+$/, ""))}.svg`).w(14).h(14).flex_none())
               .child(div().flex_none().text_color(O.mutedFg).child(c.robot)))));
     });
-    return div().id(`graph-wrap-${projectSlug(key)}`).w_full().rounded(12).border(1).border_color(O.border).bg(O.bg).overflow_x_scrollbar()
+    return div().id(`graph-wrap-${projectSlug(key)}`).w_full().rounded(R.lg).border(1).border_color(O.border).bg(O.bg).overflow_x_scrollbar()
       .child(box.children(lanes).children(heads).children(edges).children(cardsEl));
   }
 
@@ -1228,16 +1424,16 @@ export default class PipelineBoard extends View {
     const { up, down } = chain(items, sel);
     const list = (ids) => ids.size ? v_flex().gap(2).children([...ids].map((id) => {
       const x = cells.find((y) => y.id === id);
-      return h_flex().id(`gd-${id}`).gap(8).text_size(12).child(div().w(72).flex_none().font_family(MONO).text_size(11).text_color(O.mutedFg).child(id)).child(div().min_w(0).truncate().child(x?.title ?? ""));
-    })) : div().text_size(12).text_color(O.passive).child("Nothing");
+      return h_flex().id(`gd-${id}`).gap(8).text_size(T.sm).child(div().w(72).flex_none().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(id)).child(div().min_w(0).truncate().child(x?.title ?? ""));
+    })) : div().text_size(T.sm).text_color(O.passive).child("Nothing");
     return ui.card("graph-detail").gap(12).p(16)
       .child(h_flex().gap(10).items_center()
-        .child(div().font_family(MONO).text_size(11.5).text_color(O.mutedFg).child(c.id))
-        .child(div().flex_1().min_w(0).truncate().text_size(13.5).font_semibold().child(c.title))
+        .child(div().font_family(MONO).text_size(T.sm).text_color(O.mutedFg).child(c.id))
+        .child(div().flex_1().min_w(0).truncate().text_size(T.base).font_semibold().child(c.title))
         .child(this.button(t, "gd-open", "Open ticket", () => this.openTicket(c.card ?? { id: c.id, title: c.title, url: c.url, phase: c.phase, prs: [], tracked: false }), null, "primary")))
       .child(h_flex().gap(20).items_start()
-        .child(v_flex().flex_1().min_w(0).gap(4).child(div().text_size(11).text_color(O.passive).child("WAITS ON")).child(list(up)))
-        .child(v_flex().flex_1().min_w(0).gap(4).child(div().text_size(11).text_color(O.passive).child("UNBLOCKS")).child(list(down))));
+        .child(v_flex().flex_1().min_w(0).gap(4).child(div().text_size(T.xs).text_color(O.passive).child("WAITS ON")).child(list(up)))
+        .child(v_flex().flex_1().min_w(0).gap(4).child(div().text_size(T.xs).text_color(O.passive).child("UNBLOCKS")).child(list(down))));
   }
 
   // Idea → PRD → Tech plan → Breakdown → Tickets → Build → Done, with the docs as links.
@@ -1256,18 +1452,18 @@ export default class PipelineBoard extends View {
         // The build step fills with the share of tickets capped; the others are all or nothing.
         const fill = done ? 1 : now && i === 5 && total ? capped / total : now ? 0.5 : 0;
         return v_flex().id(`step-${i}`).flex_1().min_w(0).gap(6)
-          .cursor_pointer().rounded(6).p(4).hover((st) => st.bg(O.hover))
+          .cursor_pointer().rounded(R.sm).p(4).hover((st) => st.bg(O.hover))
           .when(this.step?.[plan.project] === i, (el) => el.bg(O.hover))
           .on_click((_e, cx) => { cx.stop_propagation(); this.step ??= {}; this.step[plan.project] = this.step[plan.project] === i ? null : i; cx.notify(); })
           .child(ui.progress(`stepbar-${i}`, fill * 100, { color: HIVE.honey }))
           .child(h_flex().gap(6).items_center().min_w(0)
-            .child(div().size(18).flex_none().rounded_full().flex().items_center().justify_center().text_size(10.5).font_semibold()
-              .when(done, (el) => el.bg(O.ready).text_color("#0b2414").child("✓"))
-              .when(now, (el) => el.bg(HIVE.honey).text_color("#1b1206").child(String(i + 1)))
+            .child(div().size(18).flex_none().rounded_full().flex().items_center().justify_center().text_size(T.xs).font_semibold()
+              .when(done, (el) => el.bg(O.ready).text_color(O.primaryFg).child("✓"))
+              .when(now, (el) => el.bg(HIVE.honey).text_color(O.goldFg).child(String(i + 1)))
               .when(!done && !now, (el) => el.border(1).border_color(O.border).text_color(O.passive).child(String(i + 1))))
-            .child(div().truncate().text_size(12.5).font_medium().text_color(now ? HIVE.wax : done ? O.fg : O.passive).child(label))
-            .when(Boolean(doc[i]), (el) => el.child(div().flex_none().text_size(10.5).text_color(O.mutedFg).child("↗"))))
-          .child(div().h(16).truncate().text_size(11).text_color(done ? O.ready : now ? O.fg : O.passive).child(note(i)));
+            .child(div().truncate().text_size(T.base).font_medium().text_color(now ? HIVE.wax : done ? O.fg : O.passive).child(label))
+            .when(Boolean(doc[i]), (el) => el.child(div().flex_none().text_size(T.xs).text_color(O.mutedFg).child("↗"))))
+          .child(div().h(16).truncate().text_size(T.xs).text_color(done ? O.ready : now ? O.fg : O.passive).child(note(i)));
       })))
       .when(this.step?.[plan.project] != null, (el) => el.child(this.stepDetail(t, plan, this.step[plan.project], doc)));
   }
@@ -1276,45 +1472,45 @@ export default class PipelineBoard extends View {
   stepDetail(t, plan, i, doc, closable = true) {
     const log = (plan.log ?? []).filter((e) => (STEP_OF[e.phase ?? "building"] ?? 5) === i);
     const tickets = plan.tickets ?? [];
-    const row = (x) => h_flex().id(`sd-${x.id}`).gap(8).items_center().h(26).px(6).rounded(5).cursor_pointer().hover((st) => st.bg(O.hover))
+    const row = (x) => h_flex().id(`sd-${x.id}`).gap(8).items_center().h(26).px(6).rounded(R.sm).cursor_pointer().hover((st) => st.bg(O.hover))
       .on_click((_e, cx) => { cx.stop_propagation(); setShared("pipeline.openTicket", { id: x.id }); })
-      .child(div().size(7).flex_none().rounded_full().bg(x.done ? O.ready : (x.blockedBy ?? []).length ? O.needs : x.type === "started" ? O.working : O.passive))
-      .child(div().w(76).flex_none().font_family(MONO).text_size(11).text_color(O.mutedFg).child(x.id))
-      .child(div().flex_1().min_w(0).truncate().text_size(12).child(x.title))
-      .child(div().flex_none().text_size(11).text_color(O.passive).child(x.mine ? x.state : `${x.state} · teammate`));
+      .child(ui.dot(x.done ? O.ready : (x.blockedBy ?? []).length ? O.needs : x.type === "started" ? O.working : O.passive, 7))
+      .child(div().w(76).flex_none().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(x.id))
+      .child(div().flex_1().min_w(0).truncate().text_size(T.sm).child(x.title))
+      .child(div().flex_none().text_size(T.xs).text_color(O.passive).child(x.mine ? x.state : `${x.state} · teammate`));
     let body = null;
     if (i === 0) {
-      body = div().text_size(13).line_height(1.5).text_color(plan.idea ? O.fg : O.passive)
+      body = div().text_size(T.base).line_height(1.5).text_color(plan.idea ? O.fg : O.passive)
         .child(plan.idea ?? "This project started in Linear before it had a queen, so there's no idea on record.");
     } else if (i === 4) {
       const byMs = new Map();
       for (const x of tickets) { const k = x.milestone ?? "No milestone"; if (!byMs.has(k)) byMs.set(k, []); byMs.get(k).push(x); }
       body = v_flex().gap(10).children([...byMs].map(([ms, xs]) => v_flex().gap(2)
-        .child(h_flex().gap(8).items_center().text_size(12).font_medium()
+        .child(h_flex().gap(8).items_center().text_size(T.sm).font_medium()
           .child(div().child(ms))
-          .child(div().font_family(MONO).text_size(10.5).text_color(O.mutedFg).child(`${xs.filter((x) => x.done).length}/${xs.length}`)))
+          .child(div().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(`${xs.filter((x) => x.done).length}/${xs.length}`)))
         .children(xs.map(row))));
     } else if (i === 5) {
       const pick = (ids) => tickets.filter((x) => ids.includes(x.id));
-      const group = (label, xs, color) => xs.length ? v_flex().gap(2).child(div().text_size(11).text_color(color ?? O.passive).child(`${label} · ${xs.length}`)).children(xs.map(row)) : null;
+      const group = (label, xs, color) => xs.length ? v_flex().gap(2).child(div().text_size(T.xs).text_color(color ?? O.passive).child(`${label} · ${xs.length}`)).children(xs.map(row)) : null;
       body = v_flex().gap(10)
         .children([group("In flight", pick(plan.active ?? []), O.working), group("Stuck", pick((plan.stuck ?? []).map((x) => x.id)), O.needs),
           group("Blocked", pick((plan.blocked ?? []).map((x) => x.id))), group("Up next", pick((plan.startable ?? []).slice(0, 5)))].filter(Boolean));
     }
     return ui.card(`step-detail-${i}`).w_full().gap(10).p(16).max_h(380).overflow_y_scrollbar()
       .child(h_flex().gap(10).items_center()
-        .child(div().text_size(13.5).font_semibold().child(STEPS[i]))
+        .child(div().text_size(T.base).font_semibold().child(STEPS[i]))
         .child(div().flex_1())
         .when(Boolean(doc[i]), (el) => el.child(this.button(t, `sd-doc-${i}`, "Open in Notion", (cx) => cx.open_url(doc[i]), null, "primary")))
         .when(closable, (el) => el.child(this.button(t, `sd-close`, "Close", (cx) => { this.step[plan.project] = null; cx.notify(); }))))
       .when(Boolean(body), (el) => el.child(body))
       .child(v_flex().gap(5)
-        .child(div().text_size(11).text_color(O.passive).child("WHAT THE QUEEN DID"))
-        .when(log.length === 0, (el) => el.child(div().text_size(12).text_color(O.passive).child(
+        .child(div().text_size(T.xs).text_color(O.passive).child("WHAT THE QUEEN DID"))
+        .when(log.length === 0, (el) => el.child(div().text_size(T.sm).text_color(O.passive).child(
           i === 0 ? "Nothing logged." : "Nothing logged for this step. Projects that started in Linear before their queen have no record of their planning steps.")))
-        .children(log.map((e, j) => h_flex().id(`sdl-${j}`).gap(10).items_start().text_size(12)
+        .children(log.map((e, j) => h_flex().id(`sdl-${j}`).gap(10).items_start().text_size(T.sm)
           .child(div().flex_1().min_w(0).line_height(1.45).child(e.text))
-          .child(div().flex_none().font_family(MONO).text_size(10.5).text_color(O.passive).child(ago(e.at))))));
+          .child(div().flex_none().font_family(MONO).text_size(T.xs).text_color(O.passive).child(ago(e.at))))));
   }
 
   // The New hive dialog: a name and the idea; Create starts the hive and its queen.
@@ -1329,15 +1525,15 @@ export default class PipelineBoard extends View {
       setShared("pipeline.newHive", name);
       closeOverlay(props().overlay);
     });
-    return v_flex().size_full().p(16).gap(10).bg(t.popover).text_size(12.5).text_color(t.foreground)
-      .child(div().font_semibold().text_size(14).child("New project"))
-      .child(div().text_size(12).text_color(t.dim).child("Its queen writes the PRD in Notion first, has a critic review it, then brings it to you."))
-      .child(div().id("hive-name").h(32).px(10).rounded(6).border(1).border_color(t.input).bg(t.background).flex().items_center()
-        .child(Input.new(this.nameInput).w_full().text_size(13)))
-      .child(div().text_size(11.5).text_color(t.dim).child("The idea: what it should do, for whom, and any links (Slack threads, tickets, docs)."))
-      .child(div().id("hive-idea").flex_1().min_h(0).p(10).rounded(6).border(1).border_color(t.input).bg(t.background)
-        .child(Textarea.new(this.ideaInput).size_full().text_size(12.5)))
-      .when(Boolean(this.createError), (el) => el.child(div().text_size(11.5).text_color(t.blocked).child(this.createError)))
+    return v_flex().size_full().p(16).gap(10).bg(t.popover).text_size(T.base).text_color(t.foreground)
+      .child(div().font_semibold().text_size(T.md).child("New project"))
+      .child(div().text_size(T.sm).text_color(t.dim).child("Its queen writes the PRD in Notion first, has a critic review it, then brings it to you."))
+      .child(div().id("hive-name").h(32).px(10).rounded(R.sm).border(1).border_color(t.input).bg(t.background).flex().items_center()
+        .child(Input.new(this.nameInput).w_full().text_size(T.base)))
+      .child(div().text_size(T.sm).text_color(t.dim).child("The idea: what it should do, for whom, and any links (Slack threads, tickets, docs)."))
+      .child(div().id("hive-idea").flex_1().min_h(0).p(10).rounded(R.sm).border(1).border_color(t.input).bg(t.background)
+        .child(Textarea.new(this.ideaInput).size_full().text_size(T.base)))
+      .when(Boolean(this.createError), (el) => el.child(div().text_size(T.sm).text_color(t.blocked).child(this.createError)))
       .child(h_flex().gap(8).justify_end()
         .child(this.button(t, "cancel", "Cancel", () => closeOverlay(props().overlay)))
         .child(this.button(t, "create", "Create project", create, null, "primary")));
@@ -1359,15 +1555,15 @@ export default class PipelineBoard extends View {
       : this.linearError ? `Linear: ${this.linearError}` : this.linear ? `Linear synced ${ago(new Date(this.linear.at).toISOString())} ago` : "Linear: loading…";
     const problem = this.error ?? (this.pipeError ? `pipe can't run here: ${this.pipeError}` : this.ledgerError ? `Ledger: ${this.ledgerError}` : null);
     return h_flex().h(44).px(16).flex_none().items_center().gap(10).border_b(1).border_color(O.border)
-      .child(div().text_size(13).font_semibold().child("Pipeline"))
-      .child(div().text_size(12).text_color(O.mutedFg).child(`${inFlight} in flight`))
+      .child(div().text_size(T.base).font_semibold().child("Pipeline"))
+      .child(div().text_size(T.sm).text_color(O.mutedFg).child(`${inFlight} in flight`))
       .when(waiting > 0, (el) => el.child(h_flex().h(20).px(8).gap(5).rounded_full().bg(O.needs + "1f").items_center()
-        .child(div().size(6).rounded_full().bg(O.needs))
-        .child(div().text_size(11.5).font_medium().text_color(O.needs).child(`${waiting} need${waiting === 1 ? "s" : ""} you`))))
+        .child(ui.dot(O.needs, 6))
+        .child(div().text_size(T.sm).font_medium().text_color(O.needs).child(`${waiting} need${waiting === 1 ? "s" : ""} you`))))
       .child(div().flex_1())
-      .when(Boolean(problem), (el) => el.child(div().max_w(420).truncate().text_size(11.5).text_color(O.failed).child(problem)))
-      .child(div().font_family(MONO).text_size(10.5).text_color(this.linearError ? O.failed : O.passive).child(sync))
-      .child(div().id("refresh").size(26).rounded(6).flex().items_center().justify_center().text_color(O.mutedFg).cursor_pointer()
+      .when(Boolean(problem), (el) => el.child(div().max_w(420).truncate().text_size(T.sm).text_color(O.failed).child(problem)))
+      .child(div().font_family(MONO).text_size(T.xs).text_color(this.linearError ? O.failed : O.passive).child(sync))
+      .child(div().id("refresh").size(26).rounded(R.sm).flex().items_center().justify_center().text_color(O.mutedFg).cursor_pointer()
         .hover((s) => s.bg(O.hover).text_color(O.fg))
         .tooltip("Refresh").on_click((_e, cx) => { this.reload(cx); this.refreshLinear(cx); })
         .child(svg("mods/claude-chat/refresh.svg").size(13)));
@@ -1376,43 +1572,76 @@ export default class PipelineBoard extends View {
   // Each item says what's asked and offers the answers: a stage's own actions (review, release),
   // the bot's options as buttons, Reply for anything else, Done for a plain to-do.
   needsStrip(t, list, hiveNeeds = []) {
-    return v_flex().gap(8).w_full()
-      .child(v_flex().gap(8).children(hiveNeeds.map(([name, need]) => {
-        const options = need.options ?? [];
-        return h_flex().id(`hneed-${projectSlug(name)}`).gap(10).pl(12).pr(8).min_h(48).py(8).rounded(10).bg(O.card).border(1).border_color(O.border).items_center().w_full().flex_wrap()
-          .cursor_pointer().hover((s) => s.bg(O.cardHover)).on_click((_e, cx) => { this.pickTab(name); cx.notify(); })
-          .child(div().w(3).h(18).rounded_full().flex_none().bg(HIVE.honey))
-          .child(queenIcon(this.plans[name]?.queen, 18))
-          .child(div().flex_none().text_size(11).text_color(O.mutedFg).child(this.plans[name]?.queen ? `${this.plans[name].queen} · ${name}` : name))
-          .child(div().flex_1().min_w(240).text_size(13).font_medium().line_height(1.4).child(need.text))
-          .children(options.slice(0, 3).map((o, i) => this.button(t, `hopt-${projectSlug(name)}-${i}`, o, (cx) => this.answerHive(name, need, o, cx), null, i === 0 ? "primary" : null)))
-          .when(Boolean(need.from), (el) => el.child(this.button(t, `hsess-${projectSlug(name)}`, options.length ? "Open session" : "Answer in session", () => this.focus(need.from), null, options.length ? null : "primary")));
-      })))
-      .child(v_flex().gap(8).children(list.map((c) => {
+    const armed = (c) => Date.now() < (this.armed?.[c.id] ?? 0);
+    return v_flex().gap(10).w_full()
+      .children(hiveNeeds.map(([name, need]) => {
+        const k = projectSlug(name);
+        const queen = this.plans[name]?.queen;
+        return this.needItem(`hneed-${k}`, {
+          edge: HIVE.honey, face: queenIcon(queen, 22), who: "Queen", where: name, title: queen ?? null, since: need.at, text: need.text,
+          onClick: (cx) => { this.pickTab(name); cx.notify(); },
+          choices: (need.options ?? []).map((o) => [o, (cx) => this.answerHive(name, need, o, cx)]),
+          tools: [ui.button(`hsess-${k}`, "Open chat", { variant: "outline", size: "xs", onClick: (cx) => (need.from ? this.focus(need.from) : this.openQueen(name, cx)) })],
+        });
+      }))
+      .children(list.map((c) => {
         if (c.stuck && !c.you) return this.stuckItem(t, c);
         const need = c.raw?.needs ?? {};
         const options = need.options ?? [];
-        return this.needItem(`need-${c.id}`, c, this.stageAsk(c.raw) ?? need.text ?? c.label, () => this.openTicket(c))
-          .when(c.stage === "review-alpha-pr", (el) => el.child(this.button(t, `rev-${c.id}`, "Review changes", () => this.openTicket(c, { diff: true, session: true }), null, "primary")))
-          .when(c.stage === "ready-to-ship", (el) => el
-            .child(this.button(t, `rev-${c.id}`, "Review", () => this.openTicket(c, { diff: true })))
-            .child(this.button(t, `ship-n-${c.id}`, Date.now() < (this.armed?.[c.id] ?? 0) ? "Click again to release" : "Release", (cx) => this.ship(c, cx), null, Date.now() < (this.armed?.[c.id] ?? 0) ? "danger" : "primary")))
-          .children(options.slice(0, 3).map((o, i) => this.button(t, `opt-${c.id}-${i}`, o, (cx) => this.answer(c, o, cx), null, i === 0 ? "primary" : null)))
-          .when(Boolean(need.from), (el) => el.child(this.button(t, `sess-${c.id}`, "Open session", () => this.focus(need.from), null, options.length ? null : "primary")))
-          .when(Boolean(c.draft), (el) => el.child(this.button(t, `draft-${c.id}`, "Slack draft", () => this.openDraft(c))))
-          .when(!REVIEW.has(c.stage), (el) => el.child(this.button(t, `reply-${c.id}`, "Reply", () => this.openTicket(c))))
-          .when(!REVIEW.has(c.stage) && !need.auto && !options.length, (el) => el.child(this.button(t, `done-${c.id}`, "Done", (cx) => this.needDone(c, cx))));
-      })));
+        // The chat to open: the bot that asked, else the ticket's current bot, else its shepherd.
+        const chat = need.from ?? c.agent ?? c.raw?.agents?.shepherd ?? null;
+        const actions = [];
+        if (c.stage === "review-alpha-pr") actions.push(ui.button(`rev-${c.id}`, "Review changes", { variant: "default", onClick: () => this.openTicket(c, { diff: true, session: true }) }));
+        if (c.stage === "ready-to-ship") actions.push(
+          ui.button(`rev-${c.id}`, "Review", { variant: "secondary", onClick: () => this.openTicket(c, { diff: true }) }),
+          ui.button(`ship-n-${c.id}`, armed(c) ? "Click again to release" : "Release", { variant: armed(c) ? "destructive" : "default", onClick: (cx) => this.ship(c, cx) }));
+        if (!REVIEW.has(c.stage) && !need.auto && !options.length) actions.push(ui.button(`done-${c.id}`, "Mark done", { variant: "secondary", onClick: (cx) => this.needDone(c, cx) }));
+        return this.needItem(`need-${c.id}`, {
+          edge: O.needs, face: this.face({ role: this.askerRole(c), robot: this.askerRobot(c) }, 22), who: JOB(this.askerRole(c)), where: c.id, title: c.title,
+          since: need.at ?? c.since, text: this.stageAsk(c.raw) ?? need.text ?? c.label, onClick: () => this.openTicket(c),
+          choices: options.map((o) => [o, (cx) => this.answer(c, o, cx)]), actions,
+          tools: [
+            chat ? ui.button(`sess-${c.id}`, "Open chat", { variant: "outline", size: "xs", onClick: () => this.focus(chat) }) : null,
+            c.draft ? ui.button(`draft-${c.id}`, "Slack draft", { variant: "ghost", size: "xs", onClick: () => this.openDraft(c) }) : null,
+            !REVIEW.has(c.stage) ? ui.button(`reply-${c.id}`, "Reply", { variant: "ghost", size: "xs", onClick: () => this.openTicket(c) }) : null,
+          ],
+        });
+      }));
   }
 
-  // One Needs you item: a card with a status edge, the ticket in mono, then what's asked.
-  needItem(id, c, text, onClick) {
-    return h_flex().id(id).gap(10).pl(12).pr(8).min_h(48).py(8).rounded(10).bg(O.card).border(1).border_color(O.border).items_center().w_full().flex_wrap()
-      .cursor_pointer().hover((s) => s.bg(O.cardHover)).on_click(onClick)
-      .child(div().w(3).h(18).rounded_full().flex_none().bg(O.needs))
-      .when(Boolean(c.robot), (el) => el.child(image(`mods/pipeline-board/robots/${slug(c.robot.replace(/ \d+$/, ""))}.svg`).w(16).h(16).flex_none()))
-      .child(div().flex_none().font_family(MONO).text_size(11).text_color(O.mutedFg).child(c.id))
-      .child(div().flex_1().min_w(240).text_size(13).font_medium().line_height(1.4).child(text));
+  // Which bot is asking: the one named in needs.from, else the one on the ticket's current stage.
+  askerRole(c) {
+    const from = c.raw?.needs?.from;
+    const hit = Object.entries(c.raw?.agents ?? {}).find(([, a]) => a === (from ?? c.agent));
+    return hit?.[0] ?? "shepherd";
+  }
+  askerRobot(c) { return c.raw?.robots?.[this.askerRole(c)] ?? c.robot ?? null; }
+
+  // One Needs you item. A header (who's asking, on what, how long ago, and small tools on the right),
+  // the question at a readable width, then the answers: numbered rows, one per option, and any stage
+  // actions (Review, Release, Mark done) under them.
+  needItem(id, { edge, face, who, where, title, since, text, onClick, choices = [], actions = [], tools = [] }) {
+    const tl = tools.filter(Boolean);
+    const choice = ([label, fn], i) => h_flex().id(`${id}-c${i}`).w_full().min_h(36).py(7).px(10).gap(10).items_center().rounded(R.md)
+      .border(1).border_color(O.input).bg(O.bg).cursor_pointer().hover((st) => st.bg(O.muted).border_color(O.borderStrong))
+      .on_click((_e, cx) => { cx.stop_propagation(); fn(cx); })
+      .child(div().size(20).flex_none().rounded(R.sm).bg(O.muted).flex().items_center().justify_center().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(String(i + 1)))
+      .child(div().flex_1().min_w(0).text_size(T.base).font_medium().line_height(1.35).child(label));
+    return v_flex().id(id).w_full().rounded(R.lg).bg(O.card).border(1).border_color(O.border).overflow_hidden()
+      .child(h_flex().w_full()
+        .child(div().w(3).flex_none().bg(edge))
+        .child(v_flex().flex_1().min_w(0).px(16).py(12).gap(10)
+          .child(h_flex().gap(8).items_center().min_w(0).cursor_pointer().on_click((_e, cx) => onClick(cx))
+            .when(Boolean(face), (el) => el.child(face))
+            .child(div().flex_none().text_size(T.base).font_semibold().child(who))
+            .child(div().flex_none().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(where))
+            .when(Boolean(title), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(O.mutedFg).child(title)))
+            .when(!title, (el) => el.child(div().flex_1()))
+            .when(Boolean(since), (el) => el.child(div().flex_none().text_size(T.xs).text_color(O.passive).child(`${ago(since)} ago`)))
+            .children(tl))
+          .child(div().max_w(860).text_size(T.base).line_height(1.55).text_color(O.fg).child(text))
+          .when(choices.length > 0, (el) => el.child(v_flex().w_full().max_w(720).gap(6).children(choices.map(choice))))
+          .when(actions.length > 0, (el) => el.child(h_flex().gap(8).flex_wrap().children(actions)))));
   }
 
   column(t, key, label, list) {
@@ -1421,10 +1650,10 @@ export default class PipelineBoard extends View {
     const body = key === "ready" || key === "preparing" || key === "ship" ? this.byService(t, ordered, key) : ordered.map((c) => this.card(t, c));
     return v_flex().w(276).flex_none().h_full().min_h(0).gap(10).pt(14)
       .child(h_flex().h(20).gap(8).items_center().px(2)
-        .child(div().size(8).rounded(2).bg(color))
-        .child(div().text_size(12).font_medium().text_color(color === O.passive ? O.mutedFg : color).child(label))
+        .child(div().size(8).rounded(R.xs).bg(color))
+        .child(div().text_size(T.sm).font_medium().text_color(color === O.passive ? O.mutedFg : color).child(label))
         .child(div().flex_1())
-        .child(div().text_size(12).text_color(O.passive).child(String(list.length))))
+        .child(div().text_size(T.sm).text_color(O.passive).child(String(list.length))))
       .child(v_flex().id(`col-${key}`).flex_1().gap(10).min_h(0).overflow_y_scrollbar().children(body));
   }
 
@@ -1436,13 +1665,13 @@ export default class PipelineBoard extends View {
       const k = c.service ?? "Unknown service";
       groups.set(k, [...(groups.get(k) ?? []), c]);
     }
-    return [...groups].map(([service, cs]) => v_flex().gap(8).p(8).rounded(12).border(1).border_color(O.border).bg("#ffffff05")
+    return [...groups].map(([service, cs]) => v_flex().gap(8).p(8).rounded(R.lg).border(1).border_color(O.border).bg(O.hover)
       .child(h_flex().h(26).items_center().gap(8).px(4)
         .child(svg("mods/pr-review/icons/service.svg").size(12).flex_none().text_color(O.mutedFg))
-        .child(div().flex_1().min_w(0).truncate().font_family(MONO).text_size(11).text_color(O.mutedFg).child(service))
+        .child(div().flex_1().min_w(0).truncate().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(service))
         .children([...new Set(cs.map((c) => c.raw?.version).filter(Boolean))].map((v) => this.chip(t, v)))
         .when(key === "ready" || cs.some((c) => !c.raw?.agents?.release || !c.live?.has(c.raw.agents.release)), (el) => el.child(this.releasing.has(service)
-          ? div().text_size(11).text_color(O.passive).child("Starting a captain…")
+          ? div().text_size(T.xs).text_color(O.passive).child("Starting a captain…")
           : this.button(t, `rel-${service}`, key === "ready" ? "Start release" : "Resume release", this.pipeError ? null : (cx) => this.release(service, cs, cx), "pipe can't run from Herdr", "primary"))))
       .children(cs.map((c) => this.card(t, c))));
   }
@@ -1467,25 +1696,33 @@ export default class PipelineBoard extends View {
         : c.phase === "todo"
           ? (this.starting.has(c.id) ? null : this.button(t, `start-${c.id}`, "Start", this.pipeError ? null : (cx) => this.start(c, cx), "pipe can't run from Herdr", "primary"))
           : null;
+    // One tap into the chat of the bot on this stage (the one that asked, if it's asking).
+    const chat = c.stuck?.addr ?? c.raw?.needs?.from ?? c.agent ?? null;
     const icon = c.robot
       ? image(`mods/pipeline-board/robots/${slug(c.robot.replace(/ \d+$/, ""))}.svg`).w(16).h(16).flex_none()
       : svg(`mods/pr-review/icons/${c.phase === "todo" ? "status-unstarted" : "status-started"}.svg`).size(14).flex_none().text_color(O.passive);
-    return v_flex().id(`card-${c.id}`).flex_none().rounded(8).bg(O.card).border(1).border_color(c.you ? O.needs + "66" : O.border)
+    return v_flex().id(`card-${c.id}`).flex_none().rounded(R.md).bg(O.card).border(1).border_color(c.you ? O.needs + "66" : O.border)
       .cursor_pointer().hover((s) => s.bg(O.cardHover))
       .on_click(() => this.openTicket(c))
       .child(v_flex().px(12).pt(10).pb(9).gap(6)
         .child(h_flex().gap(10).items_start()
           .child(div().pt(1).flex_none().child(icon))
-          .child(div().flex_1().min_w(0).text_size(13).font_semibold().line_height(1.3).max_h(34).overflow_hidden().child(twoLines(c.title))))
-        .child(h_flex().gap(6).min_w(0).items_center().font_family(MONO).text_size(10.5).text_color(O.mutedFg)
+          .child(div().flex_1().min_w(0).text_size(T.base).font_semibold().line_height(1.3).max_h(34).overflow_hidden().child(twoLines(c.title)))
+          .when(Boolean(chat), (el) => el.child(h_flex().id(`chat-${c.id}`).flex_none().h(22).px(7).gap(4).items_center().rounded(R.sm)
+            .border(1).border_color(O.input).bg(O.bg).text_size(T.xs).font_medium().text_color(O.mutedFg)
+            .hover((st) => st.bg(O.muted).text_color(O.fg)).tooltip("Open this bot's chat")
+            .on_click((_e, cx) => { cx.stop_propagation(); this.focus(chat); })
+            .child(div().font_family(MONO).text_size(T.xs).child(">_"))
+            .child("Chat"))))
+        .child(h_flex().gap(6).min_w(0).items_center().font_family(MONO).text_size(T.xs).text_color(O.mutedFg)
           .child(div().min_w(0).truncate().child(meta.join(" · ")))
           .child(div().flex_1())
           .when(Boolean(c.linearStatus), (el) => el.child(div().flex_none().text_color(O.passive).child(c.linearStatus)))))
-      .when(Boolean(c.label) || Boolean(action) || this.starting.has(c.id), (el) => el.child(h_flex().px(12).py(7).gap(8).min_h(34).items_center().border_t(1).border_color(O.border).text_size(10.5)
+      .when(Boolean(c.label) || Boolean(action) || this.starting.has(c.id), (el) => el.child(h_flex().px(12).py(7).gap(8).min_h(34).items_center().border_t(1).border_color(O.border).text_size(T.xs)
         .when(c.stage === "shipping", (el) => el.child(svg("mods/pipeline-board/siren.svg").size(12).flex_none().text_color(O.failed).spin(700)))
         .when(Boolean(c.label) && c.stage !== "shipping", (el) => el.child(working
           ? svg("mods/workspace-chrome/spinner.svg").size(10).flex_none().text_color(color).spin(900)
-          : div().size(6).rounded_full().flex_none().bg(color)))
+          : ui.dot(color, 6)))
         .when(Boolean(c.label), (el) => el.child(div().flex_none().font_medium().text_color(color).child(c.label)))
         .when(Boolean(detail) && !action, (el) => el.child(div().flex_1().min_w(0).truncate().text_color(O.mutedFg).child(detail)))
         .when(this.starting.has(c.id), (el) => el.child(div().text_color(O.passive).child("Starting a shepherd…")))
@@ -1494,7 +1731,7 @@ export default class PipelineBoard extends View {
   }
 
   chip(t, text, url) {
-    return div().id(url ? `chip-${url}` : `chip-${text}`).px(6).h(18).rounded_full().bg(O.muted).font_family(MONO).text_size(10).text_color(O.mutedFg).flex().items_center()
+    return div().id(url ? `chip-${url}` : `chip-${text}`).px(6).h(18).rounded_full().bg(O.muted).font_family(MONO).text_size(T.xs).text_color(O.mutedFg).flex().items_center()
       .when(Boolean(url), (el) => el.cursor_pointer().hover((s) => s.text_color(O.fg))
         .on_click((_e, cx) => { cx.stop_propagation(); open(url); }))
       .child(text);
@@ -1509,14 +1746,19 @@ export default class PipelineBoard extends View {
   // A bot that stopped on an error, or is waiting on a prompt in its session.
   stuckItem(t, c) {
     const b = c.stuck;
-    const who = b.robot ?? b.role;
     const error = b.status === "error";
-    return this.needItem(`stuck-${c.id}`, c, error ? `${who} stopped with an error` : `${who} is waiting for input in its session`, () => this.focus(b.addr))
-      .when(error, (el) => el.child(this.button(t, `resume-${c.id}`, "Resume", (cx) => cx.spawn(async (cx) => {
-        await exec("hc", ["send", b.addr, "Your last response stopped on an error. Check how far you got (git, the PRs, workflow runs, the ledger) and carry on from there."]);
-        cx.notify();
-      }), null, "primary")))
-      .child(this.button(t, `stuck-open-${c.id}`, "Open session", () => this.focus(b.addr)));
+    return this.needItem(`stuck-${c.id}`, {
+      edge: error ? O.failed : O.validating, face: this.face({ role: b.role, robot: b.robot }, 22), who: JOB(b.role), where: c.id, title: c.title,
+      text: error ? `${b.robot ?? JOB(b.role)} stopped with an error.` : `${b.robot ?? JOB(b.role)} is waiting for input in its session.`,
+      onClick: () => this.focus(b.addr),
+      actions: [
+        error ? ui.button(`resume-${c.id}`, "Resume", { variant: "default", onClick: (cx) => cx.spawn(async (cx) => {
+          await exec("hc", ["send", b.addr, "Your last response stopped on an error. Check how far you got (git, the PRs, workflow runs, the ledger) and carry on from there."]);
+          cx.notify();
+        }) }) : null,
+        ui.button(`stuck-open-${c.id}`, "Open chat", { variant: error ? "secondary" : "default", onClick: () => this.focus(b.addr) }),
+      ].filter(Boolean),
+    });
   }
 
   // Dylan picked an answer: it goes to the bot that asked, and the flag clears.
@@ -1688,16 +1930,16 @@ export default class PipelineBoard extends View {
       if (r.code === 0) closeOverlay(props().overlay);
       else { this.copyError = (r.stderr || r.stdout).trim(); cx.notify(); }
     });
-    return v_flex().size_full().p(16).gap(10).bg(t.popover).text_size(12.5).text_color(t.foreground)
+    return v_flex().size_full().p(16).gap(10).bg(t.popover).text_size(T.base).text_color(t.foreground)
       .child(h_flex().items_center().gap(8)
         .child(div().font_semibold().child(`${d.id} · Slack draft`))
         .child(div().flex_1())
-        .child(div().text_size(11).text_color(t.dim).child(d.thread ? `${CHANNEL[d.channel] ?? `#${d.channel}`}, in the thread` : CHANNEL[d.channel] ?? `#${d.channel}`)))
-      .child(div().id("draft-body").flex_1().min_h(0).p(12).rounded(6).border(1).border_color(t.input).bg(t.background).overflow_y_scrollbar()
+        .child(div().text_size(T.xs).text_color(t.dim).child(d.thread ? `${CHANNEL[d.channel] ?? `#${d.channel}`}, in the thread` : CHANNEL[d.channel] ?? `#${d.channel}`)))
+      .child(div().id("draft-body").flex_1().min_h(0).p(12).rounded(R.sm).border(1).border_color(t.input).bg(t.background).overflow_y_scrollbar()
         .child(this.editing
-          ? Textarea.new(this.editor).size_full().text_size(12.5)
-          : html ? TextView.html("draft-preview", text).selectable(true).text_size(14) : TextView.markdown("draft-preview", text).selectable(true).text_size(14)))
-      .when(Boolean(this.copyError), (el) => el.child(div().text_size(11).text_color(t.blocked).child(this.copyError)))
+          ? Textarea.new(this.editor).size_full().text_size(T.base)
+          : html ? TextView.html("draft-preview", text).selectable(true).text_size(T.md) : TextView.markdown("draft-preview", text).selectable(true).text_size(T.md)))
+      .when(Boolean(this.copyError), (el) => el.child(div().text_size(T.xs).text_color(t.blocked).child(this.copyError)))
       .child(h_flex().gap(8).justify_end()
         .child(this.button(t, "post", "Post", null, "Needs the Slack app; copy it for now"))
         .child(this.button(t, "edit", this.editing ? "Preview" : "Edit", (cx) => {
@@ -1707,7 +1949,7 @@ export default class PipelineBoard extends View {
           cx.notify();
         }))
         .child(this.button(t, "close", "Close", () => closeOverlay(props().overlay)))
-        .child(div().id("copy").px(10).h(24).rounded(6).flex().items_center().text_size(11.5).font_semibold().cursor_pointer()
+        .child(div().id("copy").px(10).h(24).rounded(R.sm).flex().items_center().text_size(T.sm).font_semibold().cursor_pointer()
           .bg(t.solid ?? t.foreground).text_color(t.solid_foreground ?? t.background)
           .on_click((_e, cx) => copy(cx))
           .child("Copy")));

@@ -203,7 +203,12 @@ class Hive(Root):
 
 
 class LinearSync(Root):
+    def sync(self, on):
+        real = self.pipe.config
+        self.pipe.config = lambda: {**real(), "linear_sync": on}
+
     def test_released_moves_linear_to_done_even_with_sync_off(self):
+        self.sync(False)
         moved = []
         self.pipe.linear_status = lambda i, status: moved.append((i, status))
         quiet(self.pipe.cmd_start, ["PLAT-7"])
@@ -211,6 +216,35 @@ class LinearSync(Root):
         self.assertEqual(moved, [])  # linear_sync is off: ordinary stages leave Linear alone
         quiet(self.pipe.cmd_set, ["PLAT-7", "released"])
         self.assertEqual(moved, [("PLAT-7", "Done")])
+
+    def test_sync_on_moves_every_stage(self):
+        self.sync(True)
+        moved = []
+        self.pipe.linear_status = lambda i, status: moved.append(status)
+        quiet(self.pipe.cmd_start, ["PLAT-9"])
+        for stage in ("building", "qa-alpha", "deploying-beta", "qa-beta", "ready-for-prod", "shipping", "released"):
+            quiet(self.pipe.cmd_set, ["PLAT-9", stage])
+        self.assertEqual(moved[-7:], ["In Progress", "Code Review", "Ready for QA", "In QA", "Ready for Production", "in Release", "Done"])
+
+    def test_every_stage_names_a_real_status(self):
+        team = {"In Progress", "Code Review", "Ready for QA", "In QA", "Ready for Production", "in Release", "Done"}
+        named = {k: v["linear"] for k, v in self.pipe.stages().items() if v.get("linear")}
+        self.assertTrue(set(named.values()) <= team, named)
+        for k in ("building", "qa-alpha", "qa-beta", "ready-for-prod", "released"):
+            self.assertIn(k, named)
+
+    def test_never_reopens_a_closed_issue(self):
+        calls = []
+        def fake(q, v):
+            calls.append(q)
+            if q.startswith("query"):
+                return {"issue": {"id": "x", "state": {"name": "Done", "type": "completed"},
+                                  "team": {"states": {"nodes": [{"id": "s1", "name": "In Progress"}]}}}}
+        self.pipe.linear = fake
+        self.assertIsNone(self.pipe.linear_status("PLAT-1", "In Progress"))
+        self.assertFalse(any(q.startswith("mutation") for q in calls))
+        self.assertEqual(self.pipe.linear_status("PLAT-1", "In Progress", force=True), "Done")
+        self.assertTrue(any(q.startswith("mutation") for q in calls))
 
     def test_failed_linear_update_is_loud(self):
         def fail(i, status):
@@ -261,3 +295,36 @@ class Memory(Root):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Digest(Root):
+    def test_moved_shipped_stuck_needs_and_queens(self):
+        q = self.pipe
+        at = q.parse_time("2026-11-12T09:00:00Z")
+        info = {"building": {"label": "Building"}, "qa-alpha": {"label": "Testing alpha"}, "released": {"label": "Released"}}
+        tickets = [
+            {"id": "PLAT-1", "title": "moves", "stage": "qa-alpha", "history": [
+                {"stage": "building", "at": "2026-11-10T09:00:00Z"}, {"stage": "qa-alpha", "at": "2026-11-12T08:00:00Z"}]},
+            {"id": "PLAT-2", "title": "ships", "stage": "released", "history": [{"stage": "released", "at": "2026-11-12T07:00:00Z"}]},
+            {"id": "PLAT-3", "title": "stuck", "stage": "building", "history": [{"stage": "building", "at": "2026-11-08T09:00:00Z"}],
+             "needs": {"text": "Approve the merge?"}},
+        ]
+        hives = [{"project": "NUO", "queen": "Cleopatra", "phase": "building", "log": [
+            {"at": "2026-11-12T06:00:00Z", "text": "Started PLAT-1"}, {"at": "2026-11-01T06:00:00Z", "text": "old"}]}]
+        d = q.make_digest(tickets, hives, info, at)
+        self.assertEqual([(x["id"], x["from"], x["to"]) for x in d["moved"]], [("PLAT-1", "Building", "Testing alpha")])
+        self.assertEqual([x["id"] for x in d["shipped"]], ["PLAT-2"])
+        self.assertEqual([(x["id"], x["days"]) for x in d["stuck"]], [("PLAT-3", 4)])
+        self.assertEqual([x["id"] for x in d["needs"]], ["PLAT-3"])
+        self.assertEqual(d["queens"][0]["did"], ["Started PLAT-1"])
+        self.assertIn("PLAT-1 Building → Testing alpha", q.digest_text(d))
+
+
+class Spec(Root):
+    def test_doc_links_from_a_description(self):
+        text = ("Plan: [NUO Plan](<https://app.notion.com/p/413>)\nBuilds on [Pulls](https://linear.app/x/project/p)"
+                " and https://docs.google.com/document/d/abc plus [NUO Plan](<https://app.notion.com/p/413>) again")
+        self.assertEqual(self.pipe.doc_links(text), [
+            {"title": "NUO Plan", "url": "https://app.notion.com/p/413"},
+            {"title": "Pulls", "url": "https://linear.app/x/project/p"},
+            {"title": "https://docs.google.com/document/d/abc", "url": "https://docs.google.com/document/d/abc"}])

@@ -7,6 +7,11 @@ import { v_flex, h_flex, TextView, InputState, Input } from "gpui-base";
 import { exec, home, run, terminals, openOverlay, closeOverlay, setShared, watchFolder } from "herdr";
 import * as fs from "fs/promises";
 import { threads, historyLine, relationRows, resourceRows } from "./issue-view.js";
+// The board's look (a copy of pipeline-board/look.js; tests/look-sync.test.mjs keeps them the same):
+// the ticket window draws with the board's colours and type scale, not Herdr's theme.
+import { O, T, R } from "./look.js";
+const BOARD = { dim: O.passive, muted: O.mutedFg, foreground: O.fg, border: O.border, blocked: O.needs, hover: O.hover,
+  surface: O.card, accent: O.gold, background: O.bg, input: O.input };
 
 const ROOT = `${home()}/.claude/pipeline`;
 const LINEAR_KEYCHAIN = "herdr-linear";
@@ -145,7 +150,7 @@ export class Overview {
 
 
   heading(t, text) {
-    return div().text_size(12).font_medium().text_color(t.dim).child(text);
+    return div().text_size(T.sm).font_medium().text_color(t.dim).child(text);
   }
 
   // A property row as Linear draws them: its icon, then the value. Hover shows what it is.
@@ -177,7 +182,7 @@ export class Overview {
     const color = { open: "#3fb950", draft: t.dim, merged: "#a371f7", closed: "#f85149" }[state] ?? t.dim;
     return v_flex().gap(1)
       .child(this.link(t, id, label, url, state === "closed" ? "pr-closed" : "pr", color, state ? `${state[0].toUpperCase()}${state.slice(1)} PR` : null))
-      .when(Boolean(info), (el) => el.child(div().pl(22).min_w(0).truncate().text_size(11).text_color(t.dim).child(info.headRefName)));
+      .when(Boolean(info), (el) => el.child(div().pl(22).min_w(0).truncate().text_size(T.xs).text_color(t.dim).child(info.headRefName)));
   }
 
   link(t, id, label, url, icon, color, tip) {
@@ -192,7 +197,7 @@ export class Overview {
   linearLink(t, url) {
     const m = /linear\.app\/([^/]+)\/issue\/([A-Z]+-\d+)/.exec(url);
     const app = m ? `linear://${m[1]}/issue/${m[2]}` : null;
-    return h_flex().id("l-linear").gap(8).items_center().min_h(28).px(8).rounded(6).border(1).border_color(t.border).bg(t.surface)
+    return h_flex().id("l-linear").gap(8).items_center().min_h(28).px(8).rounded(R.sm).border(1).border_color(t.border).bg(t.surface)
       .cursor_pointer().hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => {
         cx.stop_propagation();
@@ -201,11 +206,11 @@ export class Overview {
       })
       .child(svg("mods/pr-review/icons/linear.svg").size(14).flex_none().text_color("#5E6AD2"))
       .child(div().flex_1().child("Open in Linear"))
-      .child(div().text_size(11).text_color(t.dim).child(m ? m[2] : ""));
+      .child(div().text_size(T.xs).text_color(t.dim).child(m ? m[2] : ""));
   }
 
   action(t, id, label, icon, onClick) {
-    return h_flex().id(id).gap(8).items_center().h(30).px(10).rounded(6).border(1).border_color(t.border).bg(t.surface)
+    return h_flex().id(id).gap(8).items_center().h(30).px(10).rounded(R.sm).border(1).border_color(t.border).bg(t.surface)
       .cursor_pointer().hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); })
       .child(svg(`mods/workspace-chrome/${icon}.svg`).size(13).flex_none().text_color(t.muted))
@@ -226,7 +231,7 @@ export class Overview {
     sections.push(v_flex().gap(2)
       .child(this.heading(t, "Properties"))
       .child(this.prop(t, "pipeline", "Pipeline stage", "pipeline", k
-        ? div().px(7).h(20).rounded(10).flex().items_center().text_size(11.5).font_medium()
+        ? div().px(7).h(20).rounded(R.lg).flex().items_center().text_size(T.sm).font_medium()
           .bg((st.you ? t.blocked : t.accent ?? t.foreground) + "26").text_color(st.you ? t.blocked : t.foreground).child(`${st.you ? "✋ " : ""}${(k.stage === "review-alpha-pr" && this.repos[k.repo]?.alpha === "action" ? "Review + deploy to alpha" : null) ?? st.label ?? k.stage}`)
         : div().text_color(t.dim).child("Not tracked"), st.you ? t.blocked : null))
       .child(this.prop(t, "status", "Status", this.statusIcon(issue?.state), issue?.state?.name ?? p.linearStatus ?? "—", issue?.state?.color))
@@ -240,12 +245,12 @@ export class Overview {
       .when(Boolean(issue?.assignee), (el) => el.child(this.prop(t, "assignee", "Assignee", "service", issue.assignee.name)))
       .when(Boolean(k?.service), (el) => el.child(this.prop(t, "service", "Service", "service", k.service)))
       .when(Boolean(k?.version), (el) => el.child(this.prop(t, "version", "Version", "version", k.version)))
-      .when(Boolean(k?.branch), (el) => el.child(this.prop(t, "branch", `Branch${k.base ? ` (on ${k.base})` : ""}`, "branch", div().truncate().text_size(12).font_family("JetBrains Mono").child(k.branch))))
-      .when(Boolean(k?.note), (el) => el.child(div().pt(4).text_size(12).text_color(t.muted).child(k.note))));
+      .when(Boolean(k?.branch), (el) => el.child(this.prop(t, "branch", `Branch${k.base ? ` (on ${k.base})` : ""}`, "branch", div().truncate().text_size(T.sm).font_family("JetBrains Mono").child(k.branch))))
+      .when(Boolean(k?.note), (el) => el.child(div().pt(4).text_size(T.sm).text_color(t.muted).child(k.note))));
 
     const labels = issue?.labels?.nodes ?? [];
     if (labels.length) sections.push(v_flex().gap(6).child(this.heading(t, "Labels")).child(h_flex().gap(6).flex_wrap()
-      .children(labels.map((l) => h_flex().id(`label-${l.name}`).gap(5).items_center().px(8).h(22).rounded_full().border(1).border_color(t.border).text_size(12)
+      .children(labels.map((l) => h_flex().id(`label-${l.name}`).gap(5).items_center().px(8).h(22).rounded_full().border(1).border_color(t.border).text_size(T.sm)
         .child(div().size(8).rounded_full().bg(l.color)).child(l.name)))));
 
     const resources = resourceRows(issue?.attachments);
@@ -257,8 +262,8 @@ export class Overview {
       h_flex().id(`rel-${r.kind}-${r.id}`).gap(8).items_center().min_h(26).cursor_pointer().hover((s) => s.text_color(t.accent ?? t.foreground))
         .tooltip(`${r.kind} · ${r.state}`)
         .on_click((_e, cx) => { cx.stop_propagation(); setShared("pipeline.openTicket", { id: r.id }); })
-        .child(div().w(76).flex_none().text_size(11).text_color(t.dim).child(r.kind))
-        .child(div().flex_none().text_size(11.5).font_family("JetBrains Mono").text_color(t.muted).child(r.id))
+        .child(div().w(76).flex_none().text_size(T.xs).text_color(t.dim).child(r.kind))
+        .child(div().flex_none().text_size(T.sm).font_family("JetBrains Mono").text_color(t.muted).child(r.id))
         .child(div().flex_1().min_w(0).truncate().child(r.title)))));
 
     // What's asked: the question, its context, the answers as buttons, and a reply box. A ✋ stage
@@ -268,11 +273,11 @@ export class Overview {
       "ready-to-ship": "Final check, then Release" }[k?.stage];
     if (k?.needs || ask) {
       const need = k.needs ?? {};
-      sections.push(v_flex().gap(8).p(12).rounded(8).bg(t.blocked + "14").border(1).border_color(t.blocked + "55")
-        .child(div().text_size(11).font_semibold().text_color(t.blocked).child("NEEDS YOU"))
-        .child(div().text_size(13).font_medium().child(ask ?? need.text))
-        .when(Boolean(ask) && Boolean(k.note), (el) => el.child(div().text_size(12).text_color(t.muted).child(k.note)))
-        .when(Boolean(need.detail), (el) => el.child(div().text_size(12).text_color(t.muted).child(need.detail)))
+      sections.push(v_flex().gap(8).p(12).rounded(R.md).bg(t.blocked + "14").border(1).border_color(t.blocked + "55")
+        .child(div().text_size(T.xs).font_semibold().text_color(t.blocked).child("NEEDS YOU"))
+        .child(div().text_size(T.base).font_medium().child(ask ?? need.text))
+        .when(Boolean(ask) && Boolean(k.note), (el) => el.child(div().text_size(T.sm).text_color(t.muted).child(k.note)))
+        .when(Boolean(need.detail), (el) => el.child(div().text_size(T.sm).text_color(t.muted).child(need.detail)))
         .when((need.options ?? []).length > 0, (el) => el.child(v_flex().gap(6).children(need.options.map((o, i) =>
           this.action(t, `opt-${i}`, o, "chevron-right", () => this.answer(k, o))))))
         .when(Boolean(ask) && p.hasDiff && !p.diff, (el) => el.child(this.action(t, "need-review", "Show changes", "git-compare", () => this.panes(true, true))))
@@ -280,9 +285,9 @@ export class Overview {
           .child(this.action(t, "copy-draft", "Copy Slack draft", "file-text", () => exec(`${ROOT}/bin/pipe`, ["copy", k.id])))
           .child(this.action(t, "edit-draft", "View", "square-pen", () => openOverlay({ mod: "pipeline-board", kind: "dialog", width: 560, height: 420, props: { draft: { id: k.id, ...k.draft } } })))))
         .when(!ask, (el) => el.child(h_flex().gap(6).items_center()
-          .child(div().id("reply-box").flex_1().h(30).px(8).rounded(6).border(1).border_color(t.input).bg(t.background).flex().items_center()
+          .child(div().id("reply-box").flex_1().h(30).px(8).rounded(R.sm).border(1).border_color(t.input).bg(t.background).flex().items_center()
             .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-            .child(Input.new(this.reply).w_full().text_size(12.5)))
+            .child(Input.new(this.reply).w_full().text_size(T.base)))
           .child(this.action(t, "send-reply", "Send", "chevron-right", () => this.sendReply()))))
         .when(!ask && !need.auto && !(need.options ?? []).length, (el) => el.child(h_flex().child(this.action(t, "need-done", "Done", "check", () => this.needDone(k))))));
     }
@@ -306,22 +311,22 @@ export class Overview {
     const retired = Object.entries(k?.sessions ?? {}).filter(([role, s]) => s.id && !k.agents?.[role]);
     const bots = Object.entries(k?.agents ?? {});
     if (bots.length || retired.length) sections.push(v_flex().gap(6).child(this.heading(t, "Bots")).children(retired.map(([role, s]) =>
-      h_flex().id(`old-${role}`).gap(8).items_center().min_h(30).rounded(6).px(4)
+      h_flex().id(`old-${role}`).gap(8).items_center().min_h(30).rounded(R.sm).px(4)
         .cursor_pointer().hover((st) => st.bg(t.hover)).tooltip(`Resume in a new tab (claude --resume ${s.id})`)
         .on_click(() => run("tab.new", { name: `${s.robot ?? ROLES[role] ?? role} · ${k.id}`, folder: s.cwd ?? home(), argv: ["claude", "--settings", `${home()}/.claude/pipeline/bot-settings.json`, "--resume", s.id] }))
         .child(s.robot ? image(`mods/pipeline-board/robots/${slug(s.robot.replace(/ \d+$/, ""))}.svg`).w(20).h(20).flex_none().opacity(0.5) : div().w(20).flex_none())
         .child(v_flex().flex_1().min_w(0)
           .child(div().truncate().text_color(t.dim).child(s.robot ?? ROLES[role] ?? role))
-          .child(div().text_size(11).text_color(t.dim).child(`${ROLES[role] ?? role} · retired · Resume`)))
+          .child(div().text_size(T.xs).text_color(t.dim).child(`${ROLES[role] ?? role} · retired · Resume`)))
     )).children(bots.map(([role, addr]) => {
       const robot = k.robots?.[role];
       const up = live.has(addr);
-      return h_flex().id(`bot-${role}`).gap(8).items_center().min_h(30).rounded(6).px(4)
+      return h_flex().id(`bot-${role}`).gap(8).items_center().min_h(30).rounded(R.sm).px(4)
         .when(up, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).tooltip("Open in dashboard").on_click(() => setShared("pipeline.focus", addr)))
         .child(robot ? image(`mods/pipeline-board/robots/${slug(robot.replace(/ \d+$/, ""))}.svg`).w(20).h(20).flex_none() : div().w(20).flex_none())
         .child(v_flex().flex_1().min_w(0)
           .child(div().truncate().child(robot ? `${robot}` : ROLES[role] ?? role))
-          .child(div().text_size(11).text_color(up ? t.dim : t.blocked).child(`${ROLES[role] ?? role} · ${up ? addr : "not running"}`)));
+          .child(div().text_size(T.xs).text_color(up ? t.dim : t.blocked).child(`${ROLES[role] ?? role} · ${up ? addr : "not running"}`)));
     })));
 
     return sections;
@@ -339,30 +344,30 @@ export class Overview {
       ...(issue?.history?.nodes ?? []).map((h) => ({ at: h.createdAt, line: historyLine(h) })).filter((x) => x.line),
       ...(k?.history ?? []).map((h) => ({ at: h.at, line: `Pipeline: ${this.stages[h.stage]?.label ?? h.stage}${h.note ? ` · ${h.note}` : ""}` })),
     ].sort((a, b) => a.at.localeCompare(b.at));
-    const bubble = (c, key) => v_flex().gap(4).p(10).rounded(8).border(1).border_color(t.border).bg(t.surface)
-      .child(h_flex().gap(6).text_size(12).child(div().font_medium().child(c.who)).child(div().text_color(t.dim).child(ago(c.at)))
+    const bubble = (c, key) => v_flex().gap(4).p(10).rounded(R.md).border(1).border_color(t.border).bg(t.surface)
+      .child(h_flex().gap(6).text_size(T.sm).child(div().font_medium().child(c.who)).child(div().text_color(t.dim).child(ago(c.at)))
         .when(Boolean(c.via), (el) => el.child(div().text_color(t.dim).child(`via ${c.via}`))))
-      .child(TextView.markdown(key, c.body).selectable(true).text_size(13));
+      .child(TextView.markdown(key, c.body).selectable(true).text_size(T.base));
     return [
-      div().text_size(12).text_color(t.dim).child(crumbs),
-      div().text_size(21).font_semibold().line_height(1.3).child(issue?.title ?? k?.title ?? p.title ?? ""),
+      div().text_size(T.sm).text_color(t.dim).child(crumbs),
+      div().text_size(T.xl).font_semibold().line_height(1.3).child(issue?.title ?? k?.title ?? p.title ?? ""),
       issue?.description
-        ? TextView.markdown(`desc-${p.ticket}`, issue.description).selectable(true).text_size(13.5).text_color(t.foreground)
+        ? TextView.markdown(`desc-${p.ticket}`, issue.description).selectable(true).text_size(T.base).text_color(t.foreground)
         : div().text_color(t.dim).child(this.linearError ? `Linear: ${this.linearError}` : issue ? "No description" : "Loading from Linear…"),
-      ...(subs.length ? [v_flex().gap(4).child(div().text_size(13).font_semibold().child(`Sub-issues · ${subs.length}`)).children(subs.map((x) =>
-        h_flex().id(`sub-${x.identifier}`).gap(8).items_center().h(28).px(8).rounded(6).cursor_pointer().hover((st) => st.bg(t.hover))
+      ...(subs.length ? [v_flex().gap(4).child(div().text_size(T.base).font_semibold().child(`Sub-issues · ${subs.length}`)).children(subs.map((x) =>
+        h_flex().id(`sub-${x.identifier}`).gap(8).items_center().h(28).px(8).rounded(R.sm).cursor_pointer().hover((st) => st.bg(t.hover))
           .on_click((_e, cx) => { cx.stop_propagation(); setShared("pipeline.openTicket", { id: x.identifier }); })
           .child(svg(`mods/pr-review/icons/${this.statusIcon(x.state)}.svg`).size(14).flex_none().text_color(x.state?.color ?? t.dim))
-          .child(div().flex_none().text_size(11.5).text_color(t.muted).child(x.identifier))
+          .child(div().flex_none().text_size(T.sm).text_color(t.muted).child(x.identifier))
           .child(div().flex_1().min_w(0).truncate().child(x.title))))] : []),
       div().h(1).bg(t.border).my(8),
-      div().text_size(14).font_semibold().child("Activity"),
+      div().text_size(T.md).font_semibold().child("Activity"),
       ...items.map((a, i) => a.thread
         ? v_flex().gap(6)
           .child(bubble(a.thread, `c-${p.ticket}-${i}`))
           .when(a.thread.replies.length > 0, (el) => el.child(v_flex().pl(18).gap(6).border_l(2).border_color(t.border).ml(10)
             .children(a.thread.replies.map((r, j) => bubble(r, `c-${p.ticket}-${i}-${j}`)))))
-        : h_flex().gap(8).items_start().text_size(12).text_color(t.muted)
+        : h_flex().gap(8).items_start().text_size(T.sm).text_color(t.muted)
           .child(div().size(6).mt(6).flex_none().rounded_full().bg(t.dim))
           .child(div().flex_1().min_w(0).child(a.line))
           .child(div().flex_none().text_color(t.dim).child(ago(a.at)))),
@@ -370,8 +375,9 @@ export class Overview {
   }
 
   render(t) {
+    t = { ...t, ...BOARD };
     const narrow = this.width < NARROW;
-    const root = (narrow ? v_flex() : h_flex()).id("ticket").size_full().min_h(0).bg(t.background).text_size(13).text_color(t.foreground)
+    const root = (narrow ? v_flex() : h_flex()).id("ticket").size_full().min_h(0).bg(t.background).text_size(T.base).text_color(t.foreground)
       .track_focus(this.keys)
       .on_mouse_down("left", () => this.keys.focus())
       .on_key_down((e, cx) => {

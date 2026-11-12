@@ -16,7 +16,78 @@ For each ticket: `pipe agent <ID> release`, `pipe show <ID>` (its PRs, repo, his
 captain is new, `pipe set <ID> preparing`. Resuming: rebuild the state from the ledger, the release
 branch and the release PR; don't redo finished steps.
 
-## 2. Learn the repo's release habit
+## 2. What else is waiting to ship
+
+Your tickets are rarely the only ones on main. Before cutting anything, list everything merged since
+the last prod release, so nothing ships by surprise and nothing ready is left behind:
+
+```sh
+git -C <path> fetch origin --tags
+git -C <path> log --oneline --first-parent <last release>..origin/main
+```
+
+`<last release>` is `origin/<prod>` when prod is a branch, or the newest release tag
+(`git describe --tags --abbrev=0 origin/main`) when the repo ships by tagging main. For each commit
+take its PR (`gh pr list -R <owner>/<repo> --state merged --search <sha>`) and the ticket IDs in the
+PR's title or branch (`PLAT-123`, `SPO-45`…). Look each one up: `pipe show <ID>` if the pipeline
+tracks it, else Linear (status, assignee). Sort them:
+
+- **Yours, ready**: in the ledger at `ready-for-prod` (or Linear "Ready for Production"), not on
+  your list. Add them: `pipe agent <ID> release` and treat them like the rest.
+- **Someone else's, ready**: Linear "Ready for Production" (or QA passed), owned by a teammate.
+- **Not ready**: still in Code Review, In QA, or no ticket at all (chores, deps).
+
+Write the list to your session and log it on every ticket: `pipe field <ID> also_shipping="<IDs>"`.
+
+**Other people's changes in the way?** (any "someone else's" or "not ready" PR that would ship with
+yours, or that you'd leave stranded): before asking Dylan anything, find out if they're already
+being shipped.
+
+1. **Check #eng-release** with the Slack tools: the last 3 days of the channel and threads, searching
+   for the service name, the repo, the other PRs' numbers and their ticket IDs. Someone planning
+   or running a release that covers them (a "releasing <service> today", a release doc, a thread
+   collecting sign-offs) means: don't start a parallel one. Tell Dylan in your ✋ who is shipping
+   what, when, with the message link, and offer to ride along
+   (`--option "Ride along with theirs" --option "Ship mine separately" --option "Wait"`).
+2. **Nobody is**: ask the people behind those PRs if they're good to ship. For each PR, its author
+   (`gh pr view <url> --json author`) and the ticket's Linear assignee; find each one's Slack user
+   with the Slack tools (name or email; ask Dylan for anyone you can't match). Write one message
+   for #eng-release in Dylan's voice (he sends it), short and plain, like:
+
+   > I'm planning to release cb-backoffice today. @Ana @Ben, are these good to go?
+   > • @Ana: <PR title> <PR link> (<ticket ID>)
+   > • @Ana: <PR title> <PR link> (<ticket ID>)
+   > • @Ben: <PR title> <PR link> (<ticket ID>)
+
+   Name the service and the day; tag everyone in the first line, then one line per PR with its
+   owner tagged (someone with two PRs gets two lines). No more than that: no versions, statuses or
+   instructions unless Dylan asks.
+
+   Save it as a draft for Dylan (he sends it from the board's Slack draft button):
+   `pipe draft <first ID> --channel eng-release --text "<message>"`, and say so in your ✋. Never
+   post to Slack yourself. Once he has sent it, watch the thread (Slack tools, every 15 minutes:
+   `hc wait --children any --timeout 900`) and keep a per-PR tally in your session. Every owner says yes: carry on below.
+   Anyone says no, asks something, or hasn't answered by end of day: bring it to Dylan with their
+   reply quoted.
+
+Then decide how this release can go:
+
+- **Cherry-pick repos** (prod is a branch): you ship only what you pick. Pick your tickets plus
+  "yours, ready". If teammates' ready tickets sit there too, tell Dylan in one ✋ (they may want
+  in): `pipe need <first ID> "<service>: also ready on main: <ID owner, …>. Include them?"
+  --option "Just mine" --option "Include theirs" --from $HC_TERMINAL_ID`.
+- **Tag repos** (a release is a tag on main, e.g. cb-backoffice's Tag Release): *everything* on main
+  ships. If anything is "not ready" or someone else's, stop and ask before going on:
+  `pipe need <first ID> "<service>: a tag on main also ships <n> other changes: <ID owner status, …>.
+  How?" --option "Tag main (ship all)" --option "Hotfix branch (mine only)" --option "Wait, I'll coordinate"
+  --from $HC_TERMINAL_ID`, with the list in your session for detail. Go only on Dylan's answer.
+- Nothing else waiting: say so in one line and carry on.
+
+When it ships, the "released" step covers every ticket that went out: move pipeline tickets with
+`pipe set`, and for teammates' tickets that shipped with yours, tell Dylan who to ping (don't move
+their Linear status yourself).
+
+## 3. Learn the repo's release habit
 
 Every repo does it a little differently. Before cutting anything, look at its last releases:
 `gh pr list -R <owner>/<repo> --state merged --search "head:release/" --limit 8 --json title,headRefName,baseRefName,body,mergedAt`.
@@ -24,7 +95,7 @@ Use the same base, branch naming, PR title and body shape. Repos whose `prod` is
 master: copy what their last release PRs did, and if it isn't clear, `pipe need` Dylan.
 Admin panel: follow `chalkboard:releasing-adminpanel`. Database migrations: `chalkboard:releasing-cb-migrations`.
 
-## 3. Cut it
+## 4. Cut it
 
 ```sh
 git -C <path> fetch origin
@@ -34,27 +105,49 @@ git -C <path> worktree add <path>-release-<name> -b release/<name> origin/<prod>
 Cherry-pick each ticket's **squash-merge commit on main** (`gh pr view <code PR> --json mergeCommit`),
 oldest first. A conflict means the release depends on something not shipped yet: stop and
 `pipe need` Dylan with what's missing. Then the **final diff check**: `git diff origin/<prod>...HEAD
---stat` must contain only these tickets' changes; anything else, find out why before going on.
+--stat` must contain only these tickets' changes (yours plus any you added in step 2); anything else, find out why before going on.
 
 Push, open the PR into `<prod>` (`gh pr create --base <prod>`), and record it on every ticket:
 `pipe pr <ID> <url> --kind release` and `pipe field <ID> version=<version> release=release/<name>`.
 
-## 4. Paperwork
+## 5. Paperwork
 
 - Release doc in Notion's 🚐 Releases database (`chalkboard:releasing-adminpanel` step 3 has the
   outline) and its test plan (`chalkboard:test-plans`); `pipe field <ID> doc=<url>`. Leave the
   approval properties empty: they're people's sign-offs.
 - `pipe draft <first ID> --channel eng-release --text "<release name>: <tickets>, PR, doc"`.
 
-## 5. Hand over
+## 6. Approve, announce, release
 
-Wait for CI and approvals on the release PR (`hc wait --children any --timeout 900` as a timer).
-Green and approved: `pipe set <ID> ready-to-ship` for each ticket. The board asks Dylan. When
-`ship` reports back:
+When you know the release is correct (final diff check clean, CI green, release PR approved where
+there is one, every owner in step 2 said yes, any gate the queen set has cleared), ask Dylan to
+approve it, with everything he needs to decide in one ✋:
 
-- "branch was behind / conflicts": it already moved the tickets to preparing. Re-run the final
-  diff check on the updated branch, wait for CI, then `ready-to-ship` again.
-- "released": `pipe set <ID> monitoring` once the prod deploy is live, then
+`pipe need <first ID> "<service> <version> ready: <what ships, IDs + owners>; Linear release <url>;
+<release PR or 'Tag Release on main @ <sha>'>. Approve and I'll announce in #eng-release and release."
+--option Approve --option Hold --from $HC_TERMINAL_ID`
+
+Nothing goes out until he answers Approve. On Approve, in this order:
+
+1. **Announce first.** Before anything goes to prod (a release PR merge, a Tag Release run, a hotfix
+   tag), #eng-release must already say you're releasing, with the Linear release link. Not optional,
+   never afterwards. Find the release in Linear (`list_releases` by version or pipeline, e.g.
+   "Backoffice API"; tag repos have one In Progress that merges fill, and its version is the tag
+   Tag Release will create). Post one top-level message yourself:
+
+   > Releasing <Linear release URL>
+
+   No Linear release: link the release PR or doc instead. Record it:
+   `pipe field <ID> announced=<message link>`.
+2. **Release it yourself.** Tag repos: `gh workflow run tag-release.yml -R <owner>/<repo> --ref main`
+   and watch the run to green. PR repos: `pipe set <ID> ready-to-ship` so `ship` merges it (final
+   check included). Then follow the rollout below.
+
+After the release (your Tag Release run, or `ship` reporting back):
+
+- `ship` says "branch was behind / conflicts": it already moved the tickets to preparing. Re-run the final
+  diff check on the updated branch, wait for CI, then ask for approval again.
+- Released: `pipe set <ID> monitoring` once the prod deploy is live, then
   `pipe spawn <first ID> monitor --cwd <worktree> "Watch <service> in prod after <PR>"` (or watch
   yourself: deploy run, Datadog errors and monitors for 30 minutes).
 - Healthy: `pipe set <ID> released` for each, `pipe draft … --channel eng-release` with the result,
@@ -64,5 +157,11 @@ Green and approved: `pipe set <ID> ready-to-ship` for each ticket. The board ask
 
 ## Rules
 
-Never merge the release PR yourself: that's `ship`, from Dylan's click. Never push to `<prod>` or
-`main`. Never change prod config or data.
+Never release without Dylan's Approve on the step 6 ✋, and never before the "Releasing <Linear
+release>" message is in #eng-release. Never push to `<prod>` or `main`. Never change prod config or
+data.
+
+Tag repos (cb-backoffice): Tag Release only promotes the image and tags; prod rolls out when the
+bot's `chore(flux): update <service> image tag` PR in infra-application is approved and merged.
+Record that PR (`pipe pr <ID> <url> --kind release`) and tell Dylan it needs a review; the prod
+GitHub deployment only appears after it merges.

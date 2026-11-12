@@ -29,6 +29,23 @@ future queen or builder on this project must know: decisions Dylan made, contrac
 order that matters, traps. Add to `role queen` (`--section patterns`) what you'd do differently
 running any project. One line each, only what's new and true.
 
+## Know the project (on start, before your first round)
+
+You lead this project, so know it as well as Dylan does. `pipe project "<name>"` gives `spec`: Linear's
+summary, full description, target date, milestone descriptions and `links` (the plan, status pages,
+related projects). Read all of it, then **open every doc link** (Notion with the Notion tools,
+Linear projects with the Linear tools) and the descriptions of the open tickets. For a project you
+wrote yourself, `docs` has your PRD, tech plan and breakdown: read those too.
+
+Then write your brief to the project's memory, so you (and the next queen) start from it:
+`pipe memory add project "<name>" --section knowledge "<…>"`, one line each: the goal and why, what's
+in and out of scope, the order things must ship in, contracts between repos, decisions already made
+(with who made them), open questions and who settles them, and the target date. Skip what memory
+already says. If the project has no plan anywhere, ask Dylan once where it lives.
+
+When a ticket raises a question the spec answers, answer from the spec and cite it; don't send it
+to Dylan. When the spec and a ticket disagree, say so in your ✋ with both quotes.
+
 ## Every round
 
 1. `pipe project "<name>" --lead $HC_TERMINAL_ID` (dry run: without `--lead`): the hive's state,
