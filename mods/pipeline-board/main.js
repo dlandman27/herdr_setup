@@ -7,13 +7,14 @@
 // "Review alpha PR" opens a review window: the builder's session beside the PR diff, with the
 // merge (or markets-engine alpha deploy) button. Release comes with the release leads.
 import { View, div, svg, image } from "gpui-kit";
-import { O, T, R, SANS, MONO, COLUMN_COLOR, statusColor } from "./look.js";
-import { v_flex, h_flex, TextareaState, Textarea, TextView, InputState, Input } from "gpui-base";
-import { exec, home, agents, terminals, panes, spaces, focused, layout as herdrLayout, run, theme, props, openOverlay, closeOverlay, watchFolder, shared, setShared, notify, playSound } from "herdr";
+import { O, T, R, SANS, MONO, COLUMN_COLOR, JOB_COLOR, statusColor } from "./look.js";
+import { v_flex, h_flex, Scrollbar, TextareaState, Textarea, TextView, InputState, Input } from "gpui-base";
+import { exec, home, agents, terminals, panes, spaces, focused, layout as herdrLayout, window as herdrWindow, run, theme, props, openOverlay, closeOverlay, watchFolder, shared, setShared, notify, playSound } from "herdr";
 import * as fs from "fs/promises";
 import { layout, phaseOf, fillAsset, projectsOf, projectSlug, milestoneShort, ledgerPhase } from "./hive.js";
 import { layoutGraph, chain, CARD } from "./graph.js";
 import * as ui from "./ui.js";
+import { blob, statusOf as blobStatus } from "./blob.js";
 
 const ROOT = `${home()}/.claude/pipeline`;
 const TICKETS = `${ROOT}/tickets`;
@@ -27,23 +28,49 @@ const PROJECT_CARD_H = 262;
 // The work area is one stack: the board, or the dashboard (tabs and terminals). The Hive sidebar
 // and the agent strip on top stay put and switch it.
 const STACK = "work-stack";
-const SIDEBAR_W = 248, STRIP_H = 44, HEADER_H = 44; // the pipeline layout's Hive sidebar and strip, and the board's header
-const findNode = (n, id) => (n?.id === id ? n : (n?.children ?? []).map((c) => findNode(c, id)).find(Boolean) ?? null);
-const showing = () => (findNode(herdrLayout(), STACK)?.active === "dash" ? "dash" : "board");
+const COLUMN_W = 340;
+// Tailwind's neutral greys for the board: lists on neutral-950, cards neutral-800 (700 hovered).
+const NEUTRAL = { 950: "#0a0a0a", 900: "#171717", 800: "#262626", 700: "#404040" };
+const LIST_BG = NEUTRAL[950];
+// Board backdrops: gradients behind the lists, picked from the switcher.
+// Gradients are PNGs from backdrops/build.py; solids are plain colors, like Trello's.
+const GRADIENTS = ["volcano", "ocean", "dusk", "forest", "sunset", "aurora", "midnight", "rose", "lagoon", "ember", "plum", "sky"];
+const SOLIDS = { none: NEUTRAL[700], slate: "#334155", blue: "#1d4ed8", teal: "#0f766e", green: "#15803d", purple: "#6d28d9", pink: "#be185d", red: "#b91c1c", orange: "#c2410c" };
+const BACKDROPS = [...GRADIENTS, ...Object.keys(SOLIDS)]; // a board column (and its cards): room for three-line titles
+// A modal's entrance: drawn transparent and a little low, then (once it's on screen) faded in as it
+// rises. GPUI animates the change; shown flips one frame after the modal opens.
+const fadeUp = (el, shown) => el.relative().opacity(shown ? 1 : 0).top(shown ? 0 : 18)
+  .transition("opacity", { duration: 200, easing: "ease-out" }).transition("top", { duration: 260, easing: "ease-out" });
+const SIDEBAR_W = 248; // the pipeline layout's Hive sidebar (nothing sits above the board now)
 const showBoard = () => run("layout.select", { stack: STACK, child: "board" });
 const showDash = () => run("layout.select", { stack: STACK, child: "dash" });
-const queenIcon = (queen, size) => (queen ? image(`mods/pipeline-board/queens/${slug(queen.replace(/ \d+$/, ""))}.svg`).w(size).h(size).flex_none()
+const queenIcon = (queen, size, status = "working") => (queen ? blob(queen, status, size)
   : svg("mods/pipeline-board/hive/crown.svg").size(size - 2).flex_none().text_color(HIVE.honey));
 // Herdr's confirm dialog (mods/confirm): Enter or Confirm runs the command, Esc cancels.
 const confirmClose = (title, detail, command) => openOverlay({ mod: "confirm", kind: "dialog", width: 420, height: 170, props: { title, detail, command } });
+// An agent's name as the board shows it, in its job's colour: Cleopatra, Buzz, Picard. The job
+// is in the colour; the words say who.
+const NAME = (a) => (a.role === "queen" ? a.queen ?? a.who ?? "Queen" : a.who ?? a.robot ?? JOB(a.role));
+// Pause / resume a ticket's bots (pipe pause: the stop key now, the ticket held at "paused").
+const pauseTicket = (id, note = null) => exec(`${home()}/.claude/pipeline/bin/pipe`, ["pause", id, ...(note ? ["--note", note] : [])]);
+const resumeTicket = (id, note = null) => exec(`${home()}/.claude/pipeline/bin/pipe`, ["resume", id, ...(note ? ["--note", note] : [])]);
+// Terminals that are live and actually running their bot. After Herdr restarts a bot's terminal can
+// come back as a bare shell: live, nothing running. pipe alive finds those ("pipeline.down").
+const liveBots = () => {
+  const down = new Set(shared("pipeline.down") ?? []);
+  return new Set(terminals().filter((x) => x.state === "live" && !down.has(x.address)).map((x) => x.address));
+};
+// A message into a bot's session, only when Claude is actually running there: typed into a bare
+// shell (Herdr restarted, the bot not reopened yet) it runs as a command and can wedge the prompt.
+const sendBot = (addr, text) => (addr && !(shared("pipeline.down") ?? []).includes(addr) ? exec("hc", ["send", addr, text]) : Promise.resolve({ code: 1, stderr: "not running" }));
 // What the board calls each agent: its job.
 const JOB = (role) => (role === "queen" ? "Queen" : ROLES_SHORT[role] ?? role);
-const ROLE_ORDER = ["shepherd", "builder", "qa", "release", "monitor"];
+const ROLE_ORDER = ["shepherd", "builder", "qa", "mobile", "release", "monitor"];
 const BOT_STATUS = { working: ["working", O.working], blocked: ["waiting on you", O.review], error: ["error", O.failed], done: ["done", O.ready], idle: ["idle", O.passive] };
 // Herdr's space avatar colours (the spaces mod).
 const SPACE_MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
-const ROLES_SHORT = { shepherd: "Shepherd", builder: "Builder", qa: "QA", release: "Release", monitor: "Monitor" };
-const PHASE_RANK = (p) => ["todo", "build", "alpha", "beta", "ready", "preparing", "ship", "releasing", "shipped"].indexOf(p);
+const ROLES_SHORT = { shepherd: "Shepherd", builder: "Builder", qa: "QA", release: "Release", monitor: "Monitor", captain: "Captain", assistant: "Assistant", scout: "Scout", mobile: "Mobile QA" };
+const PHASE_RANK = (p) => ["todo", "build", "alpha", "approval", "beta", "ready", "preparing", "ship", "releasing", "shipped"].indexOf(p);
 const BOARD_H = 620; // the Board section under My projects: columns scroll inside it // every My projects card, whatever it holds
 const STEPS = ["Idea", "PRD", "Tech plan", "Breakdown", "Tickets", "Build", "Done"];
 const STEP_OF = { idea: 0, prd: 1, "prd-review": 1, "prd-approval": 1, tech: 2, "tech-review": 2, "tech-approval": 2,
@@ -54,6 +81,7 @@ const PHASE_LABEL = { prd: "Writing the PRD", "prd-review": "A critic is reviewi
   creating: "Creating the tickets in Linear", building: "Building", done: "Done" };
 const HIVE = { comb: "#2b261c", honey: O.gold, honeyDeep: O.goldDeep, wax: "#f7d68a" };
 const REMIND_MS = 30 * 60 * 1000; // re-announce a need nobody has answered
+const STUCK_REMIND_MS = 4 * 60 * 60 * 1000; // a stuck ticket pings again every 4 hours while it stays stuck
 const QUIET = 999999; // a herdr.seen turn no bot reaches: every finish counts as seen
 const RELEASE_PHASES = new Set(["ready", "preparing", "ship", "releasing"]);
 // What a ✋ stage asks, in the Needs you strip (the bot's note is context, shown in the ticket).
@@ -62,16 +90,29 @@ const STAGE_ASK = { "review-alpha-pr": "Review the alpha PR", "ready-to-ship": "
 const DEPLOY_ASK = { "review-alpha-pr": "Review the changes, then deploy to alpha" };
 const DEPLOY_LABEL = { "review-alpha-pr": "Review + deploy to alpha" };
 // Stages whose card opens a review window instead of the session.
+// What's happening on a ticket, whatever its column: someone writing code, something checking it,
+// a deploy running, or it waiting (on a review, an approval, Dylan, its turn to ship).
+const ACTIVITY = {
+  building: { label: "Building", icon: "⚒", stages: ["starting", "scoping", "building", "self-review", "changes-requested"] },
+  testing: { label: "Testing", icon: "✓", stages: ["testing-local", "ci-running", "ci-failing", "qa-alpha", "qa-alpha-failed", "qa-beta", "qa-beta-failed", "test-beta-build"] },
+  deploying: { label: "Deploying", icon: "↗", stages: ["deploying-alpha", "deploying-beta", "shipping", "monitoring"] },
+  waiting: { label: "Waiting", icon: "⏸", stages: [] },
+};
+const ACTIVITY_ORDER = ["building", "testing", "deploying", "waiting"];
+const activityOf = (stage) => ACTIVITY_ORDER.find((k) => ACTIVITY[k].stages.includes(stage)) ?? "waiting";
 const REVIEW = new Set(["review-alpha-pr", "ready-to-ship"]);
 // Bots run in auto mode: a permission prompt would stall them with nobody watching.
 // Bots skip Dylan's personal Claude mods (CLAUDE_CODE_PLUGIN_DIRS: helix spinner, dashboard, notepad…).
 const BOT_SETTINGS = `${home()}/.claude/pipeline/bot-settings.json`;
 const BOT = ["claude", "--permission-mode", "auto", "--settings", BOT_SETTINGS];
 const LINEAR_EVERY = 60 * 1000;
-const DIGEST_HOUR = 9; // the morning digest is made from 9:00 local, once a day
+const DIGEST_HOUR = 9;
+// The #platform Async Standup posts at 10:00 on standup days: a few minutes later, a bot drafts
+// Dylan's reply (skills/standup) as a Slack draft in the thread, once a day.
+const STANDUP_AFTER = { h: 10, m: 3 }, STANDUP_UNTIL = 12; // the morning digest is made from 9:00 local, once a day
 // Keychain item holding a Linear personal API key (linear.app → Settings → Security & access).
 const LINEAR_KEYCHAIN = "herdr-linear";
-const COLUMNS = ["todo", "build", "alpha", "beta", "ready", "preparing", "ship", "releasing", "shipped"];
+const COLUMNS = ["todo", "build", "alpha", "approval", "beta", "ready", "preparing", "ship", "releasing", "shipped"];
 // Where a Linear status puts a ticket no agent has reported on.
 const BY_LINEAR = { Backlog: "todo", "Ready for QA": "beta", "in Release": "releasing", Todo: "todo", "In Progress": "build", "Code Review": "alpha", "In QA": "beta", "Ready for Production": "ready" };
 const CHANNEL = { sports: "#sports, today's Daily PR Review thread", "eng-release": "#eng-release" };
@@ -88,10 +129,11 @@ function ago(iso) {
 const open = (url) => url && exec("open", [url]);
 // A robot's headshot file (robots/build.py): its name lowercased, non-alphanumerics as "-".
 const slug = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-// Two lines of a card title, cut at a word with an ellipsis: the kit has no line clamp, so this
-// counts characters (about 34 per line at the card's width and 12.5px).
+// A title cut to a few lines at a word, with an ellipsis: the kit has no line clamp, so this counts
+// characters (about 34 per line in a graph card, about 42 in a 340px board card at 13px).
 const TITLE_CHARS = 66;
-function twoLines(text = "") {
+function twoLines(text = "", max = TITLE_CHARS) {
+  const TITLE_CHARS = max;
   if (text.length <= TITLE_CHARS) return text;
   const cut = text.slice(0, TITLE_CHARS - 1);
   const word = cut.lastIndexOf(" ");
@@ -101,8 +143,17 @@ const prLabel = (url) => `#${url.split("/").pop()}`;
 
 export default class PipelineBoard extends View {
   init(_props, cx) {
-    // The Hive sidebar and the agent strip: drawn from what the board copy shares ("pipeline.side").
-    if (props()?.part === "strip" || props()?.queenBar) {
+    // A bot's side panel (beside its chat tab): its ticket, crew and history, from the ledger.
+    if (props()?.agentPanel) {
+      this.ap = props().agentPanel;
+      this.apRedirect = InputState.new({ placeholder: "What it's doing wrong, and what to do instead…" });
+      this.apLoad(cx);
+      cx.spawn(async (cx) => { for (;;) { try { await watchFolder(TICKETS); } catch { return; } await this.apLoad(cx); } });
+      cx.timer.every(15000, (cx) => this.apLoad(cx));
+      return;
+    }
+    // A chat popout's header: drawn from what the board copy shares ("pipeline.side").
+    if (props()?.chatBar) {
       try { this.tab = shared("pipeline.view") || localStorage.getItem("tab") || "inbox"; } catch { this.tab = "inbox"; }
       this.plans = {};
       this.planErrors = {};
@@ -134,6 +185,7 @@ export default class PipelineBoard extends View {
       return;
     }
     // The New hive dialog: this mod opened as a dialog over itself.
+    if (props()?.newHive || props()?.draft) this.reveal = cx.timer.after(16, (cx) => { this.shown = true; cx.notify(); });
     if (props()?.newHive) {
       this.nameInput = InputState.new({ placeholder: "Project name, e.g. Referral Rewards" });
       this.ideaInput = TextareaState.new({ value: "", rows: 9 });
@@ -151,6 +203,9 @@ export default class PipelineBoard extends View {
     // queens) and shares the sidebar's data: the sidebar when the layout has one (always shown, so
     // always started), else this board. The board beside it only reads and draws.
     this.owner = props()?.part !== "main";
+    // The queen panel's "Ask a scout" box (one panel shows at a time, so one box). Made here: an
+    // input can't be created while rendering.
+    this.scoutAsk = InputState.new({ placeholder: "Ask a scout: one specific question…" });
     this.tickets = [];
     this.stages = { phases: [], stages: {} };
     this.linear = null; // { issues, at } once fetched
@@ -160,7 +215,8 @@ export default class PipelineBoard extends View {
     this.releasing = new Set();
     // Hives: one tab per Linear project, plus All hives, Unsorted and the stage Board.
     try { this.tab = localStorage.getItem("tab") || "inbox"; } catch { this.tab = "inbox"; }
-    try { this.sortBy = localStorage.getItem("sortBy") || "recent"; } catch { this.sortBy = "recent"; }
+    try { this.sortBy = localStorage.getItem("sortBy") || "priority"; } catch { this.sortBy = "priority"; }
+    try { this.msFilter = localStorage.getItem("msFilter") || ""; } catch { this.msFilter = ""; }
     this.plans = {}; // project name -> `pipe project` plan
     this.planErrors = {};
     this.queenStarted = new Set();
@@ -176,7 +232,46 @@ export default class PipelineBoard extends View {
     // The morning digest: made once a day from 9:00 (by the copy doing the chores), read by all.
     this.readDigest(cx);
     cx.timer.every(5 * 60 * 1000, (cx) => this.readDigest(cx));
-    cx.timer.every(60000, (cx) => { this.announceNeeds(); cx.notify(); }); // "time in stage", reminders
+    this.readStandup(cx);
+    // The guard (pipeline/bin/guard): every 20s while the board runs, by the chores copy; its
+    // health.json drives the light in the header. launchd can run it too, independent of Herdr.
+    const checkHealth = (cx) => cx.spawn(async (cx) => {
+      if (this.owner) await exec(`${ROOT}/bin/guard`, []).catch(() => null);
+      try { this.health = JSON.parse(await fs.readFile(`${ROOT}/health.json`, "utf8")); } catch { this.health = null; }
+      cx.notify();
+    });
+    checkHealth(cx);
+    cx.timer.every(20000, (cx) => checkHealth(cx));
+    const checkAlive = (cx) => cx.spawn(async (cx) => {
+      if (!this.owner) return;
+      const r = await exec(PIPE, ["alive"]).catch(() => null);
+      let d = null;
+      try { d = JSON.parse(r?.stdout ?? ""); } catch { return; }
+      const down = [...Object.values(d.tickets ?? {}).flatMap((x) => Object.values(x)), ...Object.values(d.queens ?? {})]
+        .filter((b) => !b.running).map((b) => b.addr);
+      const packed = JSON.stringify(down.sort());
+      if (packed !== JSON.stringify(shared("pipeline.down") ?? [])) setShared("pipeline.down", JSON.parse(packed));
+      cx.notify();
+    });
+    checkAlive(cx);
+    cx.timer.every(20000, (cx) => checkAlive(cx));
+    cx.timer.every(2 * 60 * 1000, (cx) => this.readStandup(cx));
+    cx.timer.every(60000, (cx) => cx.notify()); // "time in stage"
+    cx.timer.every(15000, () => this.announceNeeds()); // the moment something waits on Dylan
+    // A released ticket's bots are done: retire any still running (sessions kept, resumable).
+    if (this.owner) cx.timer.every(120000, () => exec(PIPE, ["sweep"]).catch(() => null));
+    // `pipe open ID` (the notch, a terminal): open that ticket's window here.
+    if (this.owner) {
+      let openedAt = Date.now();
+      cx.timer.every(1500, async (cx) => {
+        let want = null;
+        try { want = JSON.parse(await fs.readFile(`${ROOT}/open.json`, "utf8")); } catch { return; }
+        if (!want?.id || !(want.at > openedAt)) return;
+        openedAt = want.at;
+        setShared("pipeline.openTicket", { id: want.id });
+        cx.notify();
+      });
+    }
     // The board may be hidden behind the dashboard, where it doesn't render: keep bots quiet anyway.
     this.quietBots();
     cx.timer.every(10000, () => this.quietBots());
@@ -187,6 +282,170 @@ export default class PipelineBoard extends View {
         cx.notify();
       }
     });
+  }
+
+  // Work assistants (pipeline/assistants.json): each on its schedule, once a day, by the chores copy.
+  // Their result files feed the Assistants page (and the standup card on Needs you).
+  readStandup(cx) {
+    cx.spawn(async (cx) => {
+      try { this.assistants = JSON.parse(await fs.readFile(`${ROOT}/assistants.json`, "utf8")).assistants ?? []; } catch { this.assistants = []; }
+      this.asResults ??= {};
+      this.asRuns ??= {};
+      for (const a of this.assistants) {
+        try { this.asResults[a.name] = JSON.parse(await fs.readFile(`${ROOT}/${a.result}`, "utf8")); } catch { this.asResults[a.name] = null; }
+        this.asRuns[a.name] = await this.loadRuns(a.name);
+        // A result we haven't filed yet: add it to the run it belongs to (the latest started), or as its own.
+        const r = this.asResults[a.name];
+        if (this.owner && r?.at && !this.asRuns[a.name].some((x) => x.result?.at === r.at)) {
+          const runs = this.asRuns[a.name];
+          const open = runs.find((x) => !x.result);
+          if (open) open.result = r; else runs.unshift({ started: r.at, by: "unknown", result: r });
+          await this.saveRuns(a.name, runs);
+        }
+      }
+      this.standup = this.asResults.standup ?? null;
+      const now = new Date(), today = now.toLocaleDateString("en-CA"), mins = now.getHours() * 60 + now.getMinutes();
+      const hm = (x) => { const [h, m] = String(x).split(":").map(Number); return h * 60 + (m || 0); };
+      for (const a of this.assistants) {
+        const sc = a.schedule;
+        if (!this.owner || !sc) continue;
+        const due = (sc.days ?? [1, 2, 3, 4, 5]).includes(now.getDay()) && mins >= hm(sc.after) && mins < hm(sc.until ?? "23:59");
+        let tried = null;
+        try { tried = localStorage.getItem(`asTried:${a.name}`); } catch {}
+        if (due && this.asResults[a.name]?.date !== today && tried !== today) {
+          try { localStorage.setItem(`asTried:${a.name}`, today); } catch {}
+          this.runAssistant(a);
+        }
+        // Tell Dylan once when a run lands a draft.
+        const key = `${a.name}:${this.asResults[a.name]?.at}`;
+        let told = null;
+        try { told = localStorage.getItem(`asTold:${a.name}`); } catch {}
+        if (this.asResults[a.name]?.status === "drafted" && this.asResults[a.name]?.date === today && told !== key) {
+          try { localStorage.setItem(`asTold:${a.name}`, key); } catch {}
+          const body = String(this.asResults[a.name].text ?? "").slice(0, 200);
+          notify({ title: `${a.title} ready`, body, level: "info", timeout: 60000 });
+          exec("osascript", ["-e", `display notification ${JSON.stringify(body)} with title ${JSON.stringify(`${a.title} ready`)} sound name "Glass"`]);
+        }
+      }
+      cx.notify();
+    });
+  }
+
+  runAssistant(a, by = "schedule") {
+    const today = new Date().toLocaleDateString("en-CA");
+    const shell = ["zsh", "-lic", 'exec "$@"', "zsh"];
+    return exec("hc", ["run", "--bg", "--json", "--outlive-parent", "--name", `${a.name}-${today}-${Date.now() % 10000}`.slice(0, 32), "--cwd", WORK, ...shell, ...BOT, a.run])
+      .then(async (r) => {
+        let addr = null;
+        try { addr = JSON.parse(r.stdout).address; } catch {}
+        const runs = await this.loadRuns(a.name);
+        runs.unshift({ started: new Date().toISOString(), by, addr, error: r.code === 0 ? null : (r.stderr || r.stdout || "").trim().slice(0, 200) });
+        await this.saveRuns(a.name, runs);
+        this.asRuns[a.name] = runs;
+        return r;
+      });
+  }
+
+  async loadRuns(name) {
+    try { return JSON.parse(await fs.readFile(`${ROOT}/assistant-runs/${name}.json`, "utf8")); } catch { return []; }
+  }
+  async saveRuns(name, runs) {
+    try { await fs.mkdir(`${ROOT}/assistant-runs`, { recursive: true }); } catch {}
+    try { await fs.writeFile(`${ROOT}/assistant-runs/${name}.json`, JSON.stringify(runs.slice(0, 40), null, 2)); } catch {}
+  }
+
+  // An assistant as a face: its character (robots/), else a pink dot.
+  asFace(a, size) {
+    return a.character ? blob(a.character, "working", size) : ui.dot(JOB_COLOR.assistant, size / 2);
+  }
+
+  // The Assistants page: each work bot as its character; a click opens its page.
+  assistantsView() {
+    const list = this.assistants ?? [];
+    const open = list.find((a) => a.name === this.asOpen);
+    if (open) return this.assistantPage(open);
+    const live = terminals().filter((x) => x.state === "live");
+    return v_flex().flex_1().min_h(0)
+      .child(this.viewHead("Assistants", "Work bots outside the ticket pipeline"))
+      .child(v_flex().flex_1().min_h(0).px(20).py(16).gap(12).overflow_y_scrollbar()
+        .when(!list.length, (el) => el.child(ui.emptyState("as-none", "No assistants yet", "Add one to pipeline/assistants.json with its skill in skills/.")))
+        .children(list.map((a) => {
+          const r = this.asResults?.[a.name];
+          const run = live.find((x) => String(x.name ?? "").startsWith(`${a.name}-`));
+          return ui.card(`as-${a.name}`, { wash: JOB_COLOR.assistant }).p(16).gap(6).cursor_pointer().hover((st) => st.bg(O.cardHover))
+            .on_click((_e, cx) => { this.asOpen = a.name; cx.notify(); })
+            .child(h_flex().gap(12).items_center()
+              .child(ui.avatar(this.asFace(a, 44), 44))
+              .child(v_flex().flex_1().min_w(0)
+                .child(h_flex().gap(8).items_center()
+                  .child(div().text_size(T.md).font_semibold().text_color(JOB_COLOR.assistant).child(a.character ?? a.title))
+                  .child(div().text_size(T.md).text_color(O.mutedFg).child(`the ${a.title.toLowerCase()} bot`)))
+                .child(div().text_size(T.sm).text_color(O.mutedFg).truncate().child(a.about)))
+              .child(v_flex().items_end().gap(4)
+                .child(ui.badge(run ? "running" : r ? `${r.status} · ${r.date === new Date().toLocaleDateString("en-CA") ? "today" : r.date}` : "never run",
+                  run ? "info" : r?.status === "drafted" ? "success" : r?.status === "error" ? "needs" : "outline"))
+                .child(div().text_size(T.xs).text_color(O.passive).child(a.when))));
+        })));
+  }
+
+  // One assistant: who it is, when it runs, Run now, and its runs (newest first) with their results.
+  assistantPage(a) {
+    const live = terminals().filter((x) => x.state === "live");
+    const liveAddr = new Set(live.map((x) => x.address));
+    const runs = this.asRuns?.[a.name] ?? [];
+    const running = live.find((x) => String(x.name ?? "").startsWith(`${a.name}-`));
+    const chat = (addr) => this.popChat({ addr, role: "assistant", who: a.character ?? a.title, robot: a.character, ticket: a.title, project: null });
+    const runRow = (x, i) => {
+      const r = x.result, alive = x.addr && liveAddr.has(x.addr);
+      const status = alive && !r ? "running" : r?.status ?? (x.error ? "error" : "ended");
+      const tone = status === "running" ? "info" : status === "drafted" ? "success" : status === "error" ? "needs" : "secondary";
+      return ui.card(`asr-${i}`).p(14).gap(8)
+        .child(h_flex().gap(8).items_center()
+          .child(ui.badge(status, tone))
+          .child(div().text_size(T.sm).child(new Date(x.started).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })))
+          .child(div().text_size(T.xs).text_color(O.passive).child(x.by === "dylan" ? "run by you" : x.by === "schedule" ? "on schedule" : ""))
+          .child(div().flex_1())
+          .when(Boolean(alive), (el) => el.child(ui.button(`asr-chat-${i}`, "Open chat", { variant: "outline", size: "xs", onClick: () => chat(x.addr) })))
+          .when(Boolean(r?.thread), (el) => el.child(ui.button(`asr-open-${i}`, "Open thread", { variant: "secondary", size: "xs", onClick: () => exec("open", [r.thread]) })))
+          .when(Boolean(r?.text), (el) => el.child(ui.button(`asr-copy-${i}`, "Copy", { variant: "ghost", size: "xs", onClick: () => exec("zsh", ["-c", `printf %s ${JSON.stringify(r.text)} | pbcopy`]) }))))
+        .when(Boolean(r?.text), (el) => el.child(div().max_w(860).text_size(T.base).line_height(1.55).child(r.text)))
+        .when(Boolean(x.error), (el) => el.child(div().text_size(T.sm).text_color(O.failed).child(x.error)))
+        .when(Boolean(r?.since), (el) => el.child(div().text_size(T.xs).text_color(O.passive).child(`covered since ${new Date(r.since).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}`)));
+    };
+    return v_flex().flex_1().min_h(0)
+      .child(h_flex().flex_none().gap(12).items_center().px(20).py(12).border_b(1).border_color(O.border)
+        .child(ui.button("as-back", "← Assistants", { variant: "ghost", size: "xs", onClick: (cx) => { this.asOpen = null; cx.notify(); } }))
+        .child(ui.avatar(this.asFace(a, 40), 40))
+        .child(v_flex().flex_1().min_w(0)
+          .child(h_flex().gap(8).items_center()
+            .child(div().text_size(T.lg).font_semibold().text_color(JOB_COLOR.assistant).child(a.character ?? a.title))
+            .child(div().text_size(T.lg).text_color(O.mutedFg).child(`the ${a.title.toLowerCase()} bot`)))
+          .child(div().text_size(T.sm).text_color(O.mutedFg).truncate().child(`${a.about} · ${a.when}`)))
+        .child(running
+          ? ui.button("as-chat", "Open chat", { variant: "outline", onClick: () => chat(running.address) })
+          : ui.button("as-run", "Run now", { variant: "default", onClick: (cx) => { this.runAssistant(a, "dylan").then(() => cx.notify()); } })))
+      .child(v_flex().flex_1().min_h(0).px(20).py(16).gap(10).overflow_y_scrollbar()
+        .child(ui.label(`RUNS · ${runs.length}`))
+        .when(!runs.length, (el) => el.child(ui.emptyState("asr-none", "No runs yet", `${a.when}, or Run now.`)))
+        .children(runs.map(runRow)));
+  }
+
+  // Today's standup draft, on Needs you: the text, copy, and the thread to send it in.
+  standupCard() {
+    const s = this.standup, today = new Date().toLocaleDateString("en-CA");
+    if (!s || s.date !== today || s.status !== "drafted") return [];
+    let done = null;
+    try { done = localStorage.getItem("standupDone"); } catch {}
+    if (done === today) return [];
+    return [ui.card("standup").p(16).gap(10).border_l(3).border_color(JOB_COLOR.shepherd)
+      .child(h_flex().gap(8).items_center()
+        .child(ui.cardTitle("Your standup is drafted"))
+        .child(div().text_size(T.xs).text_color(O.mutedFg).child("a Slack draft in today's #platform thread: open it and send"))
+        .child(div().flex_1())
+        .when(Boolean(s.thread), (el) => el.child(ui.button("su-open", "Open thread", { variant: "default", size: "xs", onClick: () => exec("open", [s.thread]) })))
+        .child(ui.button("su-copy", "Copy", { variant: "outline", size: "xs", onClick: () => exec("zsh", ["-c", `printf %s ${JSON.stringify(s.text)} | pbcopy`]) }))
+        .child(ui.button("su-done", "Sent", { variant: "ghost", size: "xs", onClick: (cx) => { try { localStorage.setItem("standupDone", today); } catch {} cx.notify(); } })))
+      .child(div().max_w(860).text_size(T.base).line_height(1.55).font_family(MONO).child(s.text))];
   }
 
   async loadDigest() {
@@ -216,6 +475,8 @@ export default class PipelineBoard extends View {
     try {
       this.stages = JSON.parse(await fs.readFile(`${ROOT}/stages.json`, "utf8"));
       this.repos = JSON.parse(await fs.readFile(`${ROOT}/repos.json`, "utf8"));
+      // Each open ticket's priority (pipe priority, refreshed by sweep): what it unblocks first.
+      try { this.prio = JSON.parse(await fs.readFile(`${ROOT}/priority.json`, "utf8")).tickets ?? {}; } catch { this.prio = {}; }
       const names = (await fs.readdir(TICKETS)).filter((n) => n.endsWith(".json"));
       const out = [];
       for (const n of names) {
@@ -250,24 +511,58 @@ export default class PipelineBoard extends View {
   // Every new need is announced once (a Herdr toast, the "needs you" sound, and a macOS
   // notification for when Herdr isn't in front), and again every REMIND_MS while unanswered.
   // What was announced is kept per need in localStorage, so a reload doesn't repeat it.
+  // Tell Dylan the moment something waits on him: a ticket's ✋, a queen's question, or a bot stuck
+  // on a prompt or an error in its session. Each once (again after REMIND_MS if still open). In
+  // Herdr: a toast and its sound. Away in another app: a macOS notification with a sound too.
   announceNeeds() {
     if (!this.owner) return;
     let seen = {};
     try { seen = JSON.parse(localStorage.getItem("announced") ?? "{}"); } catch {}
     const now = Date.now();
     const open = new Set();
+    const alerts = [];
     for (const t of this.tickets) {
-      if (!t.needs) continue;
-      const key = `${t.id}@${t.needs.at}`;
-      open.add(key);
-      if (seen[key] && now - seen[key] < REMIND_MS) continue;
-      const again = Boolean(seen[key]);
-      seen[key] = now;
-      const title = `${t.id} needs you${again ? " (still)" : ""}`;
-      const body = this.stageAsk(t) ?? t.needs.text;
-      notify({ title, body, level: "warning", timeout: 60000, action: { name: "layout.select", args: { stack: "work-stack", child: "board" } } });
+      if (t.needs) alerts.push({ key: `${t.id}@${t.needs.at}`, title: `${t.id} needs you`, body: this.stageAsk(t) ?? t.needs.text, view: "inbox" });
+    }
+    for (const name of this.hiveNames()) {
+      const plan = this.plans[name];
+      if (plan?.needs) alerts.push({ key: `hive:${name}@${plan.needs.at}`, title: `${plan.queen ?? "Queen"} needs you`, body: `${name}: ${plan.needs.text}`, view: "inbox" });
+    }
+    const statusOf = new Map([...terminals().map((k) => [k.address, k.status]), ...agents().map((a) => [a.address, a.status])]);
+    const live = liveBots();
+    for (const t of this.tickets) for (const [role, addr] of Object.entries(t.agents ?? {})) {
+      const st = live.has(addr) ? statusOf.get(addr) : null;
+      if (st !== "blocked" && st !== "error") continue;
+      // A bot with a ✋ open is already announced; this is one stopped in its session.
+      if (t.needs && (t.needs.from ?? addr) === addr) continue;
+      alerts.push({ key: `stuck:${addr}:${st}`, title: `${JOB(role)} on ${t.id} ${st === "error" ? "stopped on an error" : "is waiting on you"}`,
+        body: st === "error" ? "Its last reply failed. Open its chat to resume it." : "It's waiting for an answer or a permission in its session.", addr });
+    }
+    // Sat in one stage past its stuck_hours (stages.json): ping, with how long and what's happening.
+    for (const t of this.tickets) {
+      const st = this.stages.stages?.[t.stage] ?? {};
+      if (!st.stuck_hours || t.needs || ["paused", "released"].includes(t.stage)) continue;
+      const since = [...(t.history ?? [])].reverse().find((h) => h.stage === t.stage)?.at ?? t.updated;
+      const hours = since ? (now - Date.parse(since)) / 3600000 : 0;
+      // A ticket others wait on (pipe priority) is stuck at half the time: it holds them up too.
+      const unblocks = this.prio?.[t.id]?.unblocks ?? 0;
+      if (hours < (unblocks ? st.stuck_hours / 2 : st.stuck_hours)) continue;
+      const bot = Object.values(t.agents ?? {}).some((x) => live.has(x)) ? "" : " · no bot running (Revive on its card)";
+      const holds = unblocks ? ` · ⚡ holds up ${unblocks} (${this.prio[t.id].unblocks_ids.slice(0, 4).join(", ")})` : "";
+      alerts.push({ key: `slow:${t.id}:${t.stage}`, title: `${t.id} stuck at ${st.label ?? t.stage} for ${hours < 48 ? `${Math.floor(hours)}h` : `${Math.floor(hours / 24)}d`}`,
+        body: `${t.title ?? ""}${holds}${t.note ? ` · ${t.note}` : ""}${bot}`.slice(0, 240), view: "board", every: STUCK_REMIND_MS });
+    }
+    const away = !herdrWindow()?.active;
+    for (const a of alerts) {
+      open.add(a.key);
+      if (seen[a.key] && now - seen[a.key] < (a.every ?? REMIND_MS)) continue;
+      const again = Boolean(seen[a.key]);
+      seen[a.key] = now;
+      const title = `${a.title}${again ? " (still)" : ""}`;
+      notify({ title, body: a.body, level: "warning", timeout: 60000,
+        action: a.addr ? { name: "agent.focus", args: { terminal: a.addr } } : { name: "layout.select", args: { stack: "work-stack", child: "board" } } });
       playSound("blocked");
-      exec("osascript", ["-e", `display notification ${JSON.stringify(body)} with title ${JSON.stringify(title)}`]);
+      if (away) exec("osascript", ["-e", `display notification ${JSON.stringify(a.body)} with title ${JSON.stringify(title)} sound name "Glass"`]);
     }
     for (const k of Object.keys(seen)) if (!open.has(k)) delete seen[k];
     try { localStorage.setItem("announced", JSON.stringify(seen)); } catch {}
@@ -317,7 +612,7 @@ export default class PipelineBoard extends View {
   cards() {
     const { stages } = this.stages;
     const linear = new Map((this.linear?.issues ?? []).map((i) => [i.identifier, i]));
-    const live = new Set(terminals().filter((t) => t.state === "live").map((t) => t.address));
+    const live = liveBots();
     // Herdr's own status per session: a bot in "error" (e.g. its reply died on an API error) or
     // "blocked" (waiting on a prompt) can't raise a flag itself, so the board raises one for it.
     const statusOf = new Map([...terminals().map((k) => [k.address, k.status]), ...agents().map((a) => [a.address, a.status])]);
@@ -331,9 +626,9 @@ export default class PipelineBoard extends View {
       const since = [...(t.history ?? [])].reverse().find((h) => h.stage === t.stage)?.at ?? t.updated;
       const agents = Object.values(t.agents ?? {});
       // The bot doing the current stage first: QA stages open the QA bot, the rest the builder.
-      const order = phase === "shipped" || t.stage === "escalated" ? ["monitor", "release", "shepherd", "builder", "qa"]
-        : RELEASE_PHASES.has(phase) ? ["release", "monitor", "shepherd", "builder", "qa"]
-        : String(t.stage).startsWith("qa-") || t.stage === "waiting-game" ? ["qa", "builder", "release", "shepherd"] : ["builder", "release", "qa", "shepherd"];
+      const order = phase === "shipped" || t.stage === "escalated" ? ["monitor", "release", "shepherd", "builder", "qa", "mobile"]
+        : RELEASE_PHASES.has(phase) ? ["release", "monitor", "shepherd", "builder", "qa", "mobile"]
+        : String(t.stage).startsWith("qa-") || t.stage === "waiting-game" || t.stage === "test-beta-build" ? ["mobile", "qa", "builder", "release", "shepherd"] : ["builder", "mobile", "release", "qa", "shepherd"];
       const agent = order.map((r) => t.agents?.[r]).find((a) => a && live.has(a)) ?? null;
       const issue = linear.get(t.id);
       return {
@@ -365,25 +660,37 @@ export default class PipelineBoard extends View {
     const t = theme();
     const sv = shared("pipeline.view");
     if (sv && sv !== this.tab) { this.tab = sv; this.ensureQueen(sv); }
-    if (props()?.part === "sidebar" || props()?.part === "strip") {
+    if (props()?.part === "sidebar") {
       this.finishQueenTab();
       if (this.pendingFocus && panes().some((p) => p.terminal === this.pendingFocus)) { run("pane.focus", { terminal: this.pendingFocus }); this.pendingFocus = null; }
     }
-    if (props()?.queenBar) return this.queenBar(props().queenBar);
-    const full = shared("pipeline.openQueen");
+    if (props()?.chatBar) return this.chatBar(props().chatBar);
+    if (props()?.agentPanel) return this.agentPanelView();
+    // A popout asked for its chat full screen (or its terminal). The popout closes as it asks, so the
+    // sidebar copy (always alive) does it.
+    const full = shared("pipeline.openChat");
     if (props()?.part === "sidebar" && full && full.at !== this.fullAt) {
       this.fullAt = full.at;
-      if (Date.now() - full.at < 10000) this.openQueen(full.name, cx, full.lead, full.queen);
+      if (Date.now() - full.at < 10000) {
+        if (full.terminal) this.focus(full.addr);
+        else if (full.role === "queen") this.openQueen(full.project, cx, full.addr, full.queen);
+        else this.openChatTab(full, cx);
+      }
     }
     if (props()?.part === "sidebar") {
       const cards = this.cards();
+      // A ticket asked for from a panel or the ticket window: the board copy may be hidden, so open it here.
+      const want = shared("pipeline.openTicket");
+      if (want) {
+        setShared("pipeline.openTicket", null);
+        this.openTicket(cards.find((x) => x.id === want.id) ?? { id: want.id, title: "", phase: "todo", prs: [], tracked: false }, want);
+      }
       const waiting = cards.filter((c) => c.you || c.stuck).length + this.hiveNames().filter((n) => this.plans[n]?.needs).length;
       const side = this.sideData(cards, waiting, cards.filter((c) => c.phase !== "todo" && c.phase !== "shipped").length);
       const packed = JSON.stringify(side);
       if (packed !== this.packedSide) { this.packedSide = packed; setShared("pipeline.side", side); }
       return v_flex().size_full().min_h(0).pt(30).bg(O.rail).font_family(SANS).text_size(T.base).text_color(O.fg).child(this.sidebar(t, side));
     }
-    if (props()?.part === "strip") return this.strip(t, shared("pipeline.side") ?? {});
     if (props()?.queen) {
       const name = this.queenOnly, plan = this.plans[name];
       return v_flex().size_full().min_h(0).bg(O.bg).font_family(SANS).text_size(T.base).text_color(O.fg).px(14).py(14).gap(14).overflow_y_scrollbar()
@@ -421,17 +728,20 @@ export default class PipelineBoard extends View {
     return v_flex()
       .size_full()
       .min_h(0)
+      .relative()
       .bg(O.bg)
       .font_family(SANS)
       .text_size(T.base)
       .text_color(O.fg)
-      .child(this.header(t, inFlight, mine.length + hiveNeeds.length))
       .child(h_flex().flex_1().min_h(0).items_start()
         .when(props()?.part !== "main", (el) => el.child(this.sidebar(t, side)))
         .child(v_flex().id("main-area").flex_1().min_w(0).h_full().min_h(0).relative()
           .on_size_change((size) => { this.mainSize = size; })
+          .on_click((_e, cx) => { if (this.fabOpen || this.islandMenu) { this.fabOpen = false; this.islandMenu = null; cx.notify(); } })
           .child(this.mainView(t, cards, mine, hiveNeeds, phases))
-          .children(this.queenFab())));
+          .child(this.island(cards, mine.length + hiveNeeds.length, side))
+          .children(this.queenFab())))
+      .children(this.approvalDropdown(cards));
   }
 
   // ── Sidebar ─────────────────────────────────────────────────────────────
@@ -439,13 +749,23 @@ export default class PipelineBoard extends View {
   // bots running now. The picked one fills the right.
   // Every bot of the pipeline, live or not: queens, then each ticket's bots by role.
   agentData(cards) {
-    const live = new Set(terminals().filter((x) => x.state === "live").map((x) => x.address));
+    const live = liveBots();
     const statusOf = new Map([...terminals().map((k) => [k.address, k.status]), ...agents().map((a) => [a.address, a.status])]);
     const out = [];
     for (const name of this.hiveNames()) {
       const plan = this.plans[name];
       if (plan?.lead) out.push({ key: `q-${projectSlug(name)}`, project: name, ticket: null, title: null, role: "queen", who: plan.queen ?? "Queen", robot: null, queen: plan.queen ?? null,
         addr: plan.lead, live: live.has(plan.lead), status: statusOf.get(plan.lead) ?? null, doing: this.queenLine(plan, this.queenState(plan)) });
+      for (const [ms, addr] of Object.entries(plan?.captains ?? {})) {
+        const who = plan.captain_names?.[ms] ?? "Captain";
+        out.push({ key: `cap-${projectSlug(name)}-${projectSlug(ms)}`, project: name, ticket: milestoneShort(ms), title: ms, role: "captain", who, robot: who,
+          addr, live: live.has(addr), status: statusOf.get(addr) ?? null, doing: `Shipping ${ms}` });
+      }
+      // Scouts out on a question for this project (pipe scout): until they report and end.
+      for (const r of (plan?.research ?? []).filter((x) => x.status === "running" && x.addr)) {
+        out.push({ key: `scout-${r.id}`, project: name, ticket: r.ticket ?? null, title: r.question, role: "scout", who: r.scout, robot: r.scout,
+          addr: r.addr, live: live.has(r.addr), status: statusOf.get(r.addr) ?? null, doing: `Researching · ${r.question}` });
+      }
     }
     for (const c of cards.filter((x) => x.tracked)) {
       const k = c.raw;
@@ -453,7 +773,8 @@ export default class PipelineBoard extends View {
         const addr = k.agents?.[role];
         if (!addr) continue;
         out.push({ key: `${k.id}-${role}`, project: c.project, ticket: k.id, title: c.title, role, who: k.robots?.[role] ?? ROLES_SHORT[role] ?? role, robot: k.robots?.[role] ?? null,
-          addr, live: live.has(addr), status: statusOf.get(addr) ?? null, doing: c.label, phase: c.phase });
+          prs: role === "builder" ? (k.prs ?? []).map((p) => ({ url: p.url, base: p.base })) : [],
+          addr, live: live.has(addr), status: statusOf.get(addr) ?? null, doing: c.label, phase: c.phase, stage: c.stage });
       }
     }
     return out;
@@ -464,7 +785,9 @@ export default class PipelineBoard extends View {
     let seen = null;
     try { seen = localStorage.getItem("digestSeen"); } catch {}
     return {
-      needCount, inFlight, digestNew: Boolean(this.digest?.at) && this.digest.at !== seen && this.tab !== "digest",
+      needCount, inFlight,
+      standupNew: this.standup?.status === "drafted" && this.standup?.date === new Date().toLocaleDateString("en-CA") && (() => { try { return localStorage.getItem("standupDone") !== this.standup.date; } catch { return true; } })(),
+      digestNew: Boolean(this.digest?.at) && this.digest.at !== seen && this.tab !== "digest",
       loose: cards.filter((c) => !c.project && c.phase !== "shipped").length,
       projects: this.hiveNames().map((name) => {
         const plan = this.plans[name];
@@ -473,7 +796,7 @@ export default class PipelineBoard extends View {
           needs: (plan?.needs ? 1 : 0) + tickets.filter((x) => this.tickets.find((k) => k.id === x.id)?.needs).length,
           state: this.queenState(plan), lead: plan?.lead ?? null, queen: plan?.queen ?? null };
       }),
-      agents: agentsAll.filter((a) => a.live).map(({ key, project, ticket, role, who, addr, status, queen, robot }) => ({ key, project, ticket, role, who, addr, status, queen, robot })),
+      agents: agentsAll.filter((a) => a.live).map(({ key, project, ticket, role, who, addr, status, queen, robot, waiting, stage }) => ({ key, project, ticket, role, who, addr, status, queen, robot, waiting, stage })),
     };
   }
 
@@ -495,19 +818,19 @@ export default class PipelineBoard extends View {
       .child(div().absolute().left(0).bottom(0).w(14).h(Math.max(1, Math.round(14 * (total ? done / total : 0)))).bg(finished ? O.ready : HIVE.honey));
     const running = (side.agents ?? []).filter((a) => a.role !== "shepherd");
     const loose = side.loose ?? 0;
-    const inFlight = side.inFlight ?? 0;
     return v_flex().id("sidebar").w(248).on_mouse_up("left", (_e, cx) => { if (this.drag) { this.drag = null; this.dragOver = null; cx.notify(); } }).flex_none().h_full().bg(O.rail).border_r(1).border_color(O.border).px(8).py(10).gap(2).overflow_y_scrollbar()
       .child(this.spaceMark())
       .children(this.ordered("top", {
         inbox: () => nav("inbox", glyph("mods/pr-review/icons/status-review.svg", needCount ? O.needs : null), "Needs you", needCount, true),
         digest: () => nav("digest", glyph("mods/pr-review/icons/cycle.svg"), "Digest", null, false,
           side.digestNew ? ui.dot(HIVE.honey, 6) : null),
-        board: () => nav("board", glyph("mods/pr-review/icons/pipeline.svg"), "Board", inFlight),
         bots: () => nav("bots", glyph("mods/pr-review/icons/service.svg"), "Agents", running.length || null),
+        assistants: () => nav("assistants", glyph("mods/pr-review/icons/estimate.svg"), "Assistants", null, false,
+          side.standupNew ? ui.dot(JOB_COLOR.shepherd, 6) : null),
       }))
       .child(group("Projects", div().id("nav-new").size(18).rounded(R.sm).flex().items_center().justify_center().text_size(T.lg).text_color(O.passive).cursor_pointer()
         .hover((s) => s.bg(O.muted).text_color(O.fg)).tooltip("New project")
-        .on_click(() => openOverlay({ mod: "pipeline-board", kind: "dialog", width: 560, height: 440, props: { newHive: true } }))
+        .on_click(() => openOverlay({ mod: "pipeline-board", kind: "dialog", frame: "none", width: 560, height: 440, props: { newHive: true } }))
         .child("+")))
       .children(this.ordered("projects", Object.fromEntries((side.projects ?? []).map((p) => [p.name, () => nav(p.name, cell(p.done, p.total, p.finished), p.name, p.needs || null, true,
         p.needs ? null : ui.dot(p.state === "leading" ? O.ready : p.state === "paused" ? O.validating : O.passive, 6))]))))
@@ -551,11 +874,24 @@ export default class PipelineBoard extends View {
     });
   }
 
+  // A builder's PRs as small chips: number and target, tinted by target (alpha violet, main amber,
+  // prod green); a click opens it on GitHub.
+  prChips(prs = [], max = 3) {
+    const tint = (b) => (b === "alpha" ? COLUMN_COLOR.alpha : b === "master" ? O.ready : COLUMN_COLOR.approval ?? O.review);
+    const list = prs.slice(-max);
+    return list.map((p, i) => h_flex().id(`prc-${p.url.split("/").slice(-3).join("-")}-${i}`).flex_none().h(20).px(6).gap(4).items_center().rounded(R.sm)
+      .border(1).border_color(tint(p.base) + "66").bg(tint(p.base) + "1a").cursor_pointer().hover((st) => st.bg(tint(p.base) + "33"))
+      .tooltip(p.url.replace("https://github.com/", ""))
+      .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); exec("open", [p.url]); })
+      .child(div().font_family(MONO).text_size(T.xs).text_color(tint(p.base)).child(`${prLabel(p.url)} → ${p.base ?? "?"}`)));
+  }
+
   // An agent's headshot: a queen's (queens/), a robot's (robots/), else none.
   face(a, size) {
-    if (a.role === "queen") return queenIcon(a.queen, size);
-    if (a.robot) return image(`mods/pipeline-board/robots/${slug(a.robot.replace(/ \d+$/, ""))}.svg`).w(size).h(size).flex_none();
-    return null;
+    const st = blobStatus({ running: a.live ?? a.running ?? true, waiting: a.waiting, status: a.status, stage: a.stage });
+    if (a.role === "queen") return queenIcon(a.queen, size, st);
+    const name = a.robot ?? a.who;
+    return name ? blob(name, st, size) : null;
   }
 
   // The strip's ×: what ending this agent means, then Herdr's confirm dialog runs terminal.kill.
@@ -569,117 +905,423 @@ export default class PipelineBoard extends View {
   // An agent from the sidebar or strip: a queen opens in her tab (with her panel), a bot's session on the dashboard.
   openAgent(a, side, cx) {
     if (a.role === "queen") return this.openQueen(a.project, cx, side?.projects?.find((p) => p.name === a.project)?.lead ?? a.addr, a.queen);
-    this.focus(a.addr);
+    this.openChatTab(a, cx);
   }
 
-  // The strip across the top: Board, then every agent running, by project, then the space's other tabs.
-  strip(t, side) {
-    const on = showing();
-    const focusedTerm = focused()?.terminal;
-    const live = side.agents ?? [];
-    const botAddrs = new Set(live.map((a) => a.addr));
-    const chip = (id, active, dot, label, sub, onClick, face = null, tip = null, onClose = null) => h_flex().id(id).h(28).px(face ? 6 : 10).pr(10).gap(7).flex_none().items_center().rounded(R.sm).cursor_pointer()
-      .when(active, (el) => el.bg(O.muted).border(1).border_color(O.input))
-      .when(!active, (el) => el.hover((s) => s.bg(O.hover)))
-      .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); onClick(cx); cx.notify(); })
-      .when(Boolean(tip), (el) => el.tooltip(tip))
-      // A face with its status as a dot on the corner, or just the dot.
-      .when(Boolean(face), (el) => el.child(div().size(20).flex_none().relative().child(face)
-        .when(Boolean(dot), (f) => f.child(div().absolute().right(-2).bottom(-2).size(8).rounded_full().border(1).border_color(O.bg).bg(dot)))))
-      .when(!face && Boolean(dot), (el) => el.child(ui.dot(dot, 7)))
-      .child(div().flex_none().text_size(T.sm).font_medium().text_color(active ? O.fg : O.mutedFg).child(label))
-      .when(Boolean(sub), (el) => el.child(div().flex_none().font_family(MONO).text_size(T.xs).text_color(O.passive).child(sub)))
-      // ×: close it, after Herdr's confirm dialog.
-      .when(Boolean(onClose), (el) => el.child(h_flex().id(`${id}-x`).size(16).flex_none().items_center().justify_center().rounded(R.sm)
-        .text_size(T.sm).text_color(O.passive).cursor_pointer().hover((st) => st.bg(O.hover).text_color(O.fg)).tooltip("Close this session…")
-        .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); onClose(); })
-        .child("×")));
-    const sep = () => div().w(1).h(18).mx(4).flex_none().bg(O.border);
-    const groupLabel = (text) => div().flex_none().px(4).text_size(T.xs).text_color(O.passive).child(text);
-    const dotOf = (a) => (a.status === "blocked" ? BOT_STATUS.blocked[1] : a.status === "error" ? BOT_STATUS.error[1] : a.role === "queen" ? HIVE.honey : a.status === "working" ? O.working : O.passive);
-    const byProject = new Map();
-    for (const a of live.filter((x) => x.role !== "shepherd")) {
-      const k = a.project ?? "No project";
-      if (!byProject.has(k)) byProject.set(k, []);
-      byProject.get(k).push(a);
-    }
-    const tabs = (spaces().find((x) => x.active)?.tabs ?? []).filter((tb) => !tb.settled);
-    const paneTerms = panes();
-    const queenChats = new Set(Object.values(shared("pipeline.queenChats") ?? {}));
-    const other = tabs.filter((tb) => !queenChats.has(tb.id) && !paneTerms.some((p) => p.tab === tb.id && p.terminal && botAddrs.has(p.terminal)));
-    const items = [chip("s-board", on === "board", null, "Board", null, () => showBoard())];
-    for (const [proj, list] of byProject) {
-      items.push(sep(), groupLabel(proj.split(":")[0]));
-      const shownTab = tabs.find((tb) => tb.active)?.id;
-      for (const a of list) items.push(chip(`s-${a.key}`, on === "dash" && (focusedTerm === a.addr || (a.role === "queen" && shownTab === (shared("pipeline.queenChats") ?? {})[a.project])), dotOf(a), JOB(a.role), a.ticket, (cx) => this.openAgent(a, side, cx), this.face(a, 20), a.who, () => this.askClose(a)));
-    }
-    if (other.length) {
-      items.push(sep(), groupLabel("Other"));
-      for (const tb of other) items.push(chip(`s-tab-${tb.id}`, on === "dash" && tb.active, null, tb.name, null, () => { showDash(); run("tab.select", { id: tb.id }); }, null, null,
-        () => confirmClose(`Close "${tb.name}"?`, "Closes this tab and ends the terminals in it.", { name: "tab.close", args: { id: tb.id, confirmed: true } })));
-    }
-    return h_flex().id("strip").size_full().items_center().gap(4).px(10).bg(O.bg).border_b(1).border_color(O.border).overflow_x_scrollbar()
-      .font_family(SANS).text_color(O.fg).children(items);
+  // The bar floating bottom centre, like Trello's: Needs you, Board, Chat; the running bots as little
+  // faces; then Switch boards, which lists every board (all tickets, each project, no project) with its
+  // backdrop to pick one. On a board's lists, Milestone and Sort sit in it too.
+  island(cards, needCount, side) {
+    const view = this.currentView();
+    const names = this.hiveNames();
+    const onBoard = view === "board" || view === "unsorted" || names.includes(view);
+    const glyph = (path, color) => svg(path).size(16).flex_none().text_color(color);
+    const tab = (id, icon, label, count) => {
+      const on = view === id;
+      return h_flex().id(`isl-${id}`).h(36).px(12).gap(8).items_center().rounded(R.md).cursor_pointer()
+        .when(on, (el) => el.bg(O.muted).text_color(O.fg))
+        .when(!on, (el) => el.text_color(O.mutedFg).hover((s) => s.bg(O.hover).text_color(O.fg)))
+        .on_click((_e, cx) => { cx.stop_propagation(); this.islandMenu = null; this.pickTab(id); cx.notify(); })
+        .child(glyph(`mods/pr-review/icons/${icon}.svg`, on ? O.fg : O.mutedFg))
+        .child(div().text_size(T.base).font_medium().child(label))
+        .when(Boolean(count), (el) => el.child(div().font_family(MONO).text_size(T.xs).text_color(id === "inbox" ? O.needs : O.passive).child(String(count))));
+    };
+    const thumb = (board, w = 44, h = 28) => {
+      const bd = this.backdropOf(board);
+      return this.backdropFill(bd, div().w(w).h(h).flex_none().rounded(R.sm).overflow_hidden());
+    };
+    const boards = [["board", "All tickets", cards.filter((c) => c.phase !== "todo" && c.phase !== "shipped").length],
+      ...names.map((n) => [n, n, cards.filter((c) => c.project === n && c.phase !== "todo" && c.phase !== "shipped").length]),
+      ["unsorted", "No project", cards.filter((c) => !c.project).length]];
+    const open = (id) => {
+      this.islandMenu = null;
+      if (names.includes(id)) { this.projTab ??= {}; this.projTab[id] = "board"; }
+      this.pickTab(id);
+    };
+    const row = ([id, label, n]) => h_flex().id(`isl-b-${projectSlug(id)}`).h(44).px(8).gap(10).items_center().rounded(R.md).cursor_pointer()
+      .when(view === id, (el) => el.bg(O.muted))
+      .when(view !== id, (el) => el.hover((s) => s.bg(O.hover)))
+      .on_click((_e, cx) => { cx.stop_propagation(); open(id); cx.notify(); })
+      .child(thumb(id))
+      .child(div().flex_1().min_w(0).truncate().text_size(T.base).font_medium().child(label))
+      .when(n > 0, (el) => el.child(div().font_family(MONO).text_size(T.xs).text_color(O.passive).child(String(n))));
+    const current = view;
+    const swatches = onBoard ? v_flex().gap(6).px(8).pt(8).pb(4).border_t(1).border_color(O.border)
+      .child(ui.label("BACKGROUND"))
+      .child(h_flex().flex_wrap().gap(6).children(BACKDROPS.map((bd) => {
+        const on = this.backdropOf(current) === bd;
+        return this.backdropFill(bd, div().id(`isl-bd-${bd}`).w(44).h(30).rounded(R.sm).overflow_hidden().cursor_pointer()
+          .border(2).border_color(on ? O.fg : O.cardEdge).tooltip(bd === "none" ? "grey" : bd)
+          .on_click((_e, cx) => { cx.stop_propagation(); this.setBackdrop(current, bd); cx.notify(); }));
+      }))) : null;
+    const panel = v_flex().id("boards-list").w(340).max_h(460).p(6).gap(2).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg().overflow_y_scrollbar()
+      .on_click((_e, cx) => cx.stop_propagation())
+      .child(div().px(8).pt(6).pb(4).child(ui.label("BOARDS")))
+      .children(boards.map(row))
+      .when(Boolean(swatches), (el) => el.child(swatches));
+    const switcher = h_flex().id("isl-switch").h(36).px(12).gap(8).items_center().rounded(R.md).cursor_pointer()
+      .when(this.islandMenu === "boards", (el) => el.bg(O.muted).text_color(O.fg))
+      .when(this.islandMenu !== "boards", (el) => el.text_color(O.mutedFg).hover((s) => s.bg(O.hover).text_color(O.fg)))
+      .on_click((_e, cx) => { cx.stop_propagation(); this.islandMenu = this.islandMenu === "boards" ? null : "boards"; this.fabOpen = false; cx.notify(); })
+      .when(onBoard, (el) => el.child(thumb(current, 22, 16)))
+      .when(!onBoard, (el) => el.child(glyph("mods/pr-review/icons/project.svg", O.mutedFg)))
+      .child(div().text_size(T.base).font_medium().child("Switch boards"));
+    // On a board's lists: Milestone and Sort, each a dropdown, in place of the row that sat above them.
+    const showsLists = view === "board" || view === "unsorted" || (names.includes(view) && this.projTab?.[view] === "board");
+    const boardCards = view === "board" ? cards : view === "unsorted" ? cards.filter((c) => !c.project) : cards.filter((c) => c.project === view);
+    const msKeys = this.msKeys(boardCards);
+    const msName = (k) => (k ? (k === "none" ? "No milestone" : k) : "All milestones");
+    const SORTS = [["priority", "Priority"], ["recent", "Newest"], ["milestone", "Milestone"]];
+    const dropdown = (key, label) => h_flex().id(`isl-${key}`).h(36).px(12).gap(6).items_center().rounded(R.md).cursor_pointer()
+      .when(this.islandMenu === key, (el) => el.bg(O.muted).text_color(O.fg))
+      .when(this.islandMenu !== key, (el) => el.text_color(O.mutedFg).hover((s) => s.bg(O.hover).text_color(O.fg)))
+      .on_click((_e, cx) => { cx.stop_propagation(); this.islandMenu = this.islandMenu === key ? null : key; this.fabOpen = false; cx.notify(); })
+      .child(div().text_size(T.base).font_medium().child(label))
+      .child(div().text_size(T.xs).child(this.islandMenu === key ? "▴" : "▾"));
+    const menu = (title, items, selected, pick) => v_flex().id(`isl-menu-${title}`).w(220).max_h(360).p(6).gap(2).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg().overflow_y_scrollbar()
+      .on_click((_e, cx) => cx.stop_propagation())
+      .child(div().px(8).pt(6).pb(4).child(ui.label(title)))
+      .children(items.map(([k, label, n]) => h_flex().id(`isl-opt-${title}-${projectSlug(k || "all")}`).h(32).px(8).gap(8).items_center().rounded(R.md).cursor_pointer()
+        .when(k === selected, (el) => el.bg(O.muted))
+        .when(k !== selected, (el) => el.hover((st) => st.bg(O.hover)))
+        .on_click((_e, cx) => { cx.stop_propagation(); this.islandMenu = null; pick(k); cx.notify(); })
+        .child(div().flex_1().min_w(0).truncate().text_size(T.base).child(label))
+        .when(n != null, (el) => el.child(div().font_family(MONO).text_size(T.xs).text_color(O.passive).child(String(n))))));
+    const msMenu = menu("MILESTONE", [["", "All milestones", boardCards.length], ...msKeys.map((k) => [k, msName(k), boardCards.filter((c) => this.msKey(c) === k).length])],
+      this.msFilter ?? "", (k) => { this.msFilter = k; try { localStorage.setItem("msFilter", k); } catch {} });
+    const sortMenu = menu("SORT", SORTS.map(([k, l]) => [k, l, null]), this.sortBy ?? "priority",
+      (k) => { this.sortBy = k; try { localStorage.setItem("sortBy", k); } catch {} });
+    const sep = () => div().w(1).h(20).mx(4).bg(O.border);
+    // Chat: the project's queen on a project (Start her if she isn't running); elsewhere, a list of queens.
+    const onProject = names.includes(view);
+    const chatQueen = (name, cx) => (this.queenAgent(name) ? this.popQueen(name) : this.openQueen(name, cx));
+    const chat = h_flex().id("isl-chat").h(36).px(12).gap(8).items_center().rounded(R.md).cursor_pointer()
+      .when(this.islandMenu === "chat", (el) => el.bg(O.muted).text_color(O.fg))
+      .when(this.islandMenu !== "chat", (el) => el.text_color(O.mutedFg).hover((st) => st.bg(O.hover).text_color(O.fg)))
+      .on_click((_e, cx) => {
+        cx.stop_propagation();
+        this.fabOpen = false;
+        if (onProject) { this.islandMenu = null; chatQueen(view, cx); } else this.islandMenu = this.islandMenu === "chat" ? null : "chat";
+        cx.notify();
+      })
+      .child(svg("mods/claude-chat/chat.svg").size(16).flex_none())
+      .child(div().text_size(T.base).font_medium().child(onProject ? `Chat with ${this.plans[view]?.queen ?? "the queen"}` : "Chat"));
+    const chatMenu = v_flex().id("isl-menu-chat").w(260).max_h(360).p(6).gap(2).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg().overflow_y_scrollbar()
+      .on_click((_e, cx) => cx.stop_propagation())
+      .child(div().px(8).pt(6).pb(4).child(ui.label("CHAT WITH A QUEEN")))
+      .when(!names.length, (el) => el.child(div().px(8).py(6).text_size(T.sm).text_color(O.mutedFg).child("No projects yet.")))
+      .children(names.map((n) => h_flex().id(`isl-q-${projectSlug(n)}`).h(40).px(8).gap(10).items_center().rounded(R.md).cursor_pointer().hover((st) => st.bg(O.hover))
+        .on_click((_e, cx) => { cx.stop_propagation(); this.islandMenu = null; chatQueen(n, cx); cx.notify(); })
+        .child(queenIcon(this.plans[n]?.queen, 26, this.queenAgent(n) ? "working" : "off"))
+        .child(v_flex().flex_1().min_w(0)
+          .child(div().truncate().text_size(T.base).font_medium().child(this.plans[n]?.queen ?? "Queen"))
+          .child(div().truncate().text_size(T.xs).text_color(O.mutedFg).child(n)))
+        .when(!this.queenAgent(n), (el) => el.child(div().text_size(T.xs).text_color(O.passive).child("Start")))));
+    // The running bots as little faces (this project's on a project page); a tap pops its chat.
+    const bots = (side?.agents ?? []).filter((a) => a.role !== "shepherd" && (!onProject || a.project === view));
+    const MAX_FACES = 6;
+    const badge = (a) => div().id(`isl-bot-${a.key}`).size(32).flex_none().rounded_full().flex().items_center().justify_center().cursor_pointer()
+      .border(2).border_color((a.status === "blocked" ? O.needs : a.status === "error" ? O.failed : JOB_COLOR[a.role] ?? O.border) + "99")
+      .hover((st) => st.bg(O.hover))
+      .tooltip(`${NAME(a)} · ${JOB(a.role)}${a.ticket ? ` · ${a.ticket}` : a.project ? ` · ${a.project.split(":")[0]}` : ""}`)
+      .on_click((_e, cx) => { cx.stop_propagation(); this.islandMenu = null; this.popChat(a); cx.notify(); })
+      .child(this.face(a, 24) ?? div());
+    const faces = bots.length ? h_flex().gap(4).items_center().px(4)
+      .children(bots.slice(0, MAX_FACES).map(badge))
+      .when(bots.length > MAX_FACES, (el) => el.child(div().id("isl-more").h(32).px(8).rounded_full().flex().items_center().cursor_pointer()
+        .bg(O.muted).text_size(T.xs).font_medium().text_color(O.mutedFg).hover((st) => st.text_color(O.fg)).tooltip("Every running agent")
+        .on_click((_e, cx) => { cx.stop_propagation(); this.islandMenu = null; this.fabOpen = true; cx.notify(); })
+        .child(`+${bots.length - MAX_FACES}`))) : null;
+    const bar = h_flex().id("island").p(6).gap(2).items_center().rounded(R.lg).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg()
+      .child(tab("inbox", "status-review", "Needs you", needCount))
+      .child(tab("board", "pipeline", "Board", null))
+      .child(chat)
+      .when(Boolean(faces), (el) => el.child(sep()).child(faces))
+      .when(showsLists, (el) => el.child(sep())
+        .when(msKeys.length > 1 || Boolean(this.msFilter), (e2) => e2.child(dropdown("ms", msName(this.msFilter))))
+        .child(dropdown("sort", `Sort: ${(SORTS.find(([k]) => k === (this.sortBy ?? "priority")) ?? SORTS[0])[1]}`)))
+      .child(sep())
+      .child(switcher);
+    const openMenu = { boards: panel, ms: msMenu, sort: sortMenu, chat: chatMenu }[this.islandMenu];
+    return v_flex().absolute().left(0).right(0).bottom(20).items_center().gap(10)
+      .when(Boolean(openMenu), (el) => el.child(openMenu))
+      .child(bar);
   }
 
   // The queen floating bottom right: on a project page, that project's queen (Start her if she isn't
   // running); elsewhere, one button per running queen. A tap opens her thread in her tab.
+  // Agents, floating bottom right: a few faces and a count. A tap lists every running agent (queens
+  // first, then by project and ticket); picking one pops its chat out. On a project page the list
+  // is that project's, with Start queen when she isn't running.
   queenFab() {
     const view = this.currentView();
-    const names = this.hiveNames().includes(view) ? [view]
-      : this.hiveNames().filter((n) => this.queenState(this.plans[n]) !== "idle");
-    if (!names.length) return [];
-    const fab = (name, i) => {
-      const plan = this.plans[name];
-      const live = this.queenState(plan) !== "idle";
-      const queen = plan?.queen;
-      const waiting = Boolean(plan?.needs);
-      return h_flex().id(`fab-${projectSlug(name)}`).h(48).pl(6).pr(16).gap(10).items_center().rounded_full().cursor_pointer()
-        .bg(live ? HIVE.honey : O.card).border(1).border_color(live ? O.goldHover : O.input)
-        .shadow_lg().hover((st) => st.bg(live ? O.goldHover : O.cardHover))
-        .tooltip(live ? `Open ${queen ?? "the queen"}'s thread` : `Start ${queen ?? "a queen"} for ${name}`)
-        .on_click((_e, cx) => { cx.stop_propagation(); live ? this.popQueen(name) : this.startQueen(name); cx.notify(); })
-        .child(ui.dot(live ? O.goldSoft : O.muted, 36).flex().items_center().justify_center().relative()
-          .child(queenIcon(queen, 26))
-          .when(waiting, (el) => el.child(div().absolute().right(-1).top(-1).size(11).rounded_full().border(2).border_color(live ? HIVE.honey : O.card).bg(O.needs))))
-        .child(v_flex()
-          .child(div().text_size(T.base).font_semibold().text_color(live ? O.goldFg : O.fg).child(queen ?? "Queen"))
-          .child(div().text_size(T.xs).text_color(live ? O.goldMutedFg : O.mutedFg).child(live ? (names.length > 1 ? name.split(":")[0] : waiting ? "has a question" : "Open thread") : "Start queen")));
+    const onProject = this.hiveNames().includes(view);
+    const list = this.agentData(this.cards()).filter((a) => a.live && a.role !== "shepherd" && (!onProject || a.project === view))
+      .sort((a, b) => (b.role === "queen") - (a.role === "queen") || (b.role === "captain") - (a.role === "captain") || String(a.ticket).localeCompare(String(b.ticket), undefined, { numeric: true }));
+    const idleQueen = onProject && !list.some((a) => a.role === "queen") ? view : null;
+    if (!list.length && !idleQueen) return [];
+    const waiting = list.filter((a) => a.status === "blocked" || a.status === "error").length
+      + this.hiveNames().filter((n) => (!onProject || n === view) && this.plans[n]?.needs).length;
+    const faces = list.slice(0, 3);
+    const fab = h_flex().id("agents-fab").h(48).pl(8).pr(16).gap(10).items_center().rounded_full().cursor_pointer()
+      .bg(O.card).border(1).border_color(this.fabOpen ? O.borderStrong : O.input).shadow_lg().hover((st) => st.bg(O.cardHover))
+      .on_click((_e, cx) => { cx.stop_propagation(); this.fabOpen = !this.fabOpen; this.islandMenu = null; cx.notify(); })
+      // Overlapping faces at fixed offsets (the layout doesn't measure negative margins).
+      .child(div().flex_none().relative().h(32).w(32 + 20 * Math.max(0, faces.length - 1))
+        .children(faces.map((a, i) => ui.avatar(this.face(a, 32) ?? div(), 32)
+          .absolute().left(20 * i).top(0))))
+      .child(v_flex()
+        .child(div().text_size(T.base).font_semibold().child("Agents"))
+        .child(div().text_size(T.xs).text_color(waiting ? O.needs : O.mutedFg)
+          .child(waiting ? `${waiting} waiting on you` : list.length ? `${list.length} running` : "Queen not running")));
+    const row = (a, i) => {
+      const tall = (a.prs ?? []).length > 0;
+      const st = a.status === "blocked" ? O.needs : a.status === "error" ? O.failed : a.status === "working" ? O.working : O.passive;
+      return h_flex().id(`fab-${a.key}`).w_full().h(tall ? 62 : 44).px(10).gap(10).items_center().rounded(R.md).cursor_pointer().hover((s2) => s2.bg(O.hover))
+        .on_click((_e, cx) => { cx.stop_propagation(); this.fabOpen = false; this.popChat(a); cx.notify(); })
+        .child(ui.avatar(this.face(a, 32) ?? div(), 32))
+        .child(v_flex().flex_1().min_w(0)
+          .child(h_flex().gap(6).min_w(0)
+            .child(div().flex_none().text_size(T.base).font_medium().text_color(JOB_COLOR[a.role] ?? O.fg).child(NAME(a)))
+            .child(div().truncate().text_size(T.base).text_color(O.mutedFg).child(a.role === "queen" ? (a.project ?? "").split(":")[0] : a.ticket)))
+          .child(div().truncate().text_size(T.xs).text_color(O.mutedFg).child(`${JOB(a.role)} · ${a.doing ?? ""}`))
+          .when((a.prs ?? []).length > 0, (el) => el.child(h_flex().gap(4).pt(2).children(this.prChips(a.prs)))))
+        .child(ui.dot(st, 8));
     };
-    return [v_flex().absolute().right(24).bottom(24).gap(10).items_end().children(names.map(fab))];
+    const panel = v_flex().id("agents-list").w(340).max_h(460).p(6).gap(2).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg().overflow_y_scrollbar()
+      .on_click((_e, cx) => cx.stop_propagation())
+      .child(div().px(10).pt(6).pb(4).child(ui.label(onProject ? `AGENTS · ${view.split(":")[0].toUpperCase()}` : "AGENTS")))
+      .children(list.map(row))
+      .when(Boolean(idleQueen), (el) => el.child(h_flex().px(10).py(8).gap(10).items_center()
+        .child(div().flex_1().text_size(T.sm).text_color(O.mutedFg).child(`${this.plans[idleQueen]?.queen ?? "The queen"} isn't running.`))
+        .child(ui.button("fab-start-queen", "Start queen", { variant: "gold", size: "xs", onClick: () => { this.fabOpen = false; this.startQueen(idleQueen); } }))));
+    return [v_flex().absolute().right(24).bottom(24).gap(10).items_end()
+      .when(Boolean(this.fabOpen), (el) => el.child(panel))
+      .child(fab)];
   }
 
-  // Her chat as a small window over the bottom right (above this button): a header with her face,
-  // Full screen and close, then Miguel's chat view on her session. Drag it anywhere; it reopens there.
-  popQueen(name) {
+  // An agent as the popouts and chat tabs need it: { addr, role, robot, queen, project, ticket, who }.
+  agentOf(c, addr) {
+    const role = Object.entries(c.raw?.agents ?? {}).find(([, a]) => a === addr)?.[0] ?? "shepherd";
+    const robot = c.raw?.robots?.[role] ?? null;
+    return { addr, role, robot, queen: null, project: c.project ?? null, ticket: c.id, who: robot ?? JOB(role),
+      prs: role === "builder" ? (c.raw?.prs ?? []).map((p) => ({ url: p.url, base: p.base })) : [] };
+  }
+  queenAgent(name) {
     const plan = this.plans[name];
-    if (!plan?.lead) return;
+    return plan?.lead ? { addr: plan.lead, role: "queen", robot: null, queen: plan.queen ?? null, project: name, ticket: null, who: plan.queen ?? "Queen" } : null;
+  }
+  popQueen(name) { const a = this.queenAgent(name); if (a) this.popChat(a); }
+
+  // A chat as a small window over the bottom right (above the queen button): a header with the face,
+  // Full screen, Terminal and close, then Miguel's chat view on the session. Drag it anywhere; each
+  // agent's reopens where it was dropped.
+  popChat(a) {
     const W = 440, H = 600, m = this.mainSize;
-    const at = m ? { x: Math.max(0, SIDEBAR_W + m.width - W - 24), y: Math.max(0, STRIP_H + HEADER_H + m.height - H - 88) } : undefined;
-    openOverlay({
+    const at = m ? { x: Math.max(0, SIDEBAR_W + m.width - W - 24), y: Math.max(0, m.height - H - 88) } : undefined;
+    // One popout at a time, but each agent in its own window: a reused window keeps the chat view it
+    // already holds (its props don't change it), so the old one is closed and the new one keyed by
+    // the agent's terminal.
+    const prev = shared("pipeline.chatPopout");
+    if (prev?.id) { try { closeOverlay(prev.id); } catch {} }
+    const id = openOverlay({
       // frame "none": the window is drawn by its layout, a rounded card with a border and shadow.
-      kind: "window", frame: "none", key: `queen-chat-${projectSlug(name)}`, width: W, height: H, ...(at ? { at } : {}),
+      kind: "window", frame: "none", key: `chat-${a.addr}`, width: W, height: H, ...(at ? { at } : {}),
       layout: { type: "column", radius: 16, border: { width: 1, color: "border" }, shadow: "lg", background: "background", padding: [0, 0], children: [
-        { type: "block", size: { px: 44 }, content: { mod: "pipeline-board", props: { queenBar: { name, lead: plan.lead, queen: plan.queen ?? null } } } },
-        { type: "block", size: { weight: 1 }, radius: 16, content: { mod: "claude-chat", props: { terminal: plan.lead } } },
+        { type: "block", size: { px: 44 }, content: { mod: "pipeline-board", props: { chatBar: a } } },
+        { type: "block", size: { weight: 1 }, radius: 16, content: { mod: "claude-chat", props: { terminal: a.addr } } },
       ] },
     });
+    setShared("pipeline.chatPopout", { id, addr: a.addr });
   }
 
-  // The popout's header: her face and name, Full screen (her tab, with her panel) and close.
-  queenBar({ name, lead, queen }) {
-    const btn = (id, label, onClick) => h_flex().id(id).h(26).px(9).items_center().rounded(R.sm).text_size(T.sm).font_medium().text_color(O.goldMutedFg)
-      .cursor_pointer().hover((st) => st.bg(O.goldHover)).on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); onClick(cx); }).child(label);
-    return h_flex().size_full().px(10).gap(8).items_center().rounded_t(R.lg + 4).bg(HIVE.honey).font_family(SANS).text_color(O.goldFg)
-      .child(ui.dot(O.goldSoft, 30).flex().items_center().justify_center().child(queenIcon(queen, 22)))
+  // The popout's header. A queen's is gold with her name; a bot's says its job and ticket.
+  chatBar(a) {
+    const queen = a.role === "queen";
+    const fg = queen ? O.goldFg : O.fg, sub = queen ? O.goldMutedFg : O.mutedFg;
+    const btn = (id, label, tip, onClick) => h_flex().id(id).h(26).min_w(26).px(6).items_center().justify_center().rounded(R.sm).text_size(T.sm).font_medium().text_color(sub)
+      .cursor_pointer().hover((st) => st.bg(queen ? O.goldHover : O.muted).text_color(fg)).tooltip(tip)
+      .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); onClick(cx); }).child(label);
+    const hand = (extra) => { closeOverlay(props().overlay); setShared("pipeline.openChat", { ...a, ...extra, at: Date.now() }); };
+    return h_flex().size_full().px(10).gap(8).items_center().rounded_t(R.lg + 4).font_family(SANS).text_color(fg)
+      .bg(queen ? HIVE.honey : O.card).when(!queen, (el) => el.border_b(2).border_color(JOB_COLOR[a.role] ?? O.border))
+      .child(ui.avatar(this.face(a, 30) ?? div(), 30))
       .child(v_flex().flex_1().min_w(0)
-        .child(div().text_size(T.base).font_semibold().child(queen ?? "Queen"))
-        .child(div().truncate().text_size(T.xs).text_color(O.goldMutedFg).child(name)))
-      .child(btn("qb-full", "⤢ Full screen", () => {
-        closeOverlay(props().overlay);
-        setShared("pipeline.openQueen", { name, lead, queen, at: Date.now() });
-      }))
-      .child(btn("qb-close", "✕", () => closeOverlay(props().overlay)));
+        .child(queen ? div().truncate().text_size(T.base).font_semibold().child(a.queen ?? "Queen")
+          : h_flex().gap(6).min_w(0).child(div().flex_none().text_size(T.base).font_semibold().text_color(JOB_COLOR[a.role] ?? fg).child(NAME(a)))
+            .child(div().truncate().text_size(T.base).font_semibold().child(a.ticket ?? "")))
+        .child(h_flex().gap(6).items_center().min_w(0)
+          .child(div().flex_none().text_size(T.xs).text_color(sub).child(queen ? `Queen · ${a.project}` : JOB(a.role)))
+          .children(queen ? [] : this.prChips(a.prs, 2))))
+      .children(this.swapFaces(a))
+      .when(Boolean(a.ticket) && a.role !== "captain", (el) => el.child(btn("cb-pause", "❚❚", `Pause ${a.ticket}'s bots (Resume from the card or panel)`, () => pauseTicket(a.ticket))))
+      .child(btn("cb-full", "⤢", "Full screen", () => hand({})))
+      .child(btn("cb-term", ">_", "Terminal", () => hand({ terminal: true })))
+      .child(btn("cb-close", "✕", "Close", () => closeOverlay(props().overlay)));
+  }
+
+  // The other running agents, as small faces in the popout's header: a tap swaps the chat in place.
+  swapFaces(a) {
+    const others = (shared("pipeline.side")?.agents ?? []).filter((x) => x.role !== "shepherd" && x.addr !== a.addr).slice(0, 4);
+    if (!others.length) return [];
+    return [h_flex().flex_none().gap(2).pr(4).children(others.map((x) => h_flex().id(`swap-${x.key}`).size(26).items_center().justify_center()
+      .rounded_full().cursor_pointer().hover((st) => st.bg(a.role === "queen" ? O.goldHover : O.muted))
+      .tooltip(x.role === "queen" ? `Queen ${x.who}` : `${JOB(x.role)} · ${x.ticket} (${x.who})`)
+      .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.popChat(x); })
+      .child(this.face(x, 24) ?? div())))];
+  }
+
+  // A bot's chat as its own tab (Miguel's chat view on its session). Open already: switch to it.
+  openChatTab(a, cx) {
+    showDash();
+    const space = spaces().find((x) => x.active);
+    const open = space?.tabs.find((tb) => tb.id === (shared("pipeline.chatTabs") ?? {})[a.addr]);
+    if (open) return run("tab.select", { id: open.id });
+    const title = `${JOB(a.role)} · ${a.ticket ?? a.project ?? ""}`;
+    const before = new Set((space?.tabs ?? []).map((tb) => tb.id));
+    run("tab.new", { name: title, mod: "claude-chat", props: { terminal: a.addr } });
+    // Remember the tab once it exists. Keep the tasks: GPUI cancels a timer whose Task is dropped.
+    let split = false;
+    const find = () => {
+      const tab = (spaces().find((x) => x.active)?.tabs ?? []).find((tb) => !before.has(tb.id) && tb.name === title);
+      if (!tab) return;
+      if ((shared("pipeline.chatTabs") ?? {})[a.addr] !== tab.id) setShared("pipeline.chatTabs", { ...(shared("pipeline.chatTabs") ?? {}), [a.addr]: tab.id });
+      // Its panel to the right, once: the ticket, the crew and where it came from.
+      const chat = panes().find((p) => p.tab === tab.id);
+      if (chat && !split) {
+        split = true;
+        run("pane.split", { pane: chat.pane, direction: "right", mod: "pipeline-board", props: { agentPanel: a } });
+        run("pane.focus", { pane: chat.pane });
+      }
+    };
+    this.chatTimers = cx ? [200, 800, 2000, 5000].map((ms) => cx.timer.after(ms, find)) : [];
+  }
+
+  // ── A bot's side panel ───────────────────────────────────────────────────
+  async apLoad(cx) {
+    const a = this.ap;
+    try { this.stages = JSON.parse(await fs.readFile(`${ROOT}/stages.json`, "utf8")); } catch {}
+    try { this.apTicket = a.ticket ? JSON.parse(await fs.readFile(`${TICKETS}/${a.ticket}.json`, "utf8")) : null; } catch { this.apTicket = null; }
+    try {
+      const plan = a.project ? JSON.parse(await fs.readFile(`${ROOT}/projects/${projectSlug(a.project)}.json`, "utf8")) : null;
+      this.apPlan = plan;
+    } catch { this.apPlan = null; }
+    const r = await exec("hc", ["ls"]).catch(() => null);
+    try { this.apTerms = JSON.parse(r?.stdout ?? "{}").terminals ?? []; } catch { this.apTerms = []; }
+    cx.notify();
+  }
+
+  apControls(t) {
+    const paused = t.stage === "paused";
+    const send = (fn) => (cx) => {
+      const note = this.apRedirect.value().trim() || null;
+      fn(t.id, note).then(() => this.apLoad(cx));
+      this.apRedirect.set_value?.("");
+    };
+    return ui.card("ap-ctl").p(14).gap(8).when(paused, (el) => el.border_l(3).border_color(O.validating))
+      .child(h_flex().gap(8).items_center()
+        .child(ui.label(paused ? "PAUSED" : "CONTROL"))
+        .when(paused, (el) => el.child(div().text_size(T.xs).text_color(O.mutedFg).child(`was ${this.stages?.stages?.[t.paused_from]?.label ?? t.paused_from ?? "?"}`))))
+      .child(Input.new(this.apRedirect).w_full())
+      .child(h_flex().gap(8).flex_wrap()
+        .when(!paused, (el) => el
+          .child(ui.button("ap-pause", "❚❚ Pause", { variant: "secondary", onClick: send(pauseTicket) }))
+          .child(ui.button("ap-redirect", "Redirect", { variant: "default", why: "Write what to change first",
+            onClick: (cx) => { const note = this.apRedirect.value().trim(); if (!note) return; pauseTicket(t.id).then(() => resumeTicket(t.id, note)).then(() => this.apLoad(cx)); this.apRedirect.set_value?.(""); } })))
+        .when(paused, (el) => el.child(ui.button("ap-resume", "▶ Resume", { variant: "default", onClick: send(resumeTicket) }))))
+      .child(div().text_size(T.xs).text_color(O.passive).line_height(1.4).child(paused
+        ? "Its bots are stopped. Resume sends them what you typed, if anything."
+        : "Pause stops every bot on this ticket now. Redirect stops them and sends your correction straight away."));
+  }
+
+  // Who an address is, from this ticket's crew, the project's queen and captains.
+  apWho(addr) {
+    const t = this.apTicket, plan = this.apPlan;
+    if (!addr) return null;
+    if (plan?.lead === addr) return { role: "queen", who: plan.queen ?? "Queen", queen: plan.queen, addr };
+    const ms = Object.entries(plan?.captains ?? {}).find(([, x]) => x === addr)?.[0];
+    if (ms) return { role: "captain", who: plan.captain_names?.[ms] ?? "Captain", robot: plan.captain_names?.[ms], ticket: milestoneShort(ms), addr };
+    const role = Object.entries(t?.agents ?? {}).find(([, x]) => x === addr)?.[0];
+    if (role) return { role, who: t.robots?.[role] ?? JOB(role), robot: t.robots?.[role], ticket: t.id, addr };
+    const term = this.apTerms?.find((x) => x.address === addr);
+    return { role: null, who: term?.name ?? addr, addr };
+  }
+
+  agentPanelView() {
+    const a = this.ap, t = this.apTicket, plan = this.apPlan;
+    const st = this.stages?.stages ?? {};
+    const live = new Set((this.apTerms ?? []).filter((x) => x.state === "live").map((x) => x.address));
+    const statusOf = new Map([...terminals().map((k) => [k.address, k.status]), ...agents().map((x) => [x.address, x.status])]);
+    const color = JOB_COLOR[a.role] ?? O.fg;
+    const sec = (id, title, body) => ui.card(id).p(14).gap(8).child(ui.label(title)).child(body);
+    const link = (id, label, onClick, sub = null) => h_flex().id(id).gap(8).items_center().min_h(26).px(6).rounded(R.sm).cursor_pointer()
+      .hover((x) => x.bg(O.hover)).on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); })
+      .child(div().flex_1().min_w(0).truncate().text_size(T.sm).child(label))
+      .when(Boolean(sub), (el) => el.child(div().flex_none().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(sub)));
+    const openUrl = (url) => exec("open", [url]);
+    const me = live.has(a.addr);
+    const status = me ? statusOf.get(a.addr) ?? "running" : "ended";
+    // Where it came from: its parent terminal in herdr-core, else who starts this kind of bot.
+    const parentAddr = this.apTerms?.find((x) => x.address === a.addr)?.parent ?? null;
+    const parent = parentAddr ? this.apWho(parentAddr)
+      : a.role === "shepherd" && plan?.lead ? this.apWho(plan.lead)
+      : a.role === "captain" && plan?.lead ? this.apWho(plan.lead) : null;
+    const crewRow = (b, i, ended = false) => h_flex().id(`ap-crew-${i}`).gap(10).items_center().h(36).px(6).rounded(R.sm)
+      .when(i > 0, (el) => el.border_t(1).border_color(O.border))
+      .when(ended, (el) => el.opacity(0.55))
+      .child(ui.avatar(this.face(b, 26) ?? div(), 26))
+      .child(div().w(110).flex_none().truncate().text_size(T.sm).font_medium().text_color(JOB_COLOR[b.role] ?? O.fg).child(NAME(b)))
+      .child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(O.mutedFg).child(JOB(b.role) + (b.addr === a.addr ? " (this one)" : "")))
+      .when(!ended && b.addr !== a.addr && live.has(b.addr), (el) => el.child(ui.button(`ap-chat-${i}`, "Open chat", { variant: "outline", size: "xs",
+        onClick: (cx) => setShared("pipeline.openChat", { ...b, project: a.project, at: Date.now() }) })))
+      .when(ended, (el) => el.child(div().text_size(T.xs).text_color(O.passive).child("ended")));
+    const crew = [];
+    if (plan?.lead) crew.push({ ...this.apWho(plan.lead) });
+    for (const [ms, addr] of Object.entries(plan?.captains ?? {})) if (!t || (plan.tickets ?? []).find((x) => x.id === t.id)?.milestone === ms) crew.push(this.apWho(addr));
+    for (const r of ROLE_ORDER) if (t?.agents?.[r]) crew.push(this.apWho(t.agents[r]));
+    const past = Object.entries(t?.sessions ?? {}).filter(([r]) => !t?.agents?.[r]).map(([r, sx]) => ({ role: r, who: sx.robot ?? JOB(r), robot: sx.robot }));
+    const history = [...(t?.history ?? [])].reverse().slice(0, 14);
+    return v_flex().size_full().min_h(0).bg(O.bg).font_family(SANS).text_size(T.base).text_color(O.fg).px(14).py(14).gap(12).overflow_y_scrollbar()
+      // Who: the bee, its job, its state, and who started it.
+      .child(ui.card("ap-who", { wash: color }).p(14).gap(10)
+        .child(h_flex().gap(10).items_center()
+          .child(ui.avatar(this.face(a, 40) ?? div(), 40))
+          .child(v_flex().flex_1().min_w(0)
+            .child(h_flex().gap(6).child(div().text_size(T.md).font_semibold().text_color(color).child(NAME(a))).child(div().text_size(T.md).text_color(O.mutedFg).child(JOB(a.role))))
+            .child(h_flex().gap(6).items_center().child(ui.dot(status === "ended" ? O.passive : status === "blocked" ? O.needs : status === "error" ? O.failed : O.working, 7))
+              .child(div().text_size(T.sm).text_color(O.mutedFg).child(`${status} · ${a.addr}`)))))
+        .when(Boolean(parent), (el) => el.child(h_flex().gap(8).items_center().text_size(T.sm).text_color(O.mutedFg)
+          .child("Started by").child(this.face(parent, 16) ?? div())
+          .child(div().text_color(JOB_COLOR[parent.role] ?? O.fg).font_medium().child(NAME(parent)))
+          .child(div().child(parent.role ? `(${JOB(parent.role)})` : "")))))
+      // Pause it, or tell it what it's doing wrong.
+      .when(Boolean(t) && a.role !== "captain", (el) => el.child(this.apControls(t)))
+      // What: the ticket and its links.
+      .when(Boolean(t), (el) => el.child(sec("ap-ticket", "TICKET", v_flex().gap(6)
+        .child(div().text_size(T.base).font_semibold().line_height(1.35).child(`${t.id} · ${t.title ?? ""}`))
+        .child(div().text_size(T.xs).text_color(O.mutedFg).child([a.project, (plan?.tickets ?? []).find((x) => x.id === t.id)?.milestone].filter(Boolean).join(" › ")))
+        .child(h_flex().gap(6).flex_wrap()
+          .child(ui.badge(st[t.stage]?.label ?? t.stage, "secondary"))
+          .when(Boolean(st[t.stage]?.linear), (b) => b.child(ui.badge(`Linear: ${st[t.stage].linear}`, "outline"))))
+        .child(link("ap-open", "Open the ticket window", () => setShared("pipeline.openTicket", { id: t.id })))
+        .when(Boolean(t.url), (b) => b.child(link("ap-linear", "Open in Linear", () => openUrl(t.url), t.id)))
+        .children((t.prs ?? []).map((pr, i) => link(`ap-pr-${i}`, `${pr.url.split("/")[4]} ${prLabel(pr.url)} → ${pr.base}`, () => openUrl(pr.url), pr.kind ?? null)))
+        .when(Boolean(t.branch), (b) => b.child(div().px(6).font_family(MONO).text_size(T.xs).text_color(O.mutedFg).truncate().child(`branch ${t.branch}`))))))
+      // Waiting on Dylan?
+      .when(Boolean(t?.needs), (el) => el.child(ui.card("ap-need").p(14).gap(6).border_l(3).border_color(O.needs)
+        .child(ui.label("WAITING ON YOU")).child(div().text_size(T.sm).line_height(1.45).child(t.needs.text ?? ""))))
+      // The crew: who's on this, and who was.
+      .when(crew.length + past.length > 0, (el) => el.child(sec("ap-crew", "CREW", v_flex()
+        .children(crew.map((b, i) => crewRow(b, i)))
+        .children(past.map((b, i) => crewRow(b, crew.length + i, true))))))
+      // How it got here.
+      .when(history.length > 0, (el) => el.child(sec("ap-hist", "HISTORY", v_flex().gap(6).children(history.map((h, i) => h_flex().id(`ap-h-${i}`).gap(8).items_start()
+        .child(ui.dot(COLUMN_COLOR[st[h.stage]?.phase] ?? O.passive, 7).mt(5))
+        .child(v_flex().flex_1().min_w(0)
+          .child(div().text_size(T.sm).font_medium().child(st[h.stage]?.label ?? h.stage))
+          .when(Boolean(h.note), (b) => b.child(div().text_size(T.xs).text_color(O.mutedFg).line_height(1.4).child(h.note))))
+        .child(div().flex_none().text_size(T.xs).text_color(O.passive).child(h.at ? `${ago(h.at)} ago` : "")))))))
+      .when(!t, (el) => el.child(ui.emptyState("ap-none", a.role === "captain" ? `Captain of ${a.ticket}` : "No ticket", a.project ?? null)));
   }
 
   // The space this board is in, with its avatar as Herdr's spaces list draws it (same colour).
@@ -698,13 +1340,16 @@ export default class PipelineBoard extends View {
   // Which view is showing: a saved tab that no longer exists falls back to Needs you.
   currentView(names = null) {
     const v = this.tab;
-    if (["inbox", "digest", "board", "bots", "unsorted"].includes(v) || (names ?? this.hiveNames()).includes(v)) return v;
+    if (["inbox", "digest", "board", "bots", "assistants", "unsorted"].includes(v) || (names ?? this.hiveNames()).includes(v)) return v;
     return "inbox";
   }
 
   // The top of each view: its title, a line under it, and controls on the right.
-  viewHead(title, description, right = null, badge = null) {
-    return h_flex().flex_none().gap(10).items_center().flex_wrap().px(20).py(12).border_b(1).border_color(O.border)
+  // glass: over a board's backdrop, a see-through dark bar instead of a ruled one.
+  viewHead(title, description, right = null, badge = null, glass = false) {
+    return h_flex().flex_none().gap(10).items_center().flex_wrap().px(20).py(12).border_b(1)
+      .when(glass, (el) => el.bg("#0000004d").border_color("#ffffff1f"))
+      .when(!glass, (el) => el.border_color(O.border))
       .child(div().text_size(T.lg).font_semibold().child(title))
       .when(Boolean(badge), (el) => el.child(badge))
       .when(Boolean(description), (el) => el.child(div().text_size(T.base).text_color(O.mutedFg).child(description)))
@@ -712,33 +1357,75 @@ export default class PipelineBoard extends View {
       .when(Boolean(right), (el) => el.child(right));
   }
 
-  columns(t, list, phases) {
-    return h_flex().id("columns").flex_1().min_h(0).gap(12).px(20).pb(14).overflow_x_scrollbar()
-      .children(COLUMNS.map((col) => this.column(t, col, phases.get(col) ?? col, this.sorted(list.filter((c) => c.phase === col)))));
+  // A board: its lists on the backdrop, with its header (head, a glass viewHead) laid over the top.
+  columns(t, list, phases, head = null) {
+    list = list.filter((c) => this.msMatch(c));
+    return this.backdrop(v_flex().flex_1().min_h(0).w_full()
+      .when(Boolean(head), (el) => el.child(head))
+      .child(h_flex().id("columns").flex_1().min_h(0).w_full().items_start().gap(12).px(20).pt(16).pb(84).overflow_x_scroll()
+        .on_size_change((size, cx) => { if (Math.abs((this.rowH ?? 0) - size.height) > 0.5) { this.rowH = size.height; cx.notify(); } })
+        .children(COLUMNS.map((col) => this.column(t, col, phases.get(col) ?? col, this.sorted(list.filter((c) => c.phase === col)))))));
   }
 
-  sortControl() {
-    return h_flex().gap(8).items_center().child(ui.label("Sort"))
-      .child(ui.tabs("sort-tabs", [["recent", "Newest"], ["milestone", "Milestone"]], this.sortBy ?? "recent",
-        (key, cx) => { this.sortBy = key; try { localStorage.setItem("sortBy", key); } catch {} cx.notify(); }, { size: "xs" }));
+  // The board's backdrop: a gradient image behind the lists, like a Trello board background.
+  backdrop(content) {
+    const name = this.backdropOf(this.currentView());
+    // Images keep their shape, so size it to cover the board (it's 320×200) and centre it.
+    const { width: w = 0, height: h = 0 } = this.backdropSize ?? {};
+    const iw = Math.max(w, h * 1.6), ih = iw / 1.6;
+    return v_flex().id("backdrop").flex_1().min_h(0).relative().overflow_hidden()
+      .on_size_change((size, cx) => { if (size.width !== w || size.height !== h) { this.backdropSize = size; cx.notify(); } })
+      .when(Boolean(SOLIDS[name]), (el) => el.bg(SOLIDS[name]))
+      .when(!SOLIDS[name] && w > 0, (el) => el.child(image(`mods/pipeline-board/backdrops/${name}.png`).absolute().w(iw).h(ih).left((w - iw) / 2).top((h - ih) / 2)))
+      .child(content)
+      // The lists' bar, always shown along the board's bottom edge (below the switcher).
+      .child(Scrollbar.horizontal("columns").mode("always").absolute().inset_0());
+  }
+
+  // Each board keeps its own backdrop: the one picked for it, else one chosen from its name.
+  backdropOf(board) {
+    try { const saved = localStorage.getItem(`backdrop:${board}`); if (saved && BACKDROPS.includes(saved)) return saved; } catch {}
+    if (board === "board") return "volcano";
+    let h = 0;
+    for (const ch of String(board)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    return GRADIENTS[h % GRADIENTS.length];
+  }
+
+  // A swatch or thumbnail of a backdrop: its color, or its gradient stretched over the box.
+  backdropFill(name, el) {
+    return SOLIDS[name] ? el.bg(SOLIDS[name]) : el.child(image(`mods/pipeline-board/backdrops/${name}.png`).size_full());
+  }
+
+  setBackdrop(board, name) {
+    try { localStorage.setItem(`backdrop:${board}`, name); } catch {}
+  }
+
+  // The milestone filter: "" (all), a milestone's short name (M1…), or "none" (no milestone).
+  msKey(c) { return c.milestone ? milestoneShort(c.milestone) : "none"; }
+  msMatch(c) { return !this.msFilter || this.msKey(c) === this.msFilter; }
+
+  // The milestones on a board's cards, for the bar's Milestone dropdown (No milestone last).
+  msKeys(cards = []) {
+    const keys = [...new Set(cards.map((c) => this.msKey(c)))]
+      .sort((a, b) => (a === "none") - (b === "none") || a.localeCompare(b, undefined, { numeric: true }));
+    if (this.msFilter && !keys.includes(this.msFilter)) keys.push(this.msFilter);
+    return keys;
   }
 
   mainView(t, cards, mine, hiveNeeds, phases) {
     const view = this.currentView();
-    if (view === "board") return v_flex().flex_1().min_h(0)
-      .child(this.viewHead("Board", "Every ticket in flight, by stage", this.sortControl()))
-      .child(this.columns(t, cards, phases));
-    if (view === "unsorted") return v_flex().flex_1().min_h(0)
-      .child(this.viewHead("No project", "Tickets that aren't in a Linear project", this.sortControl()))
-      .child(this.columns(t, cards.filter((c) => !c.project), phases));
+    if (view === "board") return this.columns(t, cards, phases, this.viewHead("Board", "Every ticket in flight, by stage", null, null, true));
+    if (view === "unsorted") return this.columns(t, cards.filter((c) => !c.project), phases, this.viewHead("No project", "Tickets that aren't in a Linear project", null, null, true));
     if (view === "bots") return this.botsView(t);
     if (view === "digest") return this.digestView();
+    if (view === "assistants") return this.assistantsView();
     if (this.hiveNames().includes(view)) return this.projectView(t, view, cards);
     // Needs you
     const count = mine.length + hiveNeeds.length;
     return v_flex().flex_1().min_h(0)
       .child(this.viewHead("Needs you", count ? "Everything waiting on you" : null))
       .child(v_flex().flex_1().min_h(0).px(20).py(16).gap(14).overflow_y_scrollbar()
+        .children(this.standupCard())
         .child(count ? this.needsStrip(t, mine, hiveNeeds)
           : ui.emptyState("inbox-empty", "Nothing needs you", "Questions from bots and queens land here.")));
   }
@@ -764,7 +1451,7 @@ export default class PipelineBoard extends View {
     const open = (id) => (_e, cx) => { const c = this.cards().find((x) => x.id === id); if (c) this.openTicket(c); };
     const sec = (key, title, rows) => (rows.length ? [v_flex().gap(2).child(ui.label(title)).children(rows)] : []);
     const when = new Date(d.at);
-    return [ui.card("digest").p(16).gap(12)
+    return [ui.card("digest", { wash: d.needs.length || d.stuck.length ? O.review : null }).p(16).gap(12)
       .child(h_flex().gap(8).items_center()
         .child(ui.cardTitle(when.toDateString() === new Date().toDateString() && when.getHours() < 12 ? "This morning" : "Digest"))
         .child(div().text_size(T.sm).text_color(O.mutedFg).child(`last ${d.hours}h · made ${when.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`))
@@ -803,7 +1490,7 @@ export default class PipelineBoard extends View {
     const tile = (id, n, label, color) => ui.card(id).flex_1().min_w(0).p(14).gap(2)
       .child(div().text_size(T.xl).font_semibold().text_color(n && color ? color : O.fg).child(String(n)))
       .child(div().text_size(T.sm).text_color(O.mutedFg).child(label));
-    const head = (a) => (a.robot ? image(`mods/pipeline-board/robots/${slug(a.robot.replace(/ \d+$/, ""))}.svg`).w(20).h(20).flex_none()
+    const head = (a) => (a.robot ? this.face(a, 26)
       : a.role === "queen" ? queenIcon(a.queen, 20)
       : ui.dot(O.muted, 20));
     const botRow = (a, i) => {
@@ -813,9 +1500,10 @@ export default class PipelineBoard extends View {
         .when(a.live, (el) => el.cursor_pointer().hover((st) => st.bg(O.hover)).on_click((_e, cx) => (a.role === "queen" ? this.openQueen(a.project, cx) : this.focus(a.addr))))
         .when(!a.live, (el) => el.opacity(0.55))
         .child(head(a))
-        .child(div().w(90).flex_none().truncate().text_size(T.base).font_medium().child(JOB(a.role)))
-        .child(div().w(120).flex_none().truncate().text_size(T.sm).text_color(O.mutedFg).child(a.who))
+        .child(div().w(120).flex_none().truncate().text_size(T.base).font_medium().text_color(JOB_COLOR[a.role] ?? O.fg).child(NAME(a)))
+        .child(div().w(90).flex_none().truncate().text_size(T.xs).text_color(O.mutedFg).child(JOB(a.role)))
         .child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(O.mutedFg).child(a.doing ?? ""))
+        .child(h_flex().flex_none().gap(4).children(this.prChips(a.prs)))
         .child(h_flex().w(120).flex_none().gap(6).items_center().justify_end()
           .child(ui.dot(color, 7))
           .child(div().text_size(T.sm).text_color(color).child(label)));
@@ -865,26 +1553,24 @@ export default class PipelineBoard extends View {
     const tab = this.projTab[name] ?? "overview";
     const live = state !== "idle";
     const right = h_flex().gap(8).items_center()
-      .child(ui.tabs(`ptabs-${projectSlug(name)}`, [["overview", "Overview"], ["agents", "Agents"], ["board", "Board"], ["graph", "Graph"], ["tickets", "Tickets"], ["prs", "PRs"], ["docs", "Docs"], ["queen", "Queen"]], tab,
-        (v, cx) => { if (v === "queen" && live) { this.openQueen(name, cx); return; } this.projTab[name] = v; cx.notify(); }, { size: "xs" }))
+      .child(ui.tabs(`ptabs-${projectSlug(name)}`, [["overview", "Overview"], ["agents", "Agents"], ["board", "Board"], ["graph", "Graph"], ["tickets", "Tickets"], ["prs", "PRs"], ["releases", "Releases"], ["docs", "Docs"]], tab,
+        (v, cx) => { this.projTab[name] = v; cx.notify(); }, { size: "xs" }))
       .child(live ? ui.button("p-open-queen", `Open ${plan?.queen ?? "queen"}`, { variant: "gold", onClick: (cx) => this.openQueen(name, cx), children: plan?.queen ? [queenIcon(plan.queen, 16)] : null })
         : ui.button("p-start-queen", `Start ${plan?.queen ?? "queen"}`, { variant: "gold", onClick: () => this.startQueen(name) }));
     const badge = ui.badge(state === "idle" ? "no queen" : `${plan?.queen ?? "queen"} ${state}`, state === "leading" ? "success" : state === "paused" ? "warning" : "outline");
-    const head = this.viewHead(name, null, right, badge);
+    const head = this.viewHead(name, null, right, badge, tab === "board");
     if (!plan) return v_flex().flex_1().min_h(0).child(head).child(div().p(40).text_color(O.passive).child(this.planErrors[name] ?? "Reading the project…"));
     let body;
     if (tab === "board") {
       const phases = new Map((this.stages.phases ?? []).map((p) => [p.key, p.label]));
       const mine = cards.filter((c) => c.project === name);
-      body = v_flex().flex_1().min_h(0)
-        .child(h_flex().px(20).pt(12).pb(2).gap(10).items_center()
-          .child(div().text_size(T.base).text_color(O.mutedFg).child(`${mine.filter((c) => c.phase !== "todo" && c.phase !== "shipped").length} in flight · ${mine.length} of your tickets in this project`))
-          .child(div().flex_1()).child(this.sortControl()))
-        .child(this.columns(t, mine, phases));
+      // The board tab: the project's header sits on its backdrop, over the lists.
+      return this.columns(t, mine, phases, head);
     } else if (tab === "queen") body = v_flex().flex_1().min_h(0).px(20).py(16).overflow_y_scrollbar()
       .child(v_flex().w_full().max_w(760).gap(14).children(this.queenPanel(t, name, plan, state)));
     else if (tab === "graph") body = this.graphPane(t, name, cards);
     else if (tab === "prs") body = this.prsPane(t, name, cards, this.renderCx);
+    else if (tab === "releases") body = this.releasesPane(name, plan, cards);
     else if (tab === "agents") body = v_flex().flex_1().min_h(0).px(20).py(16).overflow_y_scrollbar()
       .child(this.agentsDashboard(t, this.agentData(cards).filter((a) => a.project === name), cards, false));
     else if (tab === "tickets") body = v_flex().flex_1().min_h(0).px(20).py(16).overflow_y_scrollbar().child(ui.card("ptickets").p(16).child(this.ticketsByMilestone(plan)));
@@ -908,7 +1594,7 @@ export default class PipelineBoard extends View {
               .child(div().flex_1().min_w(0).truncate().text_size(T.base).child(x.title))
               .when(Boolean(led?.needs), (el) => el.child(ui.badge("needs you", "needs")))
               .when((x.blockedBy ?? []).length > 0 && phase === "todo", (el) => el.child(ui.badge(`blocked by ${x.blockedBy.join(", ")}`, "outline")))
-              .child(div().flex_none().text_size(T.sm).text_color(COLUMN_COLOR[phase] ?? O.mutedFg).child(led ? this.stages.stages?.[led.stage]?.label ?? led.stage : x.state)))))
+              .child(div().flex_none().text_size(T.sm).text_color(COLUMN_COLOR[phase] ?? O.mutedFg).child(led ? `${ACTIVITY[activityOf(led.stage)].icon} ${this.stages.stages?.[led.stage]?.label ?? led.stage}` : x.state)))))
           .child(v_flex().w(320).flex_none().gap(14)
             .child(ui.card("pms").p(16).gap(8).child(ui.label("MILESTONES"))
               .children((plan.milestones ?? []).filter((m) => /^M\d+/.test(m.name)).map((m) => h_flex().id(`pm-${projectSlug(m.name)}`).gap(10).items_center().text_size(T.sm).tooltip(m.name)
@@ -950,6 +1636,73 @@ export default class PipelineBoard extends View {
     run("pane.split", { pane: chat.pane, direction: "right", mod: "pipeline-board", props: { queen: q.name } });
     run("pane.focus", { pane: chat.pane });
     setShared("pipeline.queenChats", { ...(shared("pipeline.queenChats") ?? {}), [q.name]: tab.id });
+  }
+
+  // The project's release plan (the queen's, pipe release-plan): waves in order, each with why, when,
+  // the services in order, the gates, and every ticket at its live stage.
+  releasesPane(name, plan, cards) {
+    const rp = plan?.release_plan;
+    if (!rp?.waves?.length) return v_flex().flex_1().min_h(0).px(20).py(16)
+      .child(ui.emptyState("rp-none", "No release plan yet", `${plan?.queen ?? "The queen"} writes one once the project has tickets: which tickets ship together, in what order, and why.`));
+    const st = this.stages.stages ?? {};
+    const byId = new Map(cards.map((c) => [c.id, c]));
+    const done = new Set((plan.tickets ?? []).filter((x) => x.done).map((x) => x.id));
+    const titleOf = (id) => byId.get(id)?.title ?? (plan.tickets ?? []).find((x) => x.id === id)?.title ?? "";
+    const phaseOf = (id) => (done.has(id) ? "shipped" : byId.get(id)?.phase ?? "todo");
+    const BETA = new Set(["beta", "ready", "preparing", "ship", "releasing", "shipped"]);
+    const status = (w) => {
+      const ids = w.tickets.map((x) => x.ticket);
+      const ph = ids.map(phaseOf);
+      if (ph.every((p) => p === "shipped")) return ["shipped", "success"];
+      if (ph.some((p) => ["preparing", "ship", "releasing", "shipped"].includes(p))) return ["shipping", "info"];
+      if (ph.every((p) => BETA.has(p))) return ["ready to ship", "success"];
+      return [`waiting on ${ids.filter((i, k) => !BETA.has(ph[k])).length}`, "outline"];
+    };
+    const wave = (w, i) => {
+      const [label, tone] = status(w);
+      const ids = w.tickets.map((x) => x.ticket);
+      const inBeta = ids.filter((id) => BETA.has(phaseOf(id))).length;
+      return ui.card(`rp-w-${i}`).p(16).gap(10)
+        .child(h_flex().gap(10).items_center()
+          .child(div().size(26).flex_none().rounded_full().bg(O.muted).flex().items_center().justify_center().text_size(T.sm).font_semibold().child(String(i + 1)))
+          .child(div().flex_1().min_w(0).text_size(T.md).font_semibold().child(w.name.replace(/^Wave \d+:\s*/, "")))
+          .child(ui.badge(label, tone)))
+        .child(ui.progress(`rp-p-${i}`, 100 * inBeta / Math.max(1, ids.length), { color: label === "shipped" ? O.ready : COLUMN_COLOR.beta, h: 4 }))
+        .when(Boolean(w.why), (el) => el.child(div().text_size(T.base).line_height(1.5).child(w.why)))
+        .when(Boolean(w.when || w.after), (el) => el.child(div().text_size(T.sm).text_color(O.mutedFg).child(`When: ${[w.when, w.after ? `after ${w.after}` : null].filter(Boolean).join(" · ")}`)))
+        .child(v_flex().gap(2).children(w.tickets.map((x, k) => {
+          const c = byId.get(x.ticket), ph = phaseOf(x.ticket);
+          return h_flex().id(`rp-t-${i}-${k}`).gap(10).items_center().h(32).px(6).rounded(R.sm).cursor_pointer().hover((h) => h.bg(O.hover))
+            .when(k > 0, (el) => el.border_t(1).border_color(O.border))
+            .on_click(() => this.openTicket(c ?? { id: x.ticket, title: titleOf(x.ticket), phase: ph, prs: [], tracked: false }))
+            .child(ui.dot(COLUMN_COLOR[ph] ?? O.passive, 7))
+            .child(div().w(80).flex_none().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(x.ticket))
+            .child(div().flex_1().min_w(0).truncate().text_size(T.base).child(titleOf(x.ticket)))
+            .when(Boolean(x.service), (el) => el.child(div().flex_none().font_family(MONO).text_size(T.xs).text_color(O.passive).child(x.service)))
+            .child(div().w(150).flex_none().truncate().text_size(T.sm).text_color(COLUMN_COLOR[ph] ?? O.mutedFg)
+              .child(ph === "shipped" ? "Shipped" : c ? c.label : "Not started"));
+        })))
+        .when((w.order ?? []).length > 0, (el) => el.child(h_flex().gap(6).items_center().flex_wrap()
+          .child(div().text_size(T.xs).text_color(O.mutedFg).child("Order"))
+          .children(w.order.flatMap((svc, k) => [...(k ? [div().text_size(T.xs).text_color(O.passive).child("→")] : []),
+            div().px(6).h(20).rounded(R.sm).bg(O.muted).flex().items_center().font_family(MONO).text_size(T.xs).child(svc)]))))
+        .when((w.gates ?? []).length > 0, (el) => el.child(v_flex().gap(2).child(ui.label("BEFORE IT SHIPS"))
+          .children(w.gates.map((g) => div().text_size(T.sm).text_color(O.mutedFg).child(`• ${g}`)))))
+        .when((w.risks ?? []).length > 0, (el) => el.child(v_flex().gap(2).child(ui.label("RISKS"))
+          .children(w.risks.map((g) => div().text_size(T.sm).text_color(O.review).child(`• ${g}`)))));
+    };
+    const missing = (plan.tickets ?? []).filter((x) => !x.done && !rp.waves.some((w) => w.tickets.some((y) => y.ticket === x.id))).map((x) => x.id);
+    return v_flex().flex_1().min_h(0).px(20).py(16).gap(14).overflow_y_scrollbar()
+      .child(ui.card("rp-head").p(16).gap(8)
+        .child(h_flex().gap(8).items_center()
+          .child(ui.cardTitle(`Release plan v${rp.version ?? 1}`))
+          .child(ui.badge(rp.approved ? "approved" : "waiting for your approval", rp.approved ? "success" : "warning"))
+          .child(div().flex_1())
+          .child(div().text_size(T.xs).text_color(O.passive).child(rp.updated ? `by ${plan.queen ?? "the queen"} · ${ago(rp.updated)} ago` : "")))
+        .when(Boolean(rp.summary), (el) => el.child(div().max_w(900).text_size(T.base).line_height(1.55).child(rp.summary)))
+        .when(missing.length > 0, (el) => el.child(div().text_size(T.sm).text_color(O.review).child(`Not in any wave yet: ${missing.join(", ")}`))))
+      .children(rp.waves.map(wave))
+      .when(Boolean(rp.notes), (el) => el.child(ui.card("rp-notes").p(14).gap(6).child(ui.label("NOTES")).child(ui.cardDescription(rp.notes))));
   }
 
   // The project's pull requests: every PR its bots opened (the ledger), with GitHub's live state.
@@ -1046,10 +1799,10 @@ export default class PipelineBoard extends View {
   // A PR in the ticket window's diff view (no action: merges and releases stay on the ticket).
   openPr(c, pr) {
     openOverlay({
-      kind: "window", key: `pr-${pr.url}`, width: 0.9, height: 0.9,
-      layout: { type: "column", children: [
-        { type: "block", size: { px: 30 }, content: { mod: "pr-review", props: { bar: true } } },
-        { type: "block", size: { weight: 1 }, content: { mod: "pr-review", props: { ticket: c.id, pr: pr.url, terminal: c.raw?.agents?.builder, action: null } } },
+      kind: "window", frame: "none", key: `pr-${pr.url}`, width: 0.9, height: 0.9,
+      layout: { type: "column", radius: 18, border: { width: 1, color: "border" }, shadow: "lg", background: "background", padding: [0, 0], children: [
+        { type: "block", radius: 18, size: { px: 30 }, content: { mod: "pr-review", props: { bar: true } } },
+        { type: "block", radius: 18, size: { weight: 1 }, content: { mod: "pr-review", props: { ticket: c.id, pr: pr.url, terminal: c.raw?.agents?.builder, action: null } } },
       ] },
     });
   }
@@ -1071,9 +1824,17 @@ export default class PipelineBoard extends View {
 
   // Board order: as the ledger and Linear give them, or grouped by milestone (M0 first, then project).
   sorted(list) {
+    if (this.sortBy === "priority") return this.byPriority(list);
     if (this.sortBy !== "milestone") return list;
     const rank = (c) => { const m = /^M(\d+)\b/.exec(c.milestone ?? ""); return m ? Number(m[1]) : c.milestone ? 900 : 999; };
     return [...list].sort((a, b) => rank(a) - rank(b) || (a.project ?? "~").localeCompare(b.project ?? "~") || a.id.localeCompare(b.id, undefined, { numeric: true }));
+  }
+
+  // Highest priority first (pipe priority: what it unblocks, then milestone, Linear, how close to done);
+  // what waits on Dylan stays on top, and tickets with no rank (untracked, done) go last.
+  byPriority(list) {
+    const r = (c) => this.prio?.[c.id]?.rank ?? 9999;
+    return [...list].sort((a, b) => (b.you - a.you) || r(a) - r(b) || String(b.since).localeCompare(String(a.since)));
   }
 
   // ── Hives ─────────────────────────────────────────────────────────────────
@@ -1093,14 +1854,26 @@ export default class PipelineBoard extends View {
   wakeQueens() {
     if (!this.owner) return;
     const status = new Map([...terminals().map((k) => [k.address, k.status]), ...agents().map((a) => [a.address, a.status])]);
-    const live = new Set(terminals().filter((x) => x.state === "live").map((x) => x.address));
+    const live = liveBots();
     this.woke ??= {};
     for (const plan of Object.values(this.plans)) {
       const lead = plan?.lead;
       if (!lead || !live.has(lead) || ["working", "blocked"].includes(status.get(lead))) continue;
       if (Date.now() - (this.woke[lead] ?? 0) < QUEEN_TICK_MS) continue;
+      // Only when something in her project moved since her last round (a ticket's stage, a question,
+      // a PR, a bot coming or going), or once an hour to catch what the ledger can't see. Otherwise
+      // she'd answer "nothing has changed" every 10 minutes.
+      const ids = new Set((plan.tickets ?? []).map((x) => x.id));
+      const print = JSON.stringify([
+        (plan.tickets ?? []).map((x) => [x.id, x.state, x.done, (x.blockedBy ?? []).length]),
+        this.tickets.filter((t) => ids.has(t.id)).map((t) => [t.id, t.stage, Boolean(t.needs), (t.prs ?? []).length, Object.values(t.agents ?? {}).filter((a) => live.has(a)).length]),
+        plan.needs?.text ?? null, plan.phase,
+      ]);
+      const quietFor = Date.now() - (this.woke[lead] ?? 0);
+      if (print === this.wokePrint?.[lead] && quietFor < 60 * 60 * 1000) continue;
+      this.wokePrint = { ...(this.wokePrint ?? {}), [lead]: print };
       this.woke[lead] = Date.now();
-      exec("hc", ["send", lead, "Board check-in: run your round."]);
+      sendBot(lead, "Board check-in: run your round.");
     }
   }
 
@@ -1125,6 +1898,7 @@ export default class PipelineBoard extends View {
   }
 
   pickTab(id) {
+    if (id !== this.tab) this.asOpen = null;
     this.tab = id;
     try { localStorage.setItem("tab", id); } catch {}
     setShared("pipeline.view", id);
@@ -1133,7 +1907,7 @@ export default class PipelineBoard extends View {
   }
 
   queenState(plan) {
-    const live = new Set(terminals().filter((x) => x.state === "live").map((x) => x.address));
+    const live = liveBots();
     if (!plan?.lead || !live.has(plan.lead)) return "idle";
     return plan.paused ? "paused" : "leading";
   }
@@ -1149,6 +1923,11 @@ export default class PipelineBoard extends View {
 
   startQueen(name) {
     this.queenStarted.add(name);
+    // A queen who ran before: reopen her own session (pipe revive-queen falls back to a fresh one).
+    if (this.plans[name]?.lead) {
+      exec(PIPE, ["revive-queen", name]).then((r) => { if (r.code !== 0) { this.queenStarted.delete(name); this.planErrors[name] = `Queen didn't reopen: ${(r.stderr || r.stdout).trim().split("\n")[0]}`; } });
+      return;
+    }
     const shell = ["zsh", "-lic", 'exec "$@"', "zsh"];
     exec("hc", ["run", "--bg", "--json", "--outlive-parent", "--name", `queen-${projectSlug(name)}`.slice(0, 32).replace(/-+$/, ""), "--cwd", WORK, ...shell, ...BOT, `/project-lead "${name}"`])
       .then((r) => { if (r.code !== 0) { this.queenStarted.delete(name); this.planErrors[name] = `Queen didn't start: ${(r.stderr || r.stdout || "hc run failed").trim().split("\n")[0]}`; } });
@@ -1212,7 +1991,7 @@ export default class PipelineBoard extends View {
         .when(big, (el) => el.child(v_flex().absolute().left(0).top(0).w(L.w).h(L.h).items_center().justify_center().gap(2)
           .child(div().font_family(MONO).text_size(Math.round(size / 5.5)).font_medium().text_color(ink).child(c.id.replace(/^[A-Z]+-/, "")))
           .child(c.robot
-            ? image(`mods/pipeline-board/robots/${slug(c.robot.replace(/ \d+$/, ""))}.svg`).w(18).h(18)
+            ? blob(c.robot, blobStatus({ running: !c.botDown, waiting: c.you, status: c.stuck?.status, stage: c.stage }), 26)
             : div().text_size(T.xs).text_color(capped ? O.goldFg : blocked ? O.passive : O.mutedFg).child(sub))))
         .when(big && blocked, (el) => el.child(svg("mods/pipeline-board/hive/lock.svg").absolute().left(Math.round(L.w * 0.66)).top(Math.round(L.h * 0.17)).size(11).text_color(O.mutedFg)))
         .when(c.needs, (el) => el.child(div().absolute().left(Math.round(L.w * 0.64)).top(Math.round(L.h * 0.1)).size(big ? 13 : 7).rounded_full().bg(O.needs)));
@@ -1288,7 +2067,7 @@ export default class PipelineBoard extends View {
     const board = v_flex().gap(10)
       .child(sectionHead("Board", "Every ticket you have in flight, by stage, across all projects.", h_flex().gap(8).items_center()
         .child(ui.label("Sort"))
-        .child(ui.tabs("sort-tabs", [["recent", "Newest"], ["milestone", "Milestone"]], this.sortBy ?? "recent",
+        .child(ui.tabs("sort-tabs", [["priority", "Priority"], ["recent", "Newest"], ["milestone", "Milestone"]], this.sortBy ?? "priority",
           (key, cx) => { this.sortBy = key; try { localStorage.setItem("sortBy", key); } catch {} cx.notify(); }, { size: "xs" }))))
       .child(h_flex().id("columns").h(BOARD_H).flex_none().gap(12).overflow_x_scrollbar()
         .children(COLUMNS.map((col) => this.column(t, col, phases.get(col) ?? col, this.sorted(cards.filter((c) => c.phase === col))))));
@@ -1298,7 +2077,7 @@ export default class PipelineBoard extends View {
         .children(names.map(card))
         .child(v_flex().id("new-project").w(340).h(PROJECT_CARD_H).flex_none().items_center().justify_center().gap(6).rounded(R.lg)
           .border(1).border_color(O.input).border_dashed().cursor_pointer().hover((s) => s.bg(O.card))
-          .on_click(() => openOverlay({ mod: "pipeline-board", kind: "dialog", width: 560, height: 440, props: { newHive: true } }))
+          .on_click(() => openOverlay({ mod: "pipeline-board", kind: "dialog", frame: "none", width: 560, height: 440, props: { newHive: true } }))
           .child(div().text_size(T.xl).text_color(HIVE.honey).child("+"))
           .child(div().text_size(T.base).font_semibold().child("New project"))
           .child(div().text_size(T.sm).text_color(O.mutedFg).child("An idea → PRD → tech plan → tickets → build"))))
@@ -1336,7 +2115,7 @@ export default class PipelineBoard extends View {
     const live = state !== "idle";
     const sec = (id, title, body) => ui.card(id).p(14).gap(8).child(ui.label(title)).child(body);
     const parts = [];
-    parts.push(ui.card("queen-card").p(16).gap(10)
+    parts.push(ui.card("queen-card", { wash: HIVE.honey }).p(16).gap(10)
       .child(h_flex().gap(8).items_center()
         .child(div().size(36).flex_none().rounded(R.md).bg(state === "leading" ? HIVE.honey + "2b" : O.muted).flex().items_center().justify_center()
           .child(queenIcon(plan?.queen, 28)))
@@ -1355,11 +2134,64 @@ export default class PipelineBoard extends View {
     if ((plan?.stuck ?? []).length) parts.push(sec("q-stuck", "STUCK", v_flex().gap(4)
       .children(plan.stuck.map((x) => h_flex().id(`st-${x.id}`).gap(6).items_center().text_size(T.sm)
         .child(ui.badge(`${x.days}d`, "needs")).child(div().font_family(MONO).text_size(T.xs).child(x.id)).child(div().truncate().text_color(O.mutedFg).child(x.stage))))));
+    parts.push(this.researchCard(name, plan));
     parts.push(sec("q-log", "WHAT SHE'S DONE", v_flex().gap(8)
       .children([...(plan?.log ?? [])].reverse().slice(0, 12).map((x, i) => h_flex().id(`log-${i}`).gap(8).items_start().text_size(T.sm)
         .child(div().flex_1().min_w(0).line_height(1.45).child(x.text)).child(div().flex_none().font_family(MONO).text_size(T.xs).text_color(O.passive).child(ago(x.at)))))
       .when(!(plan?.log ?? []).length, (el) => el.child(div().text_size(T.sm).text_color(O.passive).child("Nothing yet.")))));
     return parts;
+  }
+
+  // The scouts' questions for this project, newest first: who's looking, or the answer with its
+  // sources. Dylan can send one himself (pipe scout). Answers also land in the project's memory.
+  researchCard(name, plan) {
+    const ask = this.scoutAsk;
+    const list = [...(plan?.research ?? [])].reverse().slice(0, 8);
+    const open = this.researchOpen ??= {};
+    const send = (cx) => {
+      const q = ask.value().trim();
+      if (!q) return;
+      ask.set_value?.("");
+      this.scoutNote = `Sending a scout…`;
+      cx.notify();
+      cx.spawn(async (cx) => {
+        const r = await exec(PIPE, ["scout", name, q, "--why", "Dylan asked from the board"]).catch((e) => ({ code: 1, stderr: String(e) }));
+        let d = {};
+        try { d = JSON.parse(r.stdout); } catch {}
+        this.scoutNote = r.code === 0 ? `${d.scout} is on it.` : `Couldn't send a scout: ${(r.stderr || r.stdout || "").trim().split("\n")[0]}`;
+        cx.notify();
+      });
+    };
+    const row = (r) => {
+      const running = r.status === "running" || r.status === "starting";
+      const expanded = open[r.id] ?? false;
+      return v_flex().id(`rs-${r.id}`).gap(6).p(10).rounded(R.md).bg(O.pill)
+        .when(Boolean(r.answer), (el) => el.cursor_pointer().hover((st) => st.bg(O.hover))
+          .on_click((_e, cx) => { open[r.id] = !expanded; cx.notify(); }))
+        .child(h_flex().gap(8).items_center().min_w(0)
+          .child(blob(r.scout, running ? "working" : r.status === "failed" ? "off" : "working", 26))
+          .child(div().flex_none().text_size(T.sm).font_semibold().text_color(JOB_COLOR.scout).child(r.scout))
+          .when(Boolean(r.ticket), (el) => el.child(div().flex_none().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(r.ticket)))
+          .child(div().flex_1())
+          .child(div().flex_none().text_size(T.xs).text_color(running ? JOB_COLOR.scout : O.passive)
+            .child(running ? "looking into it…" : r.status === "failed" ? "didn't start" : r.reported_at ? `answered ${ago(r.reported_at)}` : r.status)))
+        .child(div().text_size(T.base).font_medium().line_height(1.4).child(r.question))
+        .when(Boolean(r.answer), (el) => el.child(div().text_size(T.sm).text_color(O.mutedFg).line_height(1.5)
+          .child(expanded ? r.answer : twoLines(r.answer, 200))))
+        .when(expanded && (r.sources ?? []).length > 0, (el) => el.child(v_flex().gap(3).children(r.sources.slice(0, 6).map((u, i) =>
+          div().id(`rs-${r.id}-s${i}`).truncate().text_size(T.xs).text_color(O.validating).cursor_pointer().hover((st) => st.text_color(O.fg))
+            .on_click((_e, cx) => { cx.stop_propagation(); if (/^https?:/.test(u)) cx.open_url(u); })
+            .child(u)))));
+    };
+    return ui.card("q-research").p(14).gap(8)
+      .child(h_flex().items_center().child(ui.label("RESEARCH")).child(div().flex_1())
+        .child(div().text_size(T.xs).text_color(O.passive).child(`${(plan?.research ?? []).filter((r) => r.status === "running").length} out`)))
+      .child(h_flex().gap(6).items_center()
+        .child(div().flex_1().child(Input.new(ask).w_full()))
+        .child(ui.button("q-scout", "Send scout", { variant: "default", onClick: send })))
+      .when(Boolean(this.scoutNote), (el) => el.child(div().text_size(T.xs).text_color(O.mutedFg).child(this.scoutNote)))
+      .children(list.map(row))
+      .when(!list.length, (el) => el.child(div().text_size(T.sm).text_color(O.passive).child("No research yet. The queen sends scouts when a question blocks a decision.")));
   }
 
   // The project as a graph: milestone lanes down the page, each ticket right of what it waits on,
@@ -1408,7 +2240,7 @@ export default class PipelineBoard extends View {
           .child(h_flex().gap(6).items_center().text_size(T.xs).min_w(0)
             .child(div().min_w(0).truncate().text_color(color).child(c.status ?? ""))
             .child(div().flex_1())
-            .when(Boolean(c.robot), (el) => el.child(image(`mods/pipeline-board/robots/${slug(c.robot.replace(/ \d+$/, ""))}.svg`).w(14).h(14).flex_none())
+            .when(Boolean(c.robot), (el) => el.child(blob(c.robot, blobStatus({ running: !c.botDown, waiting: c.you, status: c.stuck?.status, stage: c.stage }), 24))
               .child(div().flex_none().text_color(O.mutedFg).child(c.robot)))));
     });
     return div().id(`graph-wrap-${projectSlug(key)}`).w_full().rounded(R.lg).border(1).border_color(O.border).bg(O.bg).overflow_x_scrollbar()
@@ -1525,7 +2357,7 @@ export default class PipelineBoard extends View {
       setShared("pipeline.newHive", name);
       closeOverlay(props().overlay);
     });
-    return v_flex().size_full().p(16).gap(10).bg(t.popover).text_size(T.base).text_color(t.foreground)
+    return fadeUp(v_flex().size_full().p(20).gap(12).rounded(R.card).bg(NEUTRAL[900]).border(1).border_color(O.border).text_size(T.base).text_color(t.foreground), this.shown)
       .child(div().font_semibold().text_size(T.md).child("New project"))
       .child(div().text_size(T.sm).text_color(t.dim).child("Its queen writes the PRD in Notion first, has a critic review it, then brings it to you."))
       .child(div().id("hive-name").h(32).px(10).rounded(R.sm).border(1).border_color(t.input).bg(t.background).flex().items_center()
@@ -1544,12 +2376,108 @@ export default class PipelineBoard extends View {
       const r = await exec(PIPE, ["project", name, paused ? "--pause" : "--resume"]);
       if (r.code === 0) { try { this.plans[name] = JSON.parse(r.stdout); } catch {} }
       const lead = this.plans[name]?.lead;
-      if (lead) exec("hc", ["send", lead, paused ? "Dylan: pause. Start nothing new until I say resume." : "Dylan: resume."]);
+      if (lead) sendBot(lead, paused ? "Dylan: pause. Start nothing new until I say resume." : "Dylan: resume.");
       cx.notify();
     });
   }
 
-  header(t, inFlight, waiting) {
+  // Tickets whose PR to main is in review (the Awaiting approval column), oldest wait first.
+  awaitingApproval(cards) {
+    return cards.filter((c) => c.tracked && c.phase === "approval")
+      .map((c) => {
+        const after = [...(c.raw?.history ?? [])];
+        const i = after.map((h) => this.stages.stages?.[h.stage]?.phase).lastIndexOf("alpha");
+        const entered = after.slice(i + 1).find((h) => this.stages.stages?.[h.stage]?.phase === "approval")?.at ?? c.since;
+        return { c, entered, mainPrs: (c.prs ?? []).filter((p) => p.base === "main" || p.base === "master") };
+      })
+      .sort((a, b) => String(a.entered).localeCompare(String(b.entered)));
+  }
+
+  // "N awaiting approval" in the header: amber, opens the list below it.
+  approvalPill(cards) {
+    const list = this.awaitingApproval(cards);
+    if (!list.length) return div();
+    const old = list.filter((x) => x.entered && Date.now() - Date.parse(x.entered) > 24 * 3600 * 1000).length;
+    return h_flex().id("approval-pill").h(20).px(8).gap(5).rounded_full().items_center().cursor_pointer()
+      .bg(this.approvalOpen ? O.review + "33" : O.review + "1f").hover((st) => st.bg(O.review + "33"))
+      .on_click((_e, cx) => { this.approvalOpen = !this.approvalOpen; cx.notify(); })
+      .child(ui.dot(O.review, 6))
+      .child(div().text_size(T.sm).font_medium().text_color(O.review).child(`${list.length} awaiting approval${old ? ` · ${old} over a day` : ""}`))
+      .child(div().text_size(T.xs).text_color(O.review).child(this.approvalOpen ? "▴" : "▾"));
+  }
+
+  // The list under the pill: each ticket, how long it's waited, its PRs, the ticket and its shepherd.
+  approvalDropdown(cards) {
+    const list = this.awaitingApproval(cards);
+    if (!this.approvalOpen || !list.length) return [];
+    const stage = (c) => this.stages.stages?.[c.stage]?.label ?? c.stage;
+    return [div().id("approval-scrim").absolute().top(0).left(0).size_full().on_click((_e, cx) => { this.approvalOpen = false; cx.notify(); }),
+      ui.card("approval-drop", { wash: O.review }).absolute().top(40).left(200).w(560).max_h(460).p(10).gap(4).shadow_lg()
+        .on_click((_e, cx) => cx.stop_propagation())
+        .child(h_flex().px(6).pt(2).pb(6).gap(8).items_center()
+          .child(ui.label(`AWAITING APPROVAL · ${list.length}`))
+          .child(div().flex_1())
+          .child(div().text_size(T.xs).text_color(O.mutedFg).child("oldest wait first")))
+        .child(v_flex().id("approval-rows").gap(2).overflow_y_scrollbar().children(list.map(({ c, entered, mainPrs }, i) => {
+          const shep = c.raw?.agents?.shepherd;
+          const long = entered && Date.now() - Date.parse(entered) > 24 * 3600 * 1000;
+          return v_flex().id(`apr-${c.id}`).gap(4).px(8).py(8).rounded(R.md).hover((st) => st.bg(O.hover))
+            .when(i > 0, (el) => el.border_t(1).border_color(O.border))
+            .child(h_flex().gap(8).items_center().min_w(0)
+              .child(div().flex_none().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(c.id))
+              .child(div().flex_1().min_w(0).truncate().text_size(T.base).child(c.title))
+              .when(Boolean(c.raw?.risk?.level), (el) => {
+                const rc = { low: O.ready, medium: O.review, high: O.failed }[c.raw.risk.level] ?? O.passive;
+                return el.child(div().id(`apr-risk-${c.id}`).flex_none().px(7).h(18).rounded_full().flex().items_center().bg(rc + "26")
+                  .text_size(T.xs).font_semibold().text_color(rc).tooltip(c.raw.risk.why ?? "").child(`${c.raw.risk.level} risk`));
+              })
+              .child(div().flex_none().text_size(T.xs).text_color(long ? O.review : O.passive).child(entered ? `${ago(entered)}` : "")))
+            .child(h_flex().gap(6).items_center().flex_wrap()
+              .child(div().text_size(T.xs).text_color(COLUMN_COLOR.approval).child(stage(c)))
+              .children(this.prChips(mainPrs.length ? mainPrs : (c.prs ?? []), 3))
+              .child(div().flex_1())
+              .child(ui.button(`apr-open-${c.id}`, "Ticket", { variant: "ghost", size: "xs", onClick: () => this.openTicket(c) }))
+              .when(Boolean(shep), (el) => el.child(ui.button(`apr-chat-${c.id}`, "Chat", { variant: "outline", size: "xs", onClick: () => this.popChat(this.agentOf(c, shep)) }))));
+        })))];
+  }
+
+  // Bots whose terminals are up but not running (Herdr restarted): one click reopens them all, each
+  // from its saved session (pipe revive --all; the guard's cap still applies).
+  reopenPill() {
+    const n = (shared("pipeline.down") ?? []).length;
+    if (!n && !this.reopening) return div();
+    return h_flex().id("reopen-all").h(22).px(8).gap(6).items_center().rounded_full().border(1).border_color(O.review + "66").bg(O.review + "1a")
+      .cursor_pointer().hover((st) => st.bg(O.review + "33")).tooltip("Their terminals came back without Claude running. Reopen each from its saved session.")
+      .on_click((_e, cx) => {
+        if (this.reopening) return;
+        this.reopening = true; cx.notify();
+        cx.spawn(async (cx) => {
+          const r = await exec(PIPE, ["revive", "--all"], { timeout: 300000 }).catch((e) => ({ code: 1, stderr: String(e) }));
+          let d = {};
+          try { d = JSON.parse(r.stdout); } catch {}
+          this.error = r.code !== 0 ? `Reopen: ${(r.stderr || "").trim().split("\n")[0]}` : d.stopped ? `Reopen stopped at ${d.stopped}` : null;
+          this.reopening = false;
+          cx.notify();
+        });
+      })
+      .child(ui.dot(O.review, 7))
+      .child(div().text_size(T.xs).font_medium().text_color(O.review).child(this.reopening ? "Reopening bots…" : `${n} bot${n === 1 ? "" : "s"} stopped · Reopen all`));
+  }
+
+  // The Mac's memory as the guard last saw it: green ok, amber tight, red critical; hover for detail.
+  healthPill() {
+    const h = this.health;
+    if (!h) return div();
+    const color = h.level === "critical" ? O.failed : h.level === "tight" ? O.review : O.ready;
+    const tip = [`Memory ${h.level}: ${h.free_pct}% free, ${h.swap_gb} GB swap, ${h.bots} bots`,
+      ...(h.heavy ?? []).slice(0, 4).map((x) => `${x.ticket} ${x.kind} ${x.rss_mb} MB`), ...(h.acted ?? []).slice(0, 3)].join("\n");
+    return h_flex().id("health").h(22).px(8).gap(6).items_center().rounded_full().border(1).border_color(color + "55").bg(color + "14").tooltip(tip)
+      .child(ui.dot(color, 7))
+      .child(div().text_size(T.xs).font_medium().text_color(h.level === "ok" ? O.mutedFg : color)
+        .child(h.level === "ok" ? `Mac ${h.free_pct}% free` : `Memory ${h.level} · ${h.free_pct}% free`));
+  }
+
+  header(t, inFlight, waiting, cards = []) {
     const sync = this.linearError === "no key"
       ? `Linear not connected: add a key to the keychain as "${LINEAR_KEYCHAIN}"`
       : this.linearError ? `Linear: ${this.linearError}` : this.linear ? `Linear synced ${ago(new Date(this.linear.at).toISOString())} ago` : "Linear: loading…";
@@ -1560,7 +2488,10 @@ export default class PipelineBoard extends View {
       .when(waiting > 0, (el) => el.child(h_flex().h(20).px(8).gap(5).rounded_full().bg(O.needs + "1f").items_center()
         .child(ui.dot(O.needs, 6))
         .child(div().text_size(T.sm).font_medium().text_color(O.needs).child(`${waiting} need${waiting === 1 ? "s" : ""} you`))))
+      .child(this.approvalPill(cards))
       .child(div().flex_1())
+      .child(this.reopenPill())
+      .child(this.healthPill())
       .when(Boolean(problem), (el) => el.child(div().max_w(420).truncate().text_size(T.sm).text_color(O.failed).child(problem)))
       .child(div().font_family(MONO).text_size(T.xs).text_color(this.linearError ? O.failed : O.passive).child(sync))
       .child(div().id("refresh").size(26).rounded(R.sm).flex().items_center().justify_center().text_color(O.mutedFg).cursor_pointer()
@@ -1578,16 +2509,19 @@ export default class PipelineBoard extends View {
         const k = projectSlug(name);
         const queen = this.plans[name]?.queen;
         return this.needItem(`hneed-${k}`, {
-          edge: HIVE.honey, face: queenIcon(queen, 22), who: "Queen", where: name, title: queen ?? null, since: need.at, text: need.text,
+          edge: HIVE.honey, face: queenIcon(queen, 30, "waiting"), who: queen ?? "Queen", tint: JOB_COLOR.queen, where: name, title: queen ?? null, since: need.at, text: need.text,
           onClick: (cx) => { this.pickTab(name); cx.notify(); },
           choices: (need.options ?? []).map((o) => [o, (cx) => this.answerHive(name, need, o, cx)]),
-          tools: [ui.button(`hsess-${k}`, "Open chat", { variant: "outline", size: "xs", onClick: (cx) => (need.from ? this.focus(need.from) : this.openQueen(name, cx)) })],
+          tools: [ui.button(`hsess-${k}`, "Open chat", { variant: "outline", size: "xs", onClick: (cx) => (this.queenAgent(name) ? this.popQueen(name) : this.openQueen(name, cx)) })],
+          // A note with nothing to choose (e.g. "Project done"): Dismiss clears it.
+          actions: (need.options ?? []).length ? [] : [ui.button(`hdismiss-${k}`, "Dismiss", { variant: "secondary", onClick: (cx) => this.answerHive(name, need, "Seen", cx) })],
         });
       }))
       .children(list.map((c) => {
         if (c.stuck && !c.you) return this.stuckItem(t, c);
         const need = c.raw?.needs ?? {};
         const options = need.options ?? [];
+        if (need.kind === "permission" && need.from) return this.permissionItem(c, need);
         // The chat to open: the bot that asked, else the ticket's current bot, else its shepherd.
         const chat = need.from ?? c.agent ?? c.raw?.agents?.shepherd ?? null;
         const actions = [];
@@ -1597,16 +2531,40 @@ export default class PipelineBoard extends View {
           ui.button(`ship-n-${c.id}`, armed(c) ? "Click again to release" : "Release", { variant: armed(c) ? "destructive" : "default", onClick: (cx) => this.ship(c, cx) }));
         if (!REVIEW.has(c.stage) && !need.auto && !options.length) actions.push(ui.button(`done-${c.id}`, "Mark done", { variant: "secondary", onClick: (cx) => this.needDone(c, cx) }));
         return this.needItem(`need-${c.id}`, {
-          edge: O.needs, face: this.face({ role: this.askerRole(c), robot: this.askerRobot(c) }, 22), who: JOB(this.askerRole(c)), where: c.id, title: c.title,
+          edge: O.needs, face: this.face({ role: this.askerRole(c), robot: this.askerRobot(c), waiting: true }, 30), who: this.askerRobot(c) ?? JOB(this.askerRole(c)), tint: JOB_COLOR[this.askerRole(c)], where: c.id, title: c.title,
           since: need.at ?? c.since, text: this.stageAsk(c.raw) ?? need.text ?? c.label, onClick: () => this.openTicket(c),
           choices: options.map((o) => [o, (cx) => this.answer(c, o, cx)]), actions,
           tools: [
-            chat ? ui.button(`sess-${c.id}`, "Open chat", { variant: "outline", size: "xs", onClick: () => this.focus(chat) }) : null,
+            chat ? ui.button(`sess-${c.id}`, "Open chat", { variant: "outline", size: "xs", onClick: () => this.popChat(this.agentOf(c, chat)) }) : null,
             c.draft ? ui.button(`draft-${c.id}`, "Slack draft", { variant: "ghost", size: "xs", onClick: () => this.openDraft(c) }) : null,
             !REVIEW.has(c.stage) ? ui.button(`reply-${c.id}`, "Reply", { variant: "ghost", size: "xs", onClick: () => this.openTicket(c) }) : null,
           ],
         });
       }));
+  }
+
+  // A bot stopped at a permission prompt: what it wants to run, and Allow / Deny, which press the key
+  // in its session (a message can't answer a permission dialog).
+  permissionItem(c, need) {
+    const role = this.askerRole(c);
+    const press = (keys, cx) => cx.spawn(async (cx) => {
+      await exec("hc", ["keys", need.from, ...keys]);
+      await exec(PIPE, ["clear", c.id]);
+      await this.load();
+      cx.notify();
+    });
+    return this.needItem(`perm-${c.id}`, {
+      edge: O.review, face: this.face({ role, robot: this.askerRobot(c), waiting: true }, 30), who: this.askerRobot(c) ?? JOB(role), tint: JOB_COLOR[role],
+      where: c.id, title: c.title, since: need.at, onClick: () => this.popChat(this.agentOf(c, need.from)),
+      text: need.text,
+      actions: [
+        ...(need.detail ? [div().w_full().max_w(860).px(10).py(8).rounded(R.md).bg(O.bg).border(1).border_color(O.border)
+          .font_family(MONO).text_size(T.xs).text_color(O.fg).line_height(1.5).child(need.detail)] : []),
+        ui.button(`perm-yes-${c.id}`, "Allow once", { variant: "default", onClick: (cx) => press(["enter"], cx) }),
+        ui.button(`perm-no-${c.id}`, "Deny", { variant: "destructive", onClick: (cx) => press(["esc"], cx) }),
+      ],
+      tools: [ui.button(`perm-chat-${c.id}`, "Open chat", { variant: "outline", size: "xs", onClick: () => this.popChat(this.agentOf(c, need.from)) })],
+    });
   }
 
   // Which bot is asking: the one named in needs.from, else the one on the ticket's current stage.
@@ -1620,20 +2578,20 @@ export default class PipelineBoard extends View {
   // One Needs you item. A header (who's asking, on what, how long ago, and small tools on the right),
   // the question at a readable width, then the answers: numbered rows, one per option, and any stage
   // actions (Review, Release, Mark done) under them.
-  needItem(id, { edge, face, who, where, title, since, text, onClick, choices = [], actions = [], tools = [] }) {
+  needItem(id, { edge, face, who, tint = null, where, title, since, text, onClick, choices = [], actions = [], tools = [] }) {
     const tl = tools.filter(Boolean);
     const choice = ([label, fn], i) => h_flex().id(`${id}-c${i}`).w_full().min_h(36).py(7).px(10).gap(10).items_center().rounded(R.md)
       .border(1).border_color(O.input).bg(O.bg).cursor_pointer().hover((st) => st.bg(O.muted).border_color(O.borderStrong))
       .on_click((_e, cx) => { cx.stop_propagation(); fn(cx); })
       .child(div().size(20).flex_none().rounded(R.sm).bg(O.muted).flex().items_center().justify_center().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(String(i + 1)))
       .child(div().flex_1().min_w(0).text_size(T.base).font_medium().line_height(1.35).child(label));
-    return v_flex().id(id).w_full().rounded(R.lg).bg(O.card).border(1).border_color(O.border).overflow_hidden()
+    return ui.card(id, { wash: edge }).w_full()
       .child(h_flex().w_full()
         .child(div().w(3).flex_none().bg(edge))
         .child(v_flex().flex_1().min_w(0).px(16).py(12).gap(10)
           .child(h_flex().gap(8).items_center().min_w(0).cursor_pointer().on_click((_e, cx) => onClick(cx))
             .when(Boolean(face), (el) => el.child(face))
-            .child(div().flex_none().text_size(T.base).font_semibold().child(who))
+            .child(div().flex_none().text_size(T.base).font_semibold().text_color(tint ?? O.fg).child(who))
             .child(div().flex_none().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(where))
             .when(Boolean(title), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(O.mutedFg).child(title)))
             .when(!title, (el) => el.child(div().flex_1()))
@@ -1646,15 +2604,41 @@ export default class PipelineBoard extends View {
 
   column(t, key, label, list) {
     const color = COLUMN_COLOR[key] ?? O.passive;
-    const ordered = this.sortBy === "milestone" ? list : list.sort((a, b) => (b.you - a.you) || String(b.since).localeCompare(String(a.since)));
-    const body = key === "ready" || key === "preparing" || key === "ship" ? this.byService(t, ordered, key) : ordered.map((c) => this.card(t, c));
-    return v_flex().w(276).flex_none().h_full().min_h(0).gap(10).pt(14)
-      .child(h_flex().h(20).gap(8).items_center().px(2)
-        .child(div().size(8).rounded(R.xs).bg(color))
-        .child(div().text_size(T.sm).font_medium().text_color(color === O.passive ? O.mutedFg : color).child(label))
-        .child(div().flex_1())
-        .child(div().text_size(T.sm).text_color(O.passive).child(String(list.length))))
-      .child(v_flex().id(`col-${key}`).flex_1().gap(10).min_h(0).overflow_y_scrollbar().children(body));
+    const ordered = this.sortBy === "milestone" ? list : this.sortBy === "priority" ? this.byPriority(list)
+      : list.sort((a, b) => (b.you - a.you) || String(b.since).localeCompare(String(a.since)));
+    // Inside a column, cards by what's happening (Building, Testing, Deploying, Waiting) when there's
+    // more than one kind; untracked cards (no stage of ours) go under Waiting.
+    const grouped = () => {
+      const kinds = ACTIVITY_ORDER.map((k) => [k, ordered.filter((c) => (c.tracked ? activityOf(c.stage) : "waiting") === k)]).filter(([, cs]) => cs.length);
+      if (kinds.length < 2) return ordered.map((c) => this.card(t, c));
+      return kinds.flatMap(([k, cs]) => [
+        h_flex().id(`act-${key}-${k}`).gap(6).items_center().px(2).pt(2)
+          .child(div().text_size(T.xs).text_color(O.mutedFg).child(`${ACTIVITY[k].icon} ${ACTIVITY[k].label}`))
+          .child(div().flex_1().h(1).bg(O.border))
+          .child(div().text_size(T.xs).text_color(O.passive).child(String(cs.length))),
+        ...cs.map((c) => this.card(t, c)),
+      ]);
+    };
+    const body = key === "ready" || key === "preparing" || key === "ship" ? this.byService(t, ordered, key) : grouped();
+    // A list, as Trello draws them: a rounded panel on the board's backdrop that grows with its cards.
+    // A list is as tall as its cards, up to the board's height; past that its cards scroll. A scroll
+    // area can't size to what it holds, so the cards' height is measured (colH) and the list set to it.
+    const room = Math.max(120, (this.rowH ?? 0) - 16 - 84); // the lists' row, less its padding
+    const fit = this.colH?.[key] != null ? Math.min(room, 40 + this.colH[key] + 8) : null;
+    return v_flex().w(COLUMN_W + 16).flex_none().min_h(0).rounded(R.lg).bg(LIST_BG).shadow_sm()
+      .when(list.length > 0, (el) => (fit != null ? el.h(fit) : el.h_full()))
+      .child(h_flex().h(40).gap(8).items_center().px(14).flex_none()
+        .child(div().size(8).rounded_full().bg(color))
+        .child(div().flex_1().min_w(0).truncate().text_size(T.md).font_semibold().text_color(O.fg).child(label))
+        .child(h_flex().h(20).min_w(20).px(6).rounded_full().bg(O.muted).items_center().justify_center()
+          .text_size(T.xs).font_medium().text_color(O.mutedFg).child(String(list.length))))
+      .when(list.length > 0, (el) => el.child(v_flex().id(`col-${key}`).flex_1().min_h(0).px(8).pb(8).overflow_y_scrollbar()
+        .child(v_flex().id(`colc-${key}`).w_full().flex_none().gap(8).children(body)
+          .on_size_change((size, cx) => {
+            this.colH ??= {};
+            if (Math.abs((this.colH[key] ?? -1) - size.height) > 0.5) { this.colH[key] = size.height; cx.notify(); }
+          }))))
+      .when(!list.length, (el) => el.child(div().px(14).pb(12).text_size(T.sm).text_color(O.passive).child("Nothing here")));
   }
 
   // Releases go out per service, so these columns group that way. Ready for Production's button hands
@@ -1689,7 +2673,9 @@ export default class PipelineBoard extends View {
       ? (c.stuck.status === "error" ? `${c.stuck.robot ?? c.stuck.role} stopped on an error` : `${c.stuck.robot ?? c.stuck.role} is waiting in its session`)
       : c.botDown ? "bot not running" : c.note;
     const armed = Date.now() < (this.armed?.[c.id] ?? 0);
-    const action = c.stage === "ready-to-ship"
+    const action = c.botDown && c.tracked && c.phase !== "shipped"
+      ? (this.reviving?.has(c.id) ? null : this.button(t, `revive-${c.id}`, "Revive", (cx) => this.revive(c, cx), null, "primary"))
+      : c.stage === "ready-to-ship"
       ? this.button(t, `ship-${c.id}`, armed ? "Click again to release" : "Release", (cx) => this.ship(c, cx), null, armed ? "danger" : "primary")
       : !c.tracked && c.linearState === "In Progress"
         ? (this.starting.has(c.id) ? null : this.button(t, `adopt-${c.id}`, "Adopt", this.pipeError ? null : (cx) => this.start(c, cx, true), "pipe can't run from Herdr"))
@@ -1699,31 +2685,42 @@ export default class PipelineBoard extends View {
     // One tap into the chat of the bot on this stage (the one that asked, if it's asking).
     const chat = c.stuck?.addr ?? c.raw?.needs?.from ?? c.agent ?? null;
     const icon = c.robot
-      ? image(`mods/pipeline-board/robots/${slug(c.robot.replace(/ \d+$/, ""))}.svg`).w(16).h(16).flex_none()
+      ? blob(c.robot, blobStatus({ running: !c.botDown, waiting: c.you, status: c.stuck?.status, stage: c.stage }), 24)
       : svg(`mods/pr-review/icons/${c.phase === "todo" ? "status-unstarted" : "status-started"}.svg`).size(14).flex_none().text_color(O.passive);
-    return v_flex().id(`card-${c.id}`).flex_none().rounded(R.md).bg(O.card).border(1).border_color(c.you ? O.needs + "66" : O.border)
-      .cursor_pointer().hover((s) => s.bg(O.cardHover))
+    return v_flex().id(`card-${c.id}`).flex_none().rounded(14).bg(NEUTRAL[800]).border(1).border_color(c.you ? O.needs + "66" : O.cardEdge)
+      .cursor_pointer().hover((s) => s.bg(NEUTRAL[700]))
       .on_click(() => this.openTicket(c))
       .child(v_flex().px(12).pt(10).pb(9).gap(6)
         .child(h_flex().gap(10).items_start()
           .child(div().pt(1).flex_none().child(icon))
-          .child(div().flex_1().min_w(0).text_size(T.base).font_semibold().line_height(1.3).max_h(34).overflow_hidden().child(twoLines(c.title)))
+          .child(div().flex_1().min_w(0).text_size(T.base).font_semibold().line_height(1.35).max_h(54).overflow_hidden().child(twoLines(c.title, 120)))
+          .when(c.tracked && c.phase !== "todo" && c.phase !== "shipped", (el) => el.child(h_flex().id(`pause-${c.id}`).flex_none().h(22).px(7).items_center().rounded(R.sm)
+            .border(1).border_color(c.stage === "paused" ? O.validating + "88" : O.input).bg(c.stage === "paused" ? O.validating + "22" : O.bg)
+            .text_size(T.xs).font_medium().text_color(c.stage === "paused" ? O.validating : O.mutedFg)
+            .hover((st) => st.bg(O.muted).text_color(O.fg)).tooltip(c.stage === "paused" ? "Resume its bots" : "Pause its bots now")
+            .on_click((_e, cx) => { cx.stop_propagation(); (c.stage === "paused" ? resumeTicket(c.id) : pauseTicket(c.id)).then(() => this.reload(cx)); })
+            .child(c.stage === "paused" ? "▶ Resume" : "❚❚")))
           .when(Boolean(chat), (el) => el.child(h_flex().id(`chat-${c.id}`).flex_none().h(22).px(7).gap(4).items_center().rounded(R.sm)
             .border(1).border_color(O.input).bg(O.bg).text_size(T.xs).font_medium().text_color(O.mutedFg)
             .hover((st) => st.bg(O.muted).text_color(O.fg)).tooltip("Open this bot's chat")
-            .on_click((_e, cx) => { cx.stop_propagation(); this.focus(chat); })
+            .on_click((_e, cx) => { cx.stop_propagation(); this.popChat(this.agentOf(c, chat)); })
             .child(div().font_family(MONO).text_size(T.xs).child(">_"))
             .child("Chat"))))
         .child(h_flex().gap(6).min_w(0).items_center().font_family(MONO).text_size(T.xs).text_color(O.mutedFg)
           .child(div().min_w(0).truncate().child(meta.join(" · ")))
           .child(div().flex_1())
+          .when((this.prio?.[c.id]?.unblocks ?? 0) > 0, (el) => el.child(h_flex().id(`unb-${c.id}`).flex_none().px(6).h(18).gap(3).items_center().rounded_full()
+            .bg(O.review + "24").font_family(SANS).text_size(T.xs).font_semibold().text_color(O.review)
+            .tooltip(`On the critical path: ${this.prio[c.id].unblocks_ids.join(", ")} wait${this.prio[c.id].unblocks === 1 ? "s" : ""} on it. Release it first.`)
+            .child("⚡").child(`Unblocks ${this.prio[c.id].unblocks}`)))
           .when(Boolean(c.linearStatus), (el) => el.child(div().flex_none().text_color(O.passive).child(c.linearStatus)))))
       .when(Boolean(c.label) || Boolean(action) || this.starting.has(c.id), (el) => el.child(h_flex().px(12).py(7).gap(8).min_h(34).items_center().border_t(1).border_color(O.border).text_size(T.xs)
         .when(c.stage === "shipping", (el) => el.child(svg("mods/pipeline-board/siren.svg").size(12).flex_none().text_color(O.failed).spin(700)))
         .when(Boolean(c.label) && c.stage !== "shipping", (el) => el.child(working
           ? svg("mods/workspace-chrome/spinner.svg").size(10).flex_none().text_color(color).spin(900)
           : ui.dot(color, 6)))
-        .when(Boolean(c.label), (el) => el.child(div().flex_none().font_medium().text_color(color).child(c.label)))
+        .when(Boolean(c.label), (el) => el.child(div().flex_none().font_medium().text_color(color)
+          .child(c.tracked ? `${ACTIVITY[activityOf(c.stage)].icon} ${c.label}` : c.label)))
         .when(Boolean(detail) && !action, (el) => el.child(div().flex_1().min_w(0).truncate().text_color(O.mutedFg).child(detail)))
         .when(this.starting.has(c.id), (el) => el.child(div().text_color(O.passive).child("Starting a shepherd…")))
         .when(Boolean(action), (el) => el.child(div().flex_1()).child(action))
@@ -1748,15 +2745,15 @@ export default class PipelineBoard extends View {
     const b = c.stuck;
     const error = b.status === "error";
     return this.needItem(`stuck-${c.id}`, {
-      edge: error ? O.failed : O.validating, face: this.face({ role: b.role, robot: b.robot }, 22), who: JOB(b.role), where: c.id, title: c.title,
+      edge: error ? O.failed : O.validating, face: this.face({ role: b.role, robot: b.robot, status: b.status }, 30), who: b.robot ?? JOB(b.role), tint: JOB_COLOR[b.role], where: c.id, title: c.title,
       text: error ? `${b.robot ?? JOB(b.role)} stopped with an error.` : `${b.robot ?? JOB(b.role)} is waiting for input in its session.`,
-      onClick: () => this.focus(b.addr),
+      onClick: () => this.popChat(this.agentOf(c, b.addr)),
       actions: [
         error ? ui.button(`resume-${c.id}`, "Resume", { variant: "default", onClick: (cx) => cx.spawn(async (cx) => {
-          await exec("hc", ["send", b.addr, "Your last response stopped on an error. Check how far you got (git, the PRs, workflow runs, the ledger) and carry on from there."]);
+          await sendBot(b.addr, "Your last response stopped on an error. Check how far you got (git, the PRs, workflow runs, the ledger) and carry on from there.");
           cx.notify();
         }) }) : null,
-        ui.button(`stuck-open-${c.id}`, "Open chat", { variant: error ? "secondary" : "default", onClick: () => this.focus(b.addr) }),
+        ui.button(`stuck-open-${c.id}`, "Open chat", { variant: error ? "secondary" : "default", onClick: () => this.popChat(this.agentOf(c, b.addr)) }),
       ].filter(Boolean),
     });
   }
@@ -1766,7 +2763,7 @@ export default class PipelineBoard extends View {
     const need = c.raw?.needs?.text ?? "";
     cx.spawn(async (cx) => {
       const to = c.raw?.needs?.from ?? c.agent;
-      if (to) await exec("hc", ["send", to, `Dylan's answer to "${need}": ${text}`]);
+      if (to) await sendBot(to, `Dylan's answer to "${need}": ${text}`);
       await exec(PIPE, ["clear", c.id]);
       cx.notify();
     });
@@ -1778,7 +2775,7 @@ export default class PipelineBoard extends View {
   // An answer to a queen's project question (approve the PRD, the tech plan, the breakdown, …).
   answerHive(name, need, text, cx) {
     cx.spawn(async (cx) => {
-      if (need.from) await exec("hc", ["send", need.from, `Dylan's answer to "${need.text}": ${text}`]);
+      if (need.from) await sendBot(need.from, `Dylan's answer to "${need.text}": ${text}`);
       await exec(PIPE, ["hive", "clear", name]);
       await exec(PIPE, ["hive", "log", name, `Dylan: ${text} (${need.text})`]);
       this.refreshPlan(name, cx);
@@ -1790,7 +2787,7 @@ export default class PipelineBoard extends View {
     const need = c.raw?.needs?.text ?? "";
     cx.spawn(async (cx) => {
       await exec(PIPE, ["clear", c.id]);
-      if (c.agent) await exec("hc", ["send", c.agent, `Dylan marked this done on the board: "${need}". Carry on from there (check it yourself if you need to).`]);
+      if (c.agent) await sendBot(c.agent, `Dylan marked this done on the board: "${need}". Carry on from there (check it yourself if you need to).`);
       cx.notify();
     });
   }
@@ -1850,7 +2847,7 @@ export default class PipelineBoard extends View {
     let diff = null;
     if (RELEASE_PHASES.has(c.phase) && c.phase !== "ready" && prod) {
       diff = { ticket: c.id, tickets: this.shipGroup(c), pr: prod.url, terminal: t.agents?.release, action: c.stage === "ready-to-ship" ? "ship" : null };
-    } else if (rules.alpha === "alpha-pr" && prs.some((p) => p.base === "alpha")) {
+    } else if (rules.alpha === "alpha-pr" && c.phase !== "approval" && prs.some((p) => p.base === "alpha")) {
       diff = { ticket: c.id, pr: prs.find((p) => p.base === "alpha").url, terminal: t.agents?.builder, action: c.stage === "review-alpha-pr" ? "merge" : null };
     } else if (mainPr && c.stage !== "review-alpha-pr") {
       // Once the PR to main is open, its diff is the truth: GitHub follows a retarget, the ledger's base doesn't.
@@ -1864,15 +2861,17 @@ export default class PipelineBoard extends View {
     const extra = session || showDiff;
     const overview = { part: "overview", ticket: c.id, title: c.title, url: c.url, linearStatus: c.linearStatus, tracked: c.tracked,
       agent: c.agent, hasSession: Boolean(c.agent), hasDiff: Boolean(diff), session, diff: showDiff };
-    const panes = [{ type: "block", size: extra ? { px: 460 } : { weight: 1 }, content: { mod: "pr-review", props: overview } }];
-    if (session) panes.push({ type: "block", size: { weight: 1 }, content: { terminal: c.agent } });
-    if (showDiff) panes.push({ type: "block", size: { weight: 1 }, content: { mod: "pr-review", props: diff } });
+    // Each pane is rounded too: a pane's own background would paint over the window's corners.
+    const panes = [{ type: "block", radius: 18, size: extra ? { px: 460 } : { weight: 1 }, content: { mod: "pr-review", props: overview } }];
+    if (session) panes.push({ type: "block", radius: 18, size: { weight: 1 }, content: { terminal: c.agent } });
+    if (showDiff) panes.push({ type: "block", radius: 18, size: { weight: 1 }, content: { mod: "pr-review", props: diff } });
+    // Frameless: a rounded card with a shadow; the ticket draws its own cover and ×. Alone it's a
+    // dialog, so the board behind it darkens (Herdr has no blur); with a session or changes beside it
+    // it's a window you can drag and keep open next to the board.
     openOverlay({
-      kind: "window", key: `ticket-${c.id}`, width: extra ? 0.96 : 0.72, height: 0.9,
-      layout: { type: "column", children: [
-        { type: "block", size: { px: 30 }, content: { mod: "pr-review", props: { bar: true } } },
-        { type: "row", divider: { width: 1, color: "border" }, children: panes },
-      ] },
+      kind: extra ? "window" : "dialog", frame: "none", key: `ticket-${c.id}`, width: extra ? 0.96 : 880, height: extra ? 0.9 : 0.8,
+      layout: { type: "row", radius: 18, border: { width: 1, color: "border" }, shadow: "lg", background: "background", padding: [0, 0],
+        divider: { width: 1, color: "border" }, children: panes },
     });
   }
 
@@ -1880,6 +2879,20 @@ export default class PipelineBoard extends View {
   shipGroup(c) {
     const lead = c.raw?.agents?.release;
     return this.tickets.filter((x) => x.id === c.id || (lead && x.agents?.release === lead && x.stage === "ready-to-ship")).map((x) => x.id);
+  }
+
+  // A ticket whose bots are gone (Herdr closed, a crash): bring its shepherd back.
+  revive(c, cx) {
+    this.reviving ??= new Set();
+    this.reviving.add(c.id);
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const r = await exec(PIPE, ["revive", c.id]);
+      this.error = r.code === 0 ? null : `${c.id}: ${(r.stderr || r.stdout).trim()}`;
+      this.reviving.delete(c.id);
+      await this.load();
+      cx.notify();
+    });
   }
 
   // The card's Release button: two clicks, then the same `ship` the review window runs.
@@ -1911,7 +2924,7 @@ export default class PipelineBoard extends View {
   }
 
   openDraft(c) {
-    openOverlay({ mod: "pipeline-board", kind: "dialog", width: 560, height: 420, props: { draft: { id: c.id, ...c.draft } } });
+    openOverlay({ mod: "pipeline-board", kind: "dialog", frame: "none", width: 560, height: 420, props: { draft: { id: c.id, ...c.draft } } });
   }
 
   // The draft as it will read in Slack (HTML drafts carry their links; others are Markdown),
@@ -1930,7 +2943,7 @@ export default class PipelineBoard extends View {
       if (r.code === 0) closeOverlay(props().overlay);
       else { this.copyError = (r.stderr || r.stdout).trim(); cx.notify(); }
     });
-    return v_flex().size_full().p(16).gap(10).bg(t.popover).text_size(T.base).text_color(t.foreground)
+    return fadeUp(v_flex().size_full().p(20).gap(12).rounded(R.card).bg(NEUTRAL[900]).border(1).border_color(O.border).text_size(T.base).text_color(t.foreground), this.shown)
       .child(h_flex().items_center().gap(8)
         .child(div().font_semibold().child(`${d.id} · Slack draft`))
         .child(div().flex_1())

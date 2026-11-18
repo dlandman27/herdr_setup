@@ -1,5 +1,5 @@
-# python3 -I build.py — writes <slug>.svg headshots (16x16 pixel art) for the pipeline's queens,
-# like robots/build.py. Each queen is a crown (rows 0-3) over a face and hair style (rows 4-15).
+# The queens: names, crowns and colours. bees/build.py draws them (as crowned bees) into this folder;
+# running this file instead writes the older portrait style. Each queen is a crown (rows 0-3) over a face and hair style (rows 4-15).
 # Slug: the name lowercased, non-alphanumerics as "-" (e.g. "Elizabeth I" -> elizabeth-i).
 import os, re
 

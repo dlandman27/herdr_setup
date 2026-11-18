@@ -1,5 +1,5 @@
 {
-  "_doc": "One entry per repo. flow: 'backend' (local test \u2192 alpha \u2192 main/beta \u2192 release), 'mobile' (simulator \u2192 PR to main \u2192 beta; ships with the app release train), 'lib' (publish; no envs). service: the release unit the board groups by. aliases: how ticket titles name it. main: where ticket PRs go. prod: the release PR base. alpha: 'alpha-pr' (a <branch>-alpha PR into alpha; merging it deploys), 'cb-deploy' (comment `cb deploy` on the PR builds it on alpha), or 'none'. beta: merging to main deploys the beta environment (so 'test in main' happens on beta).",
+  "_doc": "One entry per repo. flow: 'backend' (local test \u2192 alpha \u2192 main/beta \u2192 release), 'mobile' (simulator \u2192 PR to main \u2192 beta; ships with the app release train), 'lib' (publish; no envs). service: the release unit the board groups by. aliases: how ticket titles name it. main: where ticket PRs go. prod: the release PR base. alpha: 'alpha-pr' (a <branch>-alpha PR into alpha; merging it deploys), 'cb-deploy' (comment `cb deploy` on the PR builds it on alpha), 'local' (no alpha deploy: the branch runs locally against alpha's backends and QA tests it there; `alpha_local` says how), or 'none'. beta: merging to main deploys the beta environment (so 'test in main' happens on beta).",
   "cb-auth": {
     "path": "~/Documents/projects/chalkboard/chalkboardHQ/cb-auth",
     "owner": "ChalkboardHQ",
@@ -238,9 +238,10 @@
     ],
     "main": "main",
     "prod": "master",
-    "alpha": "alpha-pr",
+    "alpha": "local",
     "beta": true,
-    "flow": "backend"
+    "flow": "backend",
+    "alpha_local": "yarn start in the worktree (vite on :3000; .env.development already points at alpha: gwa.alpha, taild-alpha). Sign in with an alpha admin account."
   },
   "chalkboard-links": {
     "path": "~/Documents/projects/chalkboard/chalkboardHQ/chalkboard-links",

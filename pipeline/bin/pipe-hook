@@ -31,12 +31,16 @@ def current_need(tid):
         return None
 
 
-def raise_need(tid, addr, who, text, options=()):
+def raise_need(tid, addr, who, text, options=(), kind=None, detail=None):
     need = current_need(tid)
     # Never cover a real question or a ✋ stage: those come from the shepherd and the stages.
     if need and need.get("from") != addr:
         return
     args = [PIPE, "need", tid, f"{who}: {text}", "--from", addr]
+    if kind:
+        args += ["--kind", kind]
+    if detail:
+        args += ["--detail", detail]
     for o in list(options)[:3]:
         args += ["--option", o]
     subprocess.run(args, capture_output=True, timeout=10)
@@ -70,6 +74,62 @@ def last_question(transcript):
     return None
 
 
+def what(tool, inp):
+    """What a permission prompt is for, in one line: the command, the file, or the input."""
+    inp = inp or {}
+    for k in ("command", "file_path", "url", "path", "pattern", "query"):
+        if inp.get(k):
+            return f"{tool}: {inp[k]}"
+    try:
+        return f"{tool}: {json.dumps(inp)[:400]}"
+    except Exception:
+        return tool or ""
+
+
+def remember_session(addr, lab, ev):
+    """Keep each bot's Claude session id in the ledger (or its queen's hive), so it can be reopened
+    after Herdr restarts. Only writes when it changed."""
+    sid, cwd = ev.get("session_id"), ev.get("cwd")
+    if not sid:
+        return
+    seen = os.path.join(os.path.dirname(TICKETS), ".sessions-seen")
+    key = f"{addr}={sid}"
+    try:
+        if key in open(seen).read().split():
+            return
+    except OSError:
+        pass
+    tid, role, proj = lab.get("pipe.ticket"), lab.get("pipe.role"), lab.get("pipe.project")
+    scout = None
+    if not proj and not tid:
+        # A queen: her terminal is a hive's lead.
+        for n in os.listdir(os.path.join(os.path.dirname(TICKETS), "projects")):
+            try:
+                h = json.load(open(os.path.join(os.path.dirname(TICKETS), "projects", n)))
+            except Exception:
+                continue
+            if h.get("lead") == addr:
+                proj = h.get("project")
+                break
+            scout = next((r["id"] for r in h.get("research") or [] if r.get("addr") == addr), None)
+            if scout:
+                break
+    args = None
+    if not tid and scout:
+        args = [PIPE, "session", "--research", scout, "--id", sid]
+    elif proj:
+        args = [PIPE, "session", "--project", proj, "--id", sid]
+    elif tid and role:
+        args = [PIPE, "session", "--ticket", tid, "--role", role, "--id", sid]
+    if not args:
+        return
+    if cwd:
+        args += ["--cwd", cwd]
+    subprocess.run(args, capture_output=True, timeout=10)
+    with open(seen, "a") as f:
+        f.write(key + "\n")
+
+
 def main():
     addr = os.environ.get("HC_TERMINAL_ID")
     if not addr:
@@ -80,6 +140,7 @@ def main():
         return
     lab = labels(addr)
     tid = lab.get("pipe.ticket")
+    remember_session(addr, lab, ev)
     if not tid:
         return
     who = lab.get("pipe.robot") or lab.get("pipe.role") or "bot"
@@ -91,10 +152,15 @@ def main():
             q = qs[0]
             raise_need(tid, addr, who, q.get("question", "has a question"), [o.get("label", "") for o in q.get("options", [])])
     elif name == "PermissionRequest":
-        raise_need(tid, addr, who, f"wants permission for {tool or 'a tool'}")
+        raise_need(tid, addr, who, f"wants permission to use {tool or 'a tool'}", kind="permission", detail=what(tool, ev.get("tool_input")))
     elif name == "Notification":
         kind = ev.get("notification_type", "")
-        if kind != "idle_prompt":  # idle is a bot waiting for its shepherd: normal
+        if kind == "permission_prompt":
+            # The PermissionRequest hook raised it with the detail; don't replace that with less.
+            need = current_need(tid)
+            if not (need and need.get("from") == addr and need.get("kind") == "permission"):
+                raise_need(tid, addr, who, ev.get("message") or "wants a permission", kind="permission")
+        elif kind != "idle_prompt":  # idle is a bot waiting for its shepherd: normal
             raise_need(tid, addr, who, ev.get("message") or "is waiting in its session")
     elif name == "Stop" and not ev.get("stop_hook_active"):
         q = last_question(ev.get("transcript_path", ""))

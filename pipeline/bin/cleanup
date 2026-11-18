@@ -1,0 +1,253 @@
+#!/usr/bin/env python3
+"""cleanup: what to stop to give the Mac back RAM and CPU. Audits every process, groups app helpers
+under their app, and ranks the best candidates to stop, each with what it frees and how it stops:
+
+  retire  a pipeline bot on a paused (or finished) ticket whose Claude is still running: pipe retire
+          (its session is kept; Resume brings it back)
+  kill    a stray dev server, test runner, simulator or orphaned node/python process: SIGTERM, then SIGKILL
+  quit    a heavy app (Chrome, Docker, Slack…): asked to quit like ⌘Q, so it can save
+
+Never: the system, Herdr, Coucou, Dylan's own Claude sessions, running bots on live work, the
+simulator and Metro while a mobile tester holds them.
+
+  cleanup [--trigger guard]      audit; writes ~/.claude/pipeline/cleanup.json and prints it
+  cleanup apply ID…              stop those candidates (from the last audit)
+  cleanup dismiss                clear the last audit (the notch stops asking)
+"""
+import importlib.machinery, importlib.util, json, os, re, signal, subprocess, sys, time
+
+HOME = os.path.expanduser("~")
+ROOT = os.path.join(HOME, ".claude", "pipeline")
+OUT = os.path.join(ROOT, "cleanup.json")
+PIPE = os.path.join(ROOT, "bin", "pipe")
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+_l = importlib.machinery.SourceFileLoader("guard_mod", os.path.join(HERE, "guard"))
+guard = importlib.util.module_from_spec(importlib.util.spec_from_loader("guard_mod", _l))
+_l.exec_module(guard)
+
+# Never offered: the Mac itself, and the tools running all this.
+NEVER_APPS = {"Herdr", "Coucou", "Finder", "Dock", "SystemUIServer", "WindowServer", "Terminal", "Ghostty", "iTerm", "1Password",
+              "Claude"}
+NEVER_NAMES = {"kernel_task", "launchd", "WindowServer", "loginwindow", "herdr-core", "hc", "mds", "mds_stores", "mdworker",
+               "coreaudiod", "bluetoothd", "syspolicyd", "trustd", "cfprefsd", "distnoted", "logd", "opendirectoryd"}
+# Apps that are fine to quit (they reopen where they were); editors carry an unsaved-work warning.
+QUITTABLE = {"Google Chrome": "low", "Slack": "low", "Spotify": "low", "Notion": "low", "Docker": "medium", "Docker Desktop": "medium",
+             "Simulator": "low", "Figma": "medium", "Linear": "low", "Discord": "low", "zoom.us": "low", "Microsoft Teams": "low",
+             "Safari": "low", "Arc": "low", "Firefox": "low", "Cursor": "medium", "Visual Studio Code": "medium", "Code": "medium",
+             "Xcode": "medium", "Android Studio": "medium", "Postman": "low", "TablePlus": "low", "Messages": "low", "Mail": "low",
+             "Granola": "low", "Superhuman": "low"}
+MIN_MB = 150       # below this (and quiet), not worth a line
+CPU_HOT = 15.0     # a process this busy is worth a line even if small
+
+
+def now():
+    return time.strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def sh(*args, timeout=20):
+    try:
+        return subprocess.run(args, capture_output=True, text=True, timeout=timeout).stdout
+    except Exception:
+        return ""
+
+
+def processes():
+    """pid → {ppid, rss_mb, cpu, etime, argv}."""
+    out = {}
+    for line in sh("ps", "-Ao", "pid=,ppid=,rss=,%cpu=,etime=,args=").splitlines():
+        p = line.split(None, 5)
+        if len(p) < 6:
+            continue
+        out[int(p[0])] = {"ppid": int(p[1]), "rss_mb": int(p[2]) // 1024, "cpu": float(p[3]), "etime": p[4], "argv": p[5]}
+    return out
+
+
+def app_of(argv):
+    """The .app a process belongs to (helpers count toward their app), or None."""
+    m = re.search(r"/Applications/(?:[^/]+/)*?([^/]+)\.app/", argv) or re.search(r"/([^/]+)\.app/Contents/MacOS/", argv)
+    return m.group(1) if m else None
+
+
+def base(argv):
+    return os.path.basename(argv.split()[0]) if argv else ""
+
+
+def tree(pid, procs, children):
+    out, stack = [], [pid]
+    while stack:
+        p = stack.pop()
+        out.append(p)
+        stack.extend(children.get(p, []))
+    return out
+
+
+def bots():
+    """Pipeline bots (pipe agents): addr → agent, for the ones on paused or finished work."""
+    try:
+        return json.loads(sh(PIPE, "agents", timeout=60) or "[]")
+    except json.JSONDecodeError:
+        return []
+
+
+def audit(trigger=None):
+    procs = processes()
+    children = {}
+    for pid, p in procs.items():
+        children.setdefault(p["ppid"], []).append(pid)
+    mem = guard.memory()
+    load = sh("sysctl", "-n", "vm.loadavg").strip("{} \n").split()
+    cores = int(sh("sysctl", "-n", "hw.ncpu").strip() or "1")
+    claimed, cands = set(), []
+
+    # 1. Bots whose ticket is paused or done but whose Claude still runs: retire (session kept).
+    roots = guard.bot_roots()  # terminal pid → {ticket, role, addr}; only terminals running Claude
+    by_addr = {v["addr"]: pid for pid, v in roots.items()}
+    for a in bots():
+        if not a.get("running") or a.get("role") in ("queen",) or a.get("addr") not in by_addr:
+            continue
+        doing = a.get("doing") or ""
+        if not (doing.startswith("Paused") or doing in ("Released", "In the app release")):
+            continue
+        pids = tree(by_addr[a["addr"]], procs, children)
+        claimed.update(pids)
+        cands.append({"id": f"retire:{a['ticket']}:{a['role']}", "kind": "retire", "name": a["name"],
+                      "detail": f"{a['role']} on {a['ticket']} · {doing}", "ram_mb": sum(procs[p]["rss_mb"] for p in pids if p in procs),
+                      "cpu": round(sum(procs[p]["cpu"] for p in pids if p in procs), 1), "pids": pids, "ticket": a["ticket"], "role": a["role"],
+                      "risk": "low", "why": "Its ticket is paused, but its Claude session is still running. Retiring keeps the session; Resume brings it back."})
+
+    # 2. Strays: dev servers, test runners, simulators, type checkers (the guard's list), anywhere; and
+    #    node/python left orphaned (parent is launchd) using real memory. Not the simulator and Metro
+    #    while a mobile tester holds them (pipe sim).
+    try:
+        sim = json.loads(sh(PIPE, "sim", timeout=30) or "{}")
+    except json.JSONDecodeError:
+        sim = {}
+    sim_busy = bool(sim.get("ticket"))
+    seen_tops = set()
+    for pid, p in procs.items():
+        if pid in claimed or base(p["argv"]) in NEVER_NAMES or app_of(p["argv"]) in NEVER_APPS:
+            continue
+        if base(p["argv"]).startswith("claude"):
+            continue  # a Claude session (a bot's prompt can mention jest or vite): bots go by rule 1
+        kind = guard.kind_of(p["argv"])
+        if sim_busy and (kind == "simulator" or re.search(r"metro|react-native start", p["argv"], re.I)):
+            continue
+        orphan = p["ppid"] == 1 and base(p["argv"]) in ("node", "python", "python3", "ruby", "java", "deno", "bun") and p["rss_mb"] >= MIN_MB
+        if not kind and not orphan:
+            continue
+        if app_of(p["argv"]) and not kind == "simulator":
+            continue  # an app's own helper (Cursor's tsserver…): the app is the unit
+        # Count each program once, at its top.
+        if procs.get(p["ppid"]) and (guard.kind_of(procs[p["ppid"]]["argv"]) == kind and kind):
+            continue
+        pids = tree(pid, procs, children)
+        if seen_tops & set(pids):
+            continue
+        seen_tops.update(pids)
+        ram = sum(procs[x]["rss_mb"] for x in pids if x in procs)
+        cpu = round(sum(procs[x]["cpu"] for x in pids if x in procs), 1)
+        if ram < MIN_MB and cpu < CPU_HOT:
+            continue
+        claimed.update(pids)
+        cands.append({"id": f"kill:{pid}", "kind": "kill", "name": kind.title() if kind else f"Orphaned {base(p['argv'])}",
+                      "detail": p["argv"][:120], "ram_mb": ram, "cpu": cpu, "pids": pids, "risk": "low" if orphan or kind != "build" else "medium",
+                      "why": f"A {kind or 'process'} left running (up {p['etime']})." + (" Nothing started it: its parent is gone." if orphan else "")})
+
+    # 3. Apps, helpers summed under their app.
+    apps = {}
+    for pid, p in procs.items():
+        a = app_of(p["argv"])
+        if not a or pid in claimed or a in NEVER_APPS:
+            continue
+        x = apps.setdefault(a, {"ram_mb": 0, "cpu": 0.0, "pids": [], "n": 0})
+        x["ram_mb"] += p["rss_mb"]; x["cpu"] += p["cpu"]; x["pids"].append(pid); x["n"] += 1
+    for a, x in apps.items():
+        if a not in QUITTABLE or (x["ram_mb"] < 300 and x["cpu"] < CPU_HOT):
+            continue
+        risk = QUITTABLE[a]
+        cands.append({"id": f"quit:{a}", "kind": "quit", "name": a, "detail": f"{x['n']} process{'es' if x['n'] > 1 else ''}",
+                      "ram_mb": x["ram_mb"], "cpu": round(x["cpu"], 1), "pids": x["pids"], "app": a, "risk": risk,
+                      "why": "Quit like ⌘Q" + (", so save your work in it first." if risk == "medium" else "; reopen it when you need it.")})
+
+    # Best first: memory freed, with busy CPU counting extra (20 MB per % of a core).
+    for c in cands:
+        c["score"] = c["ram_mb"] + 20 * c["cpu"]
+    cands.sort(key=lambda c: -c["score"])
+    hogs = sorted(({"name": app_of(p["argv"]) or base(p["argv"]), "cpu": p["cpu"], "ram_mb": p["rss_mb"], "pid": pid}
+                   for pid, p in procs.items() if p["cpu"] >= CPU_HOT), key=lambda h: -h["cpu"])[:6]
+    return {"at": now(), "trigger": trigger, "level": guard.level(mem), **mem,
+            "load": float(load[0]) if load else None, "cores": cores, "candidates": cands[:12], "cpu_hogs": hogs,
+            "free_if_all_mb": sum(c["ram_mb"] for c in cands[:12])}
+
+
+def save(d):
+    tmp = OUT + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(d, f, indent=1)
+    os.replace(tmp, OUT)
+
+
+def stop_pids(pids):
+    for p in pids:
+        try:
+            os.kill(p, signal.SIGTERM)
+        except Exception:
+            pass
+    time.sleep(2)
+    for p in pids:
+        try:
+            os.kill(p, signal.SIGKILL)
+        except Exception:
+            pass
+
+
+def apply(ids):
+    try:
+        last = json.load(open(OUT))
+    except Exception:
+        sys.exit("cleanup: no audit yet; run cleanup first")
+    byid = {c["id"]: c for c in last.get("candidates", [])}
+    done = []
+    for i in ids:
+        c = byid.get(i)
+        if not c:
+            done.append({"id": i, "ok": False, "error": "not in the last audit"})
+            continue
+        if c["kind"] == "retire":
+            r = subprocess.run([PIPE, "retire", c["ticket"], c["role"]], capture_output=True, text=True, timeout=60)
+            done.append({"id": i, "ok": r.returncode == 0, "freed_mb": c["ram_mb"], "error": None if r.returncode == 0 else (r.stderr or r.stdout).strip()[:200]})
+        elif c["kind"] == "quit":
+            r = subprocess.run(["osascript", "-e", f'tell application "{c["app"]}" to quit'], capture_output=True, text=True, timeout=30)
+            done.append({"id": i, "ok": r.returncode == 0, "freed_mb": c["ram_mb"], "error": None if r.returncode == 0 else r.stderr.strip()[:200]})
+        else:
+            stop_pids(c["pids"])
+            done.append({"id": i, "ok": True, "freed_mb": c["ram_mb"]})
+    # Fresh numbers, and the list without what's gone.
+    d = audit(last.get("trigger"))
+    d["applied"] = {"at": now(), "results": done}
+    save(d)
+    print(json.dumps(d["applied"], indent=1))
+
+
+def main():
+    a = sys.argv[1:]
+    if a[:1] == ["apply"]:
+        return apply(a[1:])
+    if a[:1] == ["dismiss"]:
+        try:
+            d = json.load(open(OUT))
+            d["dismissed"] = now()
+            save(d)
+        except Exception:
+            pass
+        print("{}")
+        return
+    trigger = a[a.index("--trigger") + 1] if "--trigger" in a and a.index("--trigger") + 1 < len(a) else None
+    d = audit(trigger)
+    save(d)
+    print(json.dumps(d, indent=1))
+
+
+if __name__ == "__main__":
+    main()

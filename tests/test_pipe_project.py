@@ -26,7 +26,7 @@ def project(*issues):
 
 
 AT = datetime(2026, 11, 12, 12, 0, tzinfo=timezone.utc)
-PHASE = {"starting": "build", "building": "build", "released": "shipped"}
+PHASE = {"starting": "build", "building": "build", "qa-beta": "beta", "ready-for-prod": "ready", "released": "shipped"}
 CFG = {"max_active": 2, "stuck_days": 2}
 
 
@@ -108,10 +108,20 @@ class PlanProject(Root):
 
     def test_milestones_and_tickets_in_order(self):
         p = self.plan(project(issue("PLAT-3", milestone="M1: Banner in the app"), issue("PLAT-1", state="completed"), issue("PLAT-2")))
-        self.assertEqual(p["milestones"], [{"name": "M0: Infrastructure", "done": 1, "total": 2},
-                                           {"name": "M1: Banner in the app", "done": 0, "total": 1}])
+        self.assertEqual([{k: m[k] for k in ("name", "done", "total")} for m in p["milestones"]],
+                         [{"name": "M0: Infrastructure", "done": 1, "total": 2}, {"name": "M1: Banner in the app", "done": 0, "total": 1}])
+
         self.assertEqual([t["id"] for t in p["tickets"]], ["PLAT-1", "PLAT-2", "PLAT-3"])
         self.assertTrue(p["tickets"][0]["done"])
+
+    def test_milestone_ready_for_its_captain_once_all_in_beta(self):
+        issues = project(issue("PLAT-1", state="started"), issue("PLAT-2", state="started"), issue("PLAT-3", state="completed"))
+        ledger = [{"id": "PLAT-1", "stage": "qa-beta", "history": []}, {"id": "PLAT-2", "stage": "building", "history": []}]
+        m0 = lambda p: next(m for m in p["milestones"] if m["name"].startswith("M0"))
+        self.assertFalse(m0(self.plan(issues, ledger))["in_beta"])
+        ledger[1]["stage"] = "ready-for-prod"
+        p = self.plan(issues, ledger, state={"captains": {"M0: Infrastructure": "t9"}})
+        self.assertEqual((m0(p)["in_beta"], m0(p)["captain"]), (True, "t9"))
 
 
 class ProjectCommand(Root):
@@ -157,6 +167,33 @@ class Kickoff(Root):
         self.assertEqual(args[-2], "/shepherd PLAT-7")
         self.assertIn("--bg", args)
         shutil.rmtree(bin_dir)
+
+
+class Captain(Root):
+    def test_captain_starts_once_with_a_famous_name(self):
+        q = self.pipe
+        q.fetch_project = lambda name, must=True: None
+        quiet(q.cmd_hive, ["new", "Referral Rewards", "--idea", "x"])
+        h = q.read_hive("Referral Rewards")
+        h["milestones"] = [{"name": "M0: Infrastructure", "done": 0, "total": 1}, {"name": "M1: App", "done": 0, "total": 1}]
+        q.write_hive(h)
+        bin_dir = tempfile.mkdtemp()
+        log = os.path.join(bin_dir, "args.txt")
+        with open(os.path.join(bin_dir, "hc"), "w") as f:
+            f.write(f'#!/bin/sh\nprintf "%s\\n" "$@" > {log}\necho \'{{"address": "t77"}}\'\n')
+        os.chmod(os.path.join(bin_dir, "hc"), 0o755)
+        old = os.environ["PATH"]
+        os.environ["PATH"] = bin_dir + os.pathsep + old
+        try:
+            out = json.loads(quiet(q.cmd_captain, ["Referral Rewards", "M0"]))
+            out2 = json.loads(quiet(q.cmd_captain, ["Referral Rewards", "M1: App"]))
+        finally:
+            os.environ["PATH"] = old
+            shutil.rmtree(bin_dir, ignore_errors=True)
+        self.assertEqual(out, {"milestone": "M0: Infrastructure", "captain": "t77", "name": "Picard"})
+        self.assertEqual(out2["name"], "Jack Sparrow")
+        h = q.read_hive("Referral Rewards")
+        self.assertEqual(h["captains"], {"M0: Infrastructure": "t77", "M1: App": "t77"})
 
 
 class Hive(Root):
@@ -328,3 +365,229 @@ class Spec(Root):
             {"title": "NUO Plan", "url": "https://app.notion.com/p/413"},
             {"title": "Pulls", "url": "https://linear.app/x/project/p"},
             {"title": "https://docs.google.com/document/d/abc", "url": "https://docs.google.com/document/d/abc"}])
+
+
+class Names(Root):
+    def test_names_never_repeat_while_in_use(self):
+        q = self.pipe
+        pool = q.ROBOTS["qa"]
+        given = []
+        for i in range(len(pool)):
+            quiet(q.cmd_start, [f"PLAT-{100 + i}"])
+            with q.ticket(f"PLAT-{100 + i}") as t:
+                t.setdefault("robots", {})["qa"] = q.pick_robot("qa", t)
+                given.append(t["robots"]["qa"])
+        self.assertEqual(sorted(given), sorted(pool))
+        quiet(q.cmd_start, ["PLAT-999"])
+        with self.assertRaises(SystemExit):
+            q.pick_robot("qa", q.read("PLAT-999"))
+        with q.ticket("PLAT-100") as t:
+            t["stage"] = "released"
+        self.assertEqual(q.pick_robot("qa", q.read("PLAT-999")), given[0])  # a shipped ticket frees its name
+
+
+class Pause(Root):
+    def test_pause_holds_the_stage_and_resume_restores_it(self):
+        q = self.pipe
+        sent = []
+        claude = '{"state": "live", "foreground": {"name": "claude"}}'
+        q.hc = lambda *a: sent.append(a) or type("R", (), {"returncode": 0, "stdout": claude if a[0] == "get" else "", "stderr": ""})()
+        q.live_terminals = lambda: {"t5", "t6"}
+        quiet(q.cmd_start, ["PLAT-7"])
+        quiet(q.cmd_set, ["PLAT-7", "building"])
+        with q.ticket("PLAT-7") as t:
+            t["agents"] = {"shepherd": "t5", "builder": "t6"}
+        quiet(q.cmd_pause, ["PLAT-7", "--note", "wrong file"])
+        t = q.read("PLAT-7")
+        self.assertEqual((t["stage"], t["paused_from"]), ("paused", "building"))
+        self.assertIn(("interrupt", "t6"), sent)
+        quiet(q.cmd_resume, ["PLAT-7", "--note", "use the v2 DTO"])
+        t = q.read("PLAT-7")
+        self.assertEqual(t["stage"], "building")
+        self.assertNotIn("paused_from", t)
+        self.assertTrue(any("use the v2 DTO" in " ".join(a) for a in sent))
+
+
+class ReleasePlan(Root):
+    def test_wave_status_from_the_tickets(self):
+        q = self.pipe
+        ph = {"building": "build", "qa-beta": "beta", "ready-for-prod": "ready", "preparing": "preparing", "released": "shipped"}
+        w = {"name": "1", "tickets": [{"ticket": "PLAT-1"}, {"ticket": "PLAT-2"}]}
+        led = [{"id": "PLAT-1", "stage": "qa-beta"}, {"id": "PLAT-2", "stage": "building"}]
+        self.assertEqual(q.wave_status(w, led, ph, set())["status"], "waiting")
+        led[1]["stage"] = "ready-for-prod"
+        self.assertEqual(q.wave_status(w, led, ph, set())["status"], "ready")
+        led[0]["stage"] = "preparing"
+        self.assertEqual(q.wave_status(w, led, ph, set())["status"], "shipping")
+        self.assertEqual(q.wave_status(w, led, ph, {"PLAT-1", "PLAT-2"})["status"], "shipped")
+
+    def test_plan_is_checked_versioned_and_approved(self):
+        q = self.pipe
+        q.fetch_project = lambda name, must=True: None
+        quiet(q.cmd_hive, ["new", "Referral Rewards", "--idea", "x"])
+        h = q.read_hive("Referral Rewards"); h["tickets"] = [{"id": "PLAT-1"}, {"id": "PLAT-2"}]; q.write_hive(h)
+        f = os.path.join(tempfile.mkdtemp(), "plan.json")
+        json.dump({"waves": [{"name": "Contract", "tickets": [{"ticket": "PLAT-1"}]}, {"name": "Grant", "tickets": [{"ticket": "PLAT-1"}]}]}, open(f, "w"))
+        with self.assertRaises(SystemExit):
+            q.cmd_release_plan(["Referral Rewards", "--file", f])  # a ticket in two waves
+        json.dump({"waves": [{"name": "Contract", "tickets": [{"ticket": "PLAT-1"}]}, {"name": "Grant", "tickets": [{"ticket": "PLAT-2"}]}]}, open(f, "w"))
+        quiet(q.cmd_release_plan, ["Referral Rewards", "--file", f])
+        quiet(q.cmd_release_plan, ["Referral Rewards", "--approved"])
+        rp = q.read_hive("Referral Rewards")["release_plan"]
+        self.assertEqual((rp["version"], bool(rp["approved"])), (1, True))
+        quiet(q.cmd_release_plan, ["Referral Rewards", "--file", f])
+        rp = q.read_hive("Referral Rewards")["release_plan"]
+        self.assertEqual((rp["version"], rp["approved"]), (2, None))  # a new version needs approving again
+
+
+class RecheckVerdict(Root):
+    """What GitHub says about a ticket awaiting approval decides where recheck moves it."""
+
+    def pr(self, state, review, checks="passing"):
+        return {"state": state, "review": review, "checks": checks}
+
+    def test_verdicts(self):
+        v = self.pipe.recheck_verdict
+        self.assertEqual(v([]), "no-pr")
+        self.assertEqual(v([self.pr("merged", "approved")]), "merged")
+        self.assertEqual(v([self.pr("merged", "approved"), self.pr("open", "approved")]), "approved")
+        self.assertEqual(v([self.pr("open", "changes_requested")]), "changes")
+        self.assertEqual(v([self.pr("open", "review_required", "failing")]), "failing")
+        self.assertEqual(v([self.pr("open", "review_required")]), "waiting")
+
+    def test_moves(self):
+        self.assertEqual(self.pipe.RECHECK_MOVE["merged"], "deploying-beta")
+        self.assertEqual(self.pipe.RECHECK_MOVE["approved"], "ready-to-merge")
+        self.assertNotIn("waiting", self.pipe.RECHECK_MOVE)
+
+
+class Scouts(Root):
+    """A scout's report lands on its project, in the project's memory, and in pipe research."""
+
+    def setUp(self):
+        super().setUp()
+        os.makedirs(os.path.join(self.root, "projects"), exist_ok=True)
+        self.pipe.hc = lambda *a: type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+        self.pipe.bot_running = lambda *a, **k: False
+        self.pipe.write_hive({"project": "New User Offer: Unification", "phase": "building", "log": [],
+                              "research": [{"id": "new-user-offer-r1", "question": "Which transport version?", "scout": "Indiana Jones",
+                                            "status": "running", "addr": "t9", "asked_by": "t1", "asked_at": "2026-11-17T09:00:00"}]})
+
+    def test_report(self):
+        quiet(self.pipe.cmd_report, ["new-user-offer-r1", "7.4.0 on main; 7.5.0 with the field is not published.",
+                                     "--source", "https://github.com/x/pull/1", "--source", "repo/package.json:12"])
+        h = self.pipe.read_hive("New User Offer: Unification")
+        r = h["research"][0]
+        self.assertEqual(r["status"], "done")
+        self.assertEqual(r["sources"], ["https://github.com/x/pull/1", "repo/package.json:12"])
+        self.assertIn("reported", h["log"][-1]["text"])
+        self.assertTrue(any("7.4.0" in b for b in self.pipe.read_memory("project", h["project"])["knowledge"]))
+        listed = json.loads(quiet(self.pipe.cmd_research, ["New User Offer: Unification"]))
+        self.assertEqual(listed[0]["answer"][:5], "7.4.0")
+        one = json.loads(quiet(self.pipe.cmd_research, ["new-user-offer-r1"]))
+        self.assertEqual(one["scout"], "Indiana Jones")
+
+    def test_report_unknown(self):
+        with self.assertRaises(SystemExit):
+            quiet(self.pipe.cmd_report, ["nope-r9", "x"])
+
+
+class Gates(Root):
+    """A ticket mustn't merge until what it depends on is released, and only low risk merges from the board."""
+
+    def setUp(self):
+        super().setUp()
+        os.makedirs(os.path.join(self.root, "projects"), exist_ok=True)
+        os.makedirs(os.path.join(self.root, "tickets"), exist_ok=True)
+        self.pipe.write_hive({"project": "P", "tickets": [
+            {"id": "PLAT-2", "blockedBy": ["PLAT-1"], "done": False},
+            {"id": "PLAT-1", "blockedBy": [], "done": False}]})
+        for i, stage in (("PLAT-1", "deploying-beta"), ("PLAT-2", "awaiting-approvals")):
+            self.pipe.write({"id": i, "title": i, "stage": stage, "history": []})
+
+    def test_waits_until_released(self):
+        t = self.pipe.read("PLAT-2")
+        self.assertEqual([b["id"] for b in self.pipe.blockers_of(t)], ["PLAT-1"])
+        with self.pipe.ticket("PLAT-1") as k:
+            k["stage"] = "released"
+        self.assertEqual(self.pipe.blockers_of(self.pipe.read("PLAT-2")), [])
+
+    def test_by_hand(self):
+        with self.pipe.ticket("PLAT-1") as k:
+            k["blocked_by"] = ["PLAT-9"]
+        self.assertEqual([b["id"] for b in self.pipe.blockers_of(self.pipe.read("PLAT-1"))], ["PLAT-9"])
+
+    def test_conflict_verdict(self):
+        p = {"state": "open", "review": "approved", "checks": "passing", "conflict": True}
+        self.assertEqual(self.pipe.recheck_verdict([p]), "conflict")
+
+    def test_merge_refuses_unless_low_risk(self):
+        self.pipe.pr_status = lambda u: {"url": u, "state": "open", "review": "approved", "checks": "passing", "conflict": False}
+        with self.pipe.ticket("PLAT-1") as k:
+            k["prs"] = [{"url": "https://github.com/x/y/pull/1", "base": "main"}]
+            k["risk"] = {"level": "medium"}
+        with self.assertRaises(SystemExit):
+            quiet(self.pipe.cmd_merge, ["PLAT-1", "--yes"])
+
+
+class Priority(Root):
+    """What a ticket unblocks, all the way down, ranks it; Linear's priority only breaks ties."""
+
+    def hive(self, tickets, ms=("M0: A", "M1: B")):
+        return {"project": "P", "milestones": [{"name": m} for m in ms], "tickets": tickets}
+
+    def test_chain_counts_all_the_way_down(self):
+        h = self.hive([{"id": "A", "milestone": "M1: B", "blockedBy": []},
+                       {"id": "B", "milestone": "M1: B", "blockedBy": ["A"]},
+                       {"id": "C", "milestone": "M1: B", "blockedBy": ["B"]},
+                       {"id": "D", "milestone": "M0: A", "blockedBy": [], "priority": 1}])
+        pr = {x["id"]: x for x in self.pipe.priorities([h], [])}
+        self.assertEqual(pr["A"]["unblocks"], 2)
+        self.assertEqual(pr["A"]["unblocks_ids"], ["B", "C"])
+        self.assertEqual(pr["A"]["rank"], 1)              # a blocker beats an urgent ticket that blocks nothing
+        self.assertTrue(pr["A"]["critical"] and not pr["D"]["critical"])
+
+    def test_released_and_ignored_dont_count(self):
+        h = self.hive([{"id": "A", "blockedBy": []}, {"id": "B", "blockedBy": ["A"]}, {"id": "Z", "blockedBy": [], "done": True}])
+        ledger = [{"id": "B", "stage": "building", "ignore_blockers": ["A"]}]
+        pr = {x["id"]: x for x in self.pipe.priorities([h], ledger)}
+        self.assertEqual(pr["A"]["unblocks"], 0)
+        self.assertNotIn("Z", pr)
+
+
+class MobileTesting(Root):
+    """App tickets get a mobile tester on the simulator; the one simulator is taken and freed."""
+
+    def setUp(self):
+        super().setUp()
+        os.makedirs(os.path.join(self.root, "tickets"), exist_ok=True)
+        self.pipe.write({"id": "PLAT-7", "title": "[Mobile] Banner", "stage": "ci-running", "history": [],
+                         "prs": [{"url": "https://github.com/ChalkboardHQ/taild-mobile/pull/1"}],
+                         "worktrees": {"taild-mobile": "/tmp/taild-mobile-plat-7"}})
+        self.pipe.write({"id": "PLAT-8", "title": "Backend", "stage": "building", "history": [],
+                         "prs": [{"url": "https://github.com/ChalkboardHQ/cb-users-api/pull/2"}]})
+        self.pipe.live_terminals = lambda: {"w-1": {}}
+
+    def test_only_app_tickets(self):
+        self.assertTrue(self.pipe.is_mobile(self.pipe.read("PLAT-7")))
+        self.assertFalse(self.pipe.is_mobile(self.pipe.read("PLAT-8")))
+
+    def test_env_follows_the_stage(self):
+        d = json.loads(quiet(self.pipe.cmd_mobile_test, ["PLAT-7", "--dry"]))
+        self.assertEqual((d["env"], d["cwd"]), ("alpha", "/tmp/taild-mobile-plat-7"))
+        with self.pipe.ticket("PLAT-7") as k:
+            k["stage"] = "qa-beta"
+        self.assertEqual(json.loads(quiet(self.pipe.cmd_mobile_test, ["PLAT-7", "--dry"]))["env"], "beta")
+
+    def test_simulator_is_one_at_a_time(self):
+        os.environ["HC_TERMINAL_ID"] = "w-1"
+        try:
+            quiet(self.pipe.cmd_sim, ["take", "PLAT-7"])
+            os.environ["HC_TERMINAL_ID"] = "w-2"
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                self.pipe.cmd_sim(["take", "PLAT-8"])
+            self.pipe.live_terminals = lambda: {"w-2": {}}  # the holder (w-1) died: its hold lapses
+            quiet(self.pipe.cmd_sim, ["take", "PLAT-8"])
+            self.assertEqual(self.pipe.sim_holder()["ticket"], "PLAT-8")
+        finally:
+            os.environ.pop("HC_TERMINAL_ID", None)

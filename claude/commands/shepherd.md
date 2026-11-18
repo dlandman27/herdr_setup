@@ -78,16 +78,17 @@ unresolved review threads (`gh api graphql` on `reviewThreads`). Then act on the
 | Builder reports it's testing locally | `pipe set <ID> testing-local` (the builder runs the tests and the service locally before any PR) |
 | Builder opened the PRs | `pipe set <ID> ci-running` |
 | CI failing | `pipe set <ID> ci-failing --note "<check>"`; send the builder the failing check and log |
-| CI green, alpha PR open | `pipe set <ID> review-alpha-pr` (✋ Dylan reviews and merges it to alpha from the board) |
+| CI green, alpha PR open (repo `alpha: "alpha-pr"`) | Merge it yourself, no ✋, when **all** of these hold (`gh pr view <alpha PR> --json mergeable,mergeStateStatus,statusCheckRollup,files`): every check passed, lint included (none failing or pending); it's mergeable with no conflicts; the diff is only this ticket's change (no stray files, no lockfile churn it didn't need, no migrations or infra/deploy config). Then `gh pr merge <alpha PR> --merge` (the repo's usual way into alpha), log "merged to alpha: lint + checks green", and `pipe set <ID> deploying-alpha`. Anything else (a failing or flaky check, a conflict, a diff that reaches beyond the ticket, a migration): `pipe set <ID> review-alpha-pr --note "<why it needs you>"` and Dylan reviews and merges it from the board. Lint failing: send the builder the lint output first. |
+| CI green, repo `alpha: "local"` (adminpanel) | No alpha PR and no deploy: alpha testing happens locally against alpha's backends. `pipe set <ID> qa-alpha --note "local against alpha"`, then `pipe spawn <ID> qa --cwd <worktree> "Test on alpha, locally: start it with <repo's alpha_local>, then …"`. Free the port first if another worktree holds it. Then as below (QA pass → alpha-verified). |
 | `deploying-alpha` | follow the alpha deploy run (`gh run list -R <owner>/<repo> --branch alpha`); when live: `pipe set <ID> qa-alpha`, `pipe spawn <ID> qa --cwd <worktree> "Test on alpha: …"` |
 | QA fail | `pipe set <ID> qa-alpha-failed --note …`; send the builder the findings file; back to ci-running when it pushes (and its alpha PR is updated) |
-| QA pass on alpha | `pipe set <ID> alpha-verified`, `pipe retire <ID> qa`; then `awaiting-approvals` |
-| `awaiting-approvals` | make sure the main PR is ready for review (not draft); `pipe draft <ID> --channel sports --thread-of "today's Daily PR Review thread" --text "<one line + PR links>"` once |
-| Review comments / changes requested | `pipe set <ID> changes-requested`; send the builder each unresolved comment (with link); back to `awaiting-approvals` when it has pushed and replied |
-| Approved and green | `pipe set <ID> ready-to-merge`, then `pipe need <ID> "Approved and green: merge to main?" --option Merge --option Wait`. Only on "Merge": `gh pr merge <url> --squash --delete-branch` |
+| QA pass on alpha | `pipe set <ID> alpha-verified`, `pipe retire <ID> qa`; then `tested-awaiting-approval` (tested and works in alpha; only the PR's approvals are left) |
+| `tested-awaiting-approval` (or `awaiting-approvals`, untested) | make sure the main PR is ready for review (not draft), then post it to the review thread (below, once per PR) |
+| Review comments / changes requested | `pipe set <ID> changes-requested`; send the builder each unresolved comment (with link); back to `tested-awaiting-approval` (or `awaiting-approvals` if it was never tested) when it has pushed and replied |
+| Approved and green | First `pipe blockers <ID>`: if anything it depends on isn't released, `pipe set <ID> blocked-by-release` and wait (the board moves it to `ready-to-merge` and tells you when they're out). Otherwise `pipe set <ID> ready-to-merge`, then `pipe need <ID> "Approved and green: merge to main?" --option Merge --option Wait`. Only on "Merge": `gh pr merge <url> --squash --delete-branch` |
 | Merged, repo `beta: true` | `pipe set <ID> deploying-beta`; follow "Build and Push to Beta" (`gh run list --branch main`); when live: `pipe set <ID> qa-beta`, spawn the QA bot with env beta ("test in main") |
 | QA fail on beta | `pipe set <ID> qa-beta-failed`; `pipe need` Dylan with the findings: fix forward (new PR) or revert |
-| Beta verified (or merged, no beta) | `pipe set <ID> ready-for-prod --note "merged #N"`; retire builder and qa. Done: say so and stop looping. The release captain takes it from here (Dylan starts it from the board). |
+| Beta verified (or merged, no beta) | `pipe set <ID> ready-for-prod --note "merged #N"`; retire builder and qa. Your part is done: tell your queen, then retire yourself (`pipe retire <ID> shepherd`), which closes your session. The release captain takes it from here: the milestone's captain starts it if the milestone has one (`pipe milestone "<project>" "<milestone>"` → `captain`), else Dylan does from the board. |
 
 ### Mobile flow (taild-mobile): do it → test in simulator → PR to main → beta → test in beta
 
@@ -96,11 +97,13 @@ unresolved review threads (`gh api graphql` on `reviewThreads`). Then act on the
 | Builder reports it's testing in the simulator | `pipe set <ID> testing-local` (dev server + iOS simulator on the worktree, before the PR) |
 | Builder opened the PR to main | `pipe set <ID> ci-running` (there is no alpha PR in mobile) |
 | CI failing | as backend |
-| CI green | Is the change behind a feature flag (ticket, diff)? **Flagged:** `pipe set <ID> awaiting-approvals`. **Not flagged:** `pipe need <ID> "Not behind a flag: cb deploy an alpha build to test first?" --option "cb deploy" --option Skip`. On "cb deploy": `gh pr comment <url> --body "cb deploy"`, `pipe set <ID> deploying-alpha`; when the PR is labelled `deployed`, `pipe set <ID> qa-alpha` and `pipe need` Dylan to test the alpha build (QA can't drive a phone build) with what to tap through. Then `awaiting-approvals`. |
+| CI green | `pipe set <ID> qa-alpha` and `pipe mobile-test <ID> alpha` (the branch built for alpha, on the simulator; behind a flag, it tests with the flag on and off). Not behind a flag: also `pipe need <ID> "Not behind a flag: cb deploy an alpha build for your phone too?" --option "cb deploy" --option Skip`; on "cb deploy": `gh pr comment <url> --body "cb deploy"` (the build lands on Dylan's phone; the simulator test doesn't wait for it). Tester passes → `alpha-verified`, then `tested-awaiting-approval`. |
+| Mobile tester: pass | `alpha-verified` then `tested-awaiting-approval` (alpha), or `beta-verified` (beta); keep its "on a real phone only" list for Dylan; retire it (`pipe retire <ID> mobile`) |
+| Mobile tester: fail | `qa-alpha-failed` / `qa-beta-failed`; back to the builder with its report; after the fix, test again |
 | Review / approvals | as backend (`awaiting-approvals`, `changes-requested`, `ready-to-merge` ✋) |
-| Merged to main | `pipe set <ID> deploying-beta`; follow `build-and-deploy.yml` on main |
-| Beta build out | `pipe set <ID> test-beta-build` (✋ Dylan tests on the beta app; write the tap-through steps into the need) |
-| Dylan: pass | `pipe set <ID> in-app-release --note "in beta build N"`; retire the builder. Done: it ships with the app release train, no release captain. |
+| Merged to main | `pipe set <ID> deploying-beta`, `pipe set <ID> qa-beta`, and `pipe mobile-test <ID> beta` (main on the simulator, against beta); follow `build-and-deploy.yml` on main meanwhile |
+| Beta verified and the beta build is out | `pipe set <ID> test-beta-build` (✋ Dylan tests on the beta app). The need carries the tester's report path and only its "on a real phone only" taps; `--option Pass --option Fail`, plus `--option "Simulator was enough"` when that list is empty (counts as a pass) |
+| Dylan: pass | `pipe set <ID> in-app-release --note "in beta build N"`; retire the builder. Done: it ships with the app release train, no release captain. Tell your queen, then retire yourself (`pipe retire <ID> shepherd`). |
 | Dylan: fail | back to the builder with what he saw; new PR to main; back to `ci-running` |
 
 ### Libraries (cb-libs)
@@ -142,9 +145,40 @@ Check `pipe queen <ID>` each time you need one (she can start or stop). With no 
 
 ## Rules
 
+- Never merge to `main` while `pipe blockers <ID>` lists anything: what it depends on ships first.
 - Never merge to `main`, `alpha` or `master` without Dylan (the board's alpha merge, or his "Merge"
   answer). Never touch prod. Never force-push a branch you didn't create.
 - At most one builder and one QA bot per ticket. Don't let bots start agents.
-- Dylan's answers and board clicks win over your plan. "Pause" → `pipe set <ID> paused` and wait.
+- Dylan's answers and board clicks win over your plan. "Dylan paused you" → stop at once: no commands,
+  no messages to your bots, nothing, until "Dylan resumed you" (it may carry a correction: follow it).
+  The board already paused your bots and the ticket.
 - If you're restarted mid-ticket, rebuild your picture from `pipe show <ID>` and the PRs, re-register
   (`pipe agent <ID> shepherd`), and carry on; don't redo finished steps.
+
+## The Platform review thread
+
+Every weekday at 9:00 the Daily PR Review Platform bot posts ":eyes: PR review thread @pd-platform"
+in #platform (`C0BM1L5F284`). When a ticket's PR to main is ready for review (not draft), post it in
+the **newest** of those threads, once:
+
+1. Already posted? `pipe show <ID>` → `review_posted` lists the PR URLs done; skip those.
+2. Find the thread: Slack search, keywords `"PR review thread"`, filter `in:<#C0BM1L5F284>`,
+   `include_bots: true`, sort by timestamp, newest first. Take the newest parent (from today if
+   there is one; before 9am or on a weekend, the latest one).
+3. Read it (`slack_read_thread`, channel `C0BM1L5F284`, the parent's ts). If the PR link is already
+   in it (anyone may have posted it), don't post again; just record it.
+4. Reply in that thread (`slack_send_message`, channel `C0BM1L5F284`, `thread_ts` = the parent's ts),
+   one line in Dylan's voice: `<PR link> · <ticket ID> <short title>` (e.g.
+   `https://github.com/ChalkboardHQ/chalkboard-adminpanel/pull/2752 · PLAT-1125 remove the banner CTA styling`).
+   Several PRs for one ticket: one line each, in one reply.
+5. Record it: `pipe field <ID> review_posted=<PR url>[,<PR url>]` and log it.
+
+Only PRs into `main` (or the repo's `main` in `pipe repo <repo>`), only once they're out of draft,
+and never alpha PRs, release PRs or someone else's ticket. If Slack fails, say so in your log and
+try again next round; don't fall back to a ✋ for it.
+
+## Writes to shared environments
+
+Your bots ask before writing to alpha or beta (their briefs say so); relay those asks to Dylan as they
+are and pass his answer back. You never write to alpha, beta or prod data yourself. If a bot reports a
+write it didn't ask about, tell Dylan right away with exactly what changed and how to undo it.

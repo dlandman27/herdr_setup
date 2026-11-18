@@ -1,0 +1,25 @@
+{
+  "_doc": "Work assistants: skills in skills/<name> that aren't part of the ticket pipeline. The board's Assistants page lists them. when: shown on the page; schedule: the board starts it (weekdays after HH:MM, once a day); result: the file it writes for the board (status, text, thread, at). character: its name and face (characters/build.py draws it in the assistant colour).",
+  "assistants": [
+    {
+      "name": "standup",
+      "title": "Standup",
+      "about": "Drafts your reply to the #platform Async Standup from what you actually did since your last one, as a Slack draft in the thread.",
+      "when": "Weekdays at 10:03, if the standup posted",
+      "schedule": {
+        "days": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "after": "10:03",
+        "until": "12:00"
+      },
+      "run": "/standup (started by the board: write ~/.claude/pipeline/standup.json and end your session when done)",
+      "result": "standup.json",
+      "character": "Ted Lasso"
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 {
-  "_doc": "linear_sync: when true, `pipe set` also moves the Linear status for the stage (stages.json: In Progress, Code Review, Ready for QA, In QA, Ready for Production, in Release, Done), never reopening a Done or Canceled issue; `pipe sync` catches up every ticket in flight. project: each queen's limits (max of its tickets in flight at once; days in one stage before it checks on the shepherd). work_dir: where bots start (a folder Claude Code already trusts, so they don't stop on its trust prompt).",
+  "_doc": "linear_sync: when true, `pipe set` also moves the Linear status for the stage (stages.json: In Progress, Code Review, Ready for QA, In QA, Ready for Production, in Release, Done), never reopening a Done or Canceled issue; `pipe sync` catches up every ticket in flight. project: each queen's limits (max of its tickets in flight at once; days in one stage before it checks on the shepherd). work_dir: where bots start (a folder Claude Code already trusts, so they don't stop on its trust prompt). max_bots: how many pipeline bots may run at once; pipe won't start more (and won't start any while the guard says memory is tight).",
   "user": "Dylan",
   "linear_sync": true,
   "project": {
@@ -8,5 +8,6 @@
   },
   "work_dir": "~/Documents/projects/chalkboard",
   "linear_team": "Platform",
-  "notion_parent": ""
+  "notion_parent": "",
+  "max_bots": 12
 }

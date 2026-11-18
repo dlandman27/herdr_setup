@@ -1,0 +1,560 @@
+{
+ "Cleopatra": {
+  "eyes": "happy",
+  "mouth": "o",
+  "extra": "monocle",
+  "crown": true
+ },
+ "Elizabeth I": {
+  "eyes": "dot",
+  "mouth": "o",
+  "extra": "none",
+  "crown": true
+ },
+ "Nefertiti": {
+  "eyes": "wide",
+  "mouth": "smirk",
+  "extra": "bandage",
+  "crown": true
+ },
+ "Snow Queen": {
+  "eyes": "sleepy",
+  "mouth": "tongue",
+  "extra": "brows",
+  "crown": true
+ },
+ "Victoria": {
+  "eyes": "round",
+  "mouth": "smile",
+  "extra": "antenna",
+  "crown": true
+ },
+ "Queen of Hearts": {
+  "eyes": "wide",
+  "mouth": "tongue",
+  "extra": "brows",
+  "crown": true
+ },
+ "Boudica": {
+  "eyes": "wide",
+  "mouth": "smile",
+  "extra": "none",
+  "crown": true
+ },
+ "Catherine the Great": {
+  "eyes": "round",
+  "mouth": "teeth",
+  "extra": "none",
+  "crown": true
+ },
+ "Titania": {
+  "eyes": "round",
+  "mouth": "tongue",
+  "extra": "brows",
+  "crown": true
+ },
+ "Marie Antoinette": {
+  "eyes": "wide",
+  "mouth": "smirk",
+  "extra": "none",
+  "crown": true
+ },
+ "Isabella": {
+  "eyes": "big",
+  "mouth": "tongue",
+  "extra": "none",
+  "crown": true
+ },
+ "Guinevere": {
+  "eyes": "dot",
+  "mouth": "smile",
+  "extra": "antenna",
+  "crown": true
+ },
+ "Bob the Builder": {
+  "eyes": "wink",
+  "mouth": "flat",
+  "extra": "sparkle",
+  "crown": false
+ },
+ "Wreck-It Ralph": {
+  "eyes": "round",
+  "mouth": "grin",
+  "extra": "monocle",
+  "crown": false
+ },
+ "Mario": {
+  "eyes": "round",
+  "mouth": "smile",
+  "extra": "brows",
+  "crown": false
+ },
+ "Tony Stark": {
+  "eyes": "big",
+  "mouth": "grin",
+  "extra": "sparkle",
+  "crown": false
+ },
+ "Wallace": {
+  "eyes": "round",
+  "mouth": "grin",
+  "extra": "freckles",
+  "crown": false
+ },
+ "Handy Manny": {
+  "eyes": "happy",
+  "mouth": "o",
+  "extra": "freckles",
+  "crown": false
+ },
+ "Sherlock": {
+  "eyes": "glasses",
+  "mouth": "grin",
+  "extra": "antenna",
+  "crown": false
+ },
+ "Poirot": {
+  "eyes": "sleepy",
+  "mouth": "tongue",
+  "extra": "antenna",
+  "crown": false
+ },
+ "Miss Marple": {
+  "eyes": "dot",
+  "mouth": "smirk",
+  "extra": "bandage",
+  "crown": false
+ },
+ "Columbo": {
+  "eyes": "round",
+  "mouth": "flat",
+  "extra": "freckles",
+  "crown": false
+ },
+ "Scooby-Doo": {
+  "eyes": "big",
+  "mouth": "tongue",
+  "extra": "sparkle",
+  "crown": false
+ },
+ "Inspector Gadget": {
+  "eyes": "happy",
+  "mouth": "smirk",
+  "extra": "brows",
+  "crown": false
+ },
+ "Gandalf": {
+  "eyes": "big",
+  "mouth": "smirk",
+  "extra": "blush",
+  "crown": false
+ },
+ "Yoda": {
+  "eyes": "sleepy",
+  "mouth": "grin",
+  "extra": "blush",
+  "crown": false
+ },
+ "Dumbledore": {
+  "eyes": "glasses",
+  "mouth": "tongue",
+  "extra": "monocle",
+  "crown": false
+ },
+ "Mr. Miyagi": {
+  "eyes": "wink",
+  "mouth": "o",
+  "extra": "monocle",
+  "crown": false
+ },
+ "Mary Poppins": {
+  "eyes": "wide",
+  "mouth": "smile",
+  "extra": "bandage",
+  "crown": false
+ },
+ "Buzz Lightyear": {
+  "eyes": "glasses",
+  "mouth": "smile",
+  "extra": "none",
+  "crown": false
+ },
+ "Neil Armstrong": {
+  "eyes": "glasses",
+  "mouth": "smile",
+  "extra": "sparkle",
+  "crown": false
+ },
+ "Major Tom": {
+  "eyes": "glasses",
+  "mouth": "o",
+  "extra": "freckles",
+  "crown": false
+ },
+ "Ripley": {
+  "eyes": "happy",
+  "mouth": "grin",
+  "extra": "antenna",
+  "crown": false
+ },
+ "Heimdall": {
+  "eyes": "big",
+  "mouth": "grin",
+  "extra": "monocle",
+  "crown": false
+ },
+ "Picard": {
+  "eyes": "happy",
+  "mouth": "smile",
+  "extra": "antenna",
+  "crown": false
+ },
+ "Jack Sparrow": {
+  "eyes": "round",
+  "mouth": "teeth",
+  "extra": "antenna",
+  "crown": false
+ },
+ "Nemo": {
+  "eyes": "wide",
+  "mouth": "smile",
+  "extra": "freckles",
+  "crown": false
+ },
+ "Kirk": {
+  "eyes": "wide",
+  "mouth": "smile",
+  "extra": "monocle",
+  "crown": false
+ },
+ "Hook": {
+  "eyes": "sleepy",
+  "mouth": "smirk",
+  "extra": "monocle",
+  "crown": false
+ },
+ "Janeway": {
+  "eyes": "dot",
+  "mouth": "tongue",
+  "extra": "blush",
+  "crown": false
+ },
+ "Haddock": {
+  "eyes": "big",
+  "mouth": "smile",
+  "extra": "sparkle",
+  "crown": false
+ },
+ "Ahab": {
+  "eyes": "wink",
+  "mouth": "teeth",
+  "extra": "antenna",
+  "crown": false
+ },
+ "Luigi": {
+  "eyes": "wide",
+  "mouth": "o",
+  "extra": "sparkle",
+  "crown": false
+ },
+ "MacGyver": {
+  "eyes": "big",
+  "mouth": "teeth",
+  "extra": "antenna",
+  "crown": false
+ },
+ "Rosie the Riveter": {
+  "eyes": "round",
+  "mouth": "smile",
+  "extra": "sparkle",
+  "crown": false
+ },
+ "Geppetto": {
+  "eyes": "wink",
+  "mouth": "flat",
+  "extra": "brows",
+  "crown": false
+ },
+ "Emmet": {
+  "eyes": "round",
+  "mouth": "grin",
+  "extra": "none",
+  "crown": false
+ },
+ "Scotty": {
+  "eyes": "round",
+  "mouth": "o",
+  "extra": "sparkle",
+  "crown": false
+ },
+ "Q": {
+  "eyes": "dot",
+  "mouth": "smirk",
+  "extra": "monocle",
+  "crown": false
+ },
+ "Steve": {
+  "eyes": "big",
+  "mouth": "tongue",
+  "extra": "bandage",
+  "crown": false
+ },
+ "Hiro": {
+  "eyes": "big",
+  "mouth": "tongue",
+  "extra": "blush",
+  "crown": false
+ },
+ "Doc Brown": {
+  "eyes": "sleepy",
+  "mouth": "flat",
+  "extra": "blush",
+  "crown": false
+ },
+ "Gru": {
+  "eyes": "wink",
+  "mouth": "tongue",
+  "extra": "brows",
+  "crown": false
+ },
+ "Tim Taylor": {
+  "eyes": "glasses",
+  "mouth": "o",
+  "extra": "brows",
+  "crown": false
+ },
+ "Ada Lovelace": {
+  "eyes": "dot",
+  "mouth": "smirk",
+  "extra": "antenna",
+  "crown": false
+ },
+ "Fix-It Felix": {
+  "eyes": "wink",
+  "mouth": "teeth",
+  "extra": "none",
+  "crown": false
+ },
+ "Obi-Wan": {
+  "eyes": "sleepy",
+  "mouth": "smile",
+  "extra": "monocle",
+  "crown": false
+ },
+ "Merlin": {
+  "eyes": "wink",
+  "mouth": "smile",
+  "extra": "monocle",
+  "crown": false
+ },
+ "Morpheus": {
+  "eyes": "round",
+  "mouth": "flat",
+  "extra": "brows",
+  "crown": false
+ },
+ "Professor X": {
+  "eyes": "dot",
+  "mouth": "tongue",
+  "extra": "brows",
+  "crown": false
+ },
+ "Uncle Iroh": {
+  "eyes": "big",
+  "mouth": "smirk",
+  "extra": "sparkle",
+  "crown": false
+ },
+ "Glinda": {
+  "eyes": "sleepy",
+  "mouth": "teeth",
+  "extra": "bandage",
+  "crown": false
+ },
+ "Fairy Godmother": {
+  "eyes": "big",
+  "mouth": "grin",
+  "extra": "freckles",
+  "crown": false
+ },
+ "Alfred": {
+  "eyes": "wide",
+  "mouth": "tongue",
+  "extra": "none",
+  "crown": false
+ },
+ "Hagrid": {
+  "eyes": "big",
+  "mouth": "o",
+  "extra": "none",
+  "crown": false
+ },
+ "Professor Oak": {
+  "eyes": "dot",
+  "mouth": "teeth",
+  "extra": "none",
+  "crown": false
+ },
+ "Elrond": {
+  "eyes": "round",
+  "mouth": "smile",
+  "extra": "blush",
+  "crown": false
+ },
+ "Haymitch": {
+  "eyes": "big",
+  "mouth": "smirk",
+  "extra": "brows",
+  "crown": false
+ },
+ "Galadriel": {
+  "eyes": "sleepy",
+  "mouth": "flat",
+  "extra": "brows",
+  "crown": false
+ },
+ "Leia": {
+  "eyes": "big",
+  "mouth": "smile",
+  "extra": "antenna",
+  "crown": false
+ },
+ "Mentor Mac": {
+  "eyes": "dot",
+  "mouth": "teeth",
+  "extra": "blush",
+  "crown": false
+ },
+ "Nancy Drew": {
+  "eyes": "happy",
+  "mouth": "o",
+  "extra": "none",
+  "crown": false
+ },
+ "Velma": {
+  "eyes": "wide",
+  "mouth": "tongue",
+  "extra": "blush",
+  "crown": false
+ },
+ "Watson": {
+  "eyes": "happy",
+  "mouth": "smile",
+  "extra": "sparkle",
+  "crown": false
+ },
+ "Dick Tracy": {
+  "eyes": "wide",
+  "mouth": "grin",
+  "extra": "brows",
+  "crown": false
+ },
+ "Clouseau": {
+  "eyes": "wide",
+  "mouth": "o",
+  "extra": "none",
+  "crown": false
+ },
+ "Jessica Fletcher": {
+  "eyes": "glasses",
+  "mouth": "grin",
+  "extra": "sparkle",
+  "crown": false
+ },
+ "Mulder": {
+  "eyes": "round",
+  "mouth": "smile",
+  "extra": "monocle",
+  "crown": false
+ },
+ "Batman": {
+  "eyes": "wink",
+  "mouth": "o",
+  "extra": "bandage",
+  "crown": false
+ },
+ "Monk": {
+  "eyes": "big",
+  "mouth": "teeth",
+  "extra": "freckles",
+  "crown": false
+ },
+ "Veronica Mars": {
+  "eyes": "wink",
+  "mouth": "smirk",
+  "extra": "freckles",
+  "crown": false
+ },
+ "Sally Ride": {
+  "eyes": "sleepy",
+  "mouth": "tongue",
+  "extra": "freckles",
+  "crown": false
+ },
+ "Yuri Gagarin": {
+  "eyes": "wide",
+  "mouth": "grin",
+  "extra": "freckles",
+  "crown": false
+ },
+ "Han Solo": {
+  "eyes": "wide",
+  "mouth": "grin",
+  "extra": "antenna",
+  "crown": false
+ },
+ "Lando": {
+  "eyes": "happy",
+  "mouth": "teeth",
+  "extra": "bandage",
+  "crown": false
+ },
+ "Valentina": {
+  "eyes": "glasses",
+  "mouth": "o",
+  "extra": "antenna",
+  "crown": false
+ },
+ "Chris Hadfield": {
+  "eyes": "big",
+  "mouth": "flat",
+  "extra": "brows",
+  "crown": false
+ },
+ "Mae Jemison": {
+  "eyes": "happy",
+  "mouth": "smirk",
+  "extra": "freckles",
+  "crown": false
+ },
+ "Leeloo": {
+  "eyes": "glasses",
+  "mouth": "smirk",
+  "extra": "blush",
+  "crown": false
+ },
+ "Argus": {
+  "eyes": "glasses",
+  "mouth": "smile",
+  "extra": "blush",
+  "crown": false
+ },
+ "Hawkeye": {
+  "eyes": "dot",
+  "mouth": "o",
+  "extra": "monocle",
+  "crown": false
+ },
+ "Nick Fury": {
+  "eyes": "big",
+  "mouth": "smile",
+  "extra": "monocle",
+  "crown": false
+ },
+ "Ted Lasso": {
+  "eyes": "sleepy",
+  "mouth": "grin",
+  "extra": "brows",
+  "crown": false
+ }
+}

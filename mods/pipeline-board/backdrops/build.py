@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+"""Draws the board backdrops: 320x200 diagonal gradients, written as plain PNGs (no dependencies).
+Run from this folder after changing GRADIENTS; main.js lists the same names in BACKDROPS."""
+import struct, zlib
+
+W, H = 320, 200
+GRADIENTS = {
+    "volcano":  ["#3b1208", "#762a14", "#c9562a"],
+    "ocean":    ["#0b1d3a", "#0c4a8a", "#1f7fb8"],
+    "dusk":     ["#1c1033", "#4b2273", "#a8417a"],
+    "forest":   ["#0b2218", "#14532d", "#3f7d4a"],
+    "sunset":   ["#4a1d4f", "#b8405e", "#f08a4b"],
+    "aurora":   ["#062a2e", "#0f766e", "#7c3aed"],
+    "midnight": ["#05070f", "#111a3a", "#2b3a7a"],
+    "rose":     ["#3a0f1f", "#9d2c55", "#e87a9a"],
+    "lagoon":   ["#04323a", "#0e7490", "#34d3c4"],
+    "ember":    ["#1a0a05", "#7c2d12", "#f59e0b"],
+    "plum":     ["#1e0b2b", "#581c87", "#c084fc"],
+    "sky":      ["#0c2a4a", "#2563eb", "#7dd3fc"],
+}
+
+def rgb(h): return tuple(int(h[i:i + 2], 16) for i in (1, 3, 5))
+
+def png(path, stops):
+    cs = [rgb(s) for s in stops]
+    rows = []
+    for y in range(H):
+        row = bytearray([0])
+        for x in range(W):
+            t = (x / W + y / H) / 2 * (len(cs) - 1)
+            i = min(int(t), len(cs) - 2); f = t - i
+            row += bytes(round(a + (b - a) * f) for a, b in zip(cs[i], cs[i + 1]))
+        rows.append(bytes(row))
+    def chunk(k, d): return struct.pack(">I", len(d)) + k + d + struct.pack(">I", zlib.crc32(k + d))
+    with open(path, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", W, H, 8, 2, 0, 0, 0))
+                + chunk(b"IDAT", zlib.compress(b"".join(rows), 9)) + chunk(b"IEND", b""))
+
+for name, stops in GRADIENTS.items(): png(f"{name}.png", stops)
+print(len(GRADIENTS), "backdrops")

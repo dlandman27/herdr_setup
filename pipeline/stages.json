@@ -14,6 +14,10 @@
       "label": "Alpha"
     },
     {
+      "key": "approval",
+      "label": "Awaiting approval"
+    },
+    {
       "key": "beta",
       "label": "Main (beta)"
     },
@@ -42,37 +46,44 @@
     "starting": {
       "phase": "build",
       "label": "Starting",
-      "linear": "In Progress"
+      "linear": "In Progress",
+      "stuck_hours": 1
     },
     "scoping": {
       "phase": "build",
       "label": "Scoping",
-      "linear": "In Progress"
+      "linear": "In Progress",
+      "stuck_hours": 4
     },
     "building": {
       "phase": "build",
       "label": "Building",
-      "linear": "In Progress"
+      "linear": "In Progress",
+      "stuck_hours": 6
     },
     "testing-local": {
       "phase": "build",
       "label": "Testing locally",
-      "linear": "In Progress"
+      "linear": "In Progress",
+      "stuck_hours": 4
     },
     "self-review": {
       "phase": "build",
       "label": "Self-review",
-      "linear": "In Progress"
+      "linear": "In Progress",
+      "stuck_hours": 3
     },
     "ci-running": {
       "phase": "build",
       "label": "CI running",
-      "linear": "In Progress"
+      "linear": "In Progress",
+      "stuck_hours": 1
     },
     "ci-failing": {
       "phase": "build",
       "label": "CI failing",
-      "linear": "In Progress"
+      "linear": "In Progress",
+      "stuck_hours": 2
     },
     "review-alpha-pr": {
       "phase": "alpha",
@@ -84,59 +95,81 @@
     "deploying-alpha": {
       "phase": "alpha",
       "label": "Deploying alpha",
-      "linear": "Code Review"
+      "linear": "Code Review",
+      "stuck_hours": 1
     },
     "qa-alpha": {
       "phase": "alpha",
       "label": "Testing in alpha",
-      "linear": "Code Review"
+      "linear": "Code Review",
+      "stuck_hours": 3
     },
     "qa-alpha-failed": {
       "phase": "alpha",
       "label": "Alpha QA failed",
-      "linear": "Code Review"
+      "linear": "Code Review",
+      "stuck_hours": 4
     },
     "alpha-verified": {
       "phase": "alpha",
       "label": "Alpha verified",
-      "linear": "Code Review"
+      "linear": "Code Review",
+      "stuck_hours": 4
+    },
+    "tested-awaiting-approval": {
+      "phase": "approval",
+      "label": "Tested \u00b7 waiting for approval",
+      "linear": "Code Review",
+      "stuck_hours": 24
     },
     "awaiting-approvals": {
-      "phase": "alpha",
+      "phase": "approval",
       "label": "Awaiting approvals",
-      "linear": "Code Review"
+      "linear": "Code Review",
+      "stuck_hours": 24
     },
     "ready-to-merge": {
-      "phase": "alpha",
+      "phase": "approval",
       "label": "Ready to merge to main",
       "you": true,
       "ask": "Approved and green: merge to main?",
       "linear": "Code Review"
     },
+    "blocked-by-release": {
+      "phase": "approval",
+      "label": "Blocked until others release",
+      "ask": "Merges once the tickets it depends on are released",
+      "stuck_hours": 72
+    },
     "changes-requested": {
-      "phase": "alpha",
+      "phase": "approval",
       "label": "Changes requested",
-      "linear": "Code Review"
+      "linear": "Code Review",
+      "stuck_hours": 8
     },
     "deploying-beta": {
       "phase": "beta",
       "label": "Deploying main \u2192 beta",
-      "linear": "Ready for QA"
+      "linear": "Ready for QA",
+      "stuck_hours": 1
     },
     "qa-beta": {
       "phase": "beta",
       "label": "Testing main (beta)",
-      "linear": "In QA"
+      "linear": "In QA",
+      "stuck_hours": 3
     },
     "qa-beta-failed": {
       "phase": "beta",
       "label": "Beta QA failed",
-      "linear": "In QA"
+      "linear": "In QA",
+      "stuck_hours": 4
     },
     "beta-verified": {
       "phase": "beta",
       "label": "Main verified",
-      "linear": "In QA"
+      "linear": "In QA",
+      "stuck_hours": 4
     },
     "test-beta-build": {
       "phase": "beta",
@@ -148,12 +181,14 @@
     "ready-for-prod": {
       "phase": "ready",
       "label": "Ready for prod",
-      "linear": "Ready for Production"
+      "linear": "Ready for Production",
+      "stuck_hours": 48
     },
     "preparing": {
       "phase": "preparing",
       "label": "Preparing release",
-      "linear": "Ready for Production"
+      "linear": "Ready for Production",
+      "stuck_hours": 8
     },
     "ready-to-ship": {
       "phase": "ship",
@@ -165,12 +200,14 @@
     "shipping": {
       "phase": "releasing",
       "label": "Shipping",
-      "linear": "in Release"
+      "linear": "in Release",
+      "stuck_hours": 2
     },
     "monitoring": {
       "phase": "releasing",
       "label": "Monitoring prod",
-      "linear": "in Release"
+      "linear": "in Release",
+      "stuck_hours": 2
     },
     "released": {
       "phase": "shipped",
@@ -181,20 +218,25 @@
     "in-app-release": {
       "phase": "shipped",
       "label": "In the app release",
-      "linear": "in Release"
+      "linear": "in Release",
+      "stuck_hours": 336
     },
     "paused": {
       "label": "Paused"
     },
     "blocked": {
-      "label": "Blocked"
+      "label": "Blocked",
+      "stuck_hours": 24
     },
     "waiting-game": {
-      "label": "Waiting on QA"
+      "label": "Waiting on QA",
+      "stuck_hours": 48
     },
     "escalated": {
       "phase": "releasing",
-      "label": "Escalated"
+      "label": "Escalated",
+      "stuck_hours": 1
     }
-  }
+  },
+  "_doc_stuck": "stuck_hours: how long a ticket may sit in a stage before the board pings Dylan (again every few hours while it stays). \u270b stages ping anyway; paused and released never."
 }

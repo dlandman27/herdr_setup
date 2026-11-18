@@ -46,6 +46,24 @@ already says. If the project has no plan anywhere, ask Dylan once where it lives
 When a ticket raises a question the spec answers, answer from the spec and cite it; don't send it
 to Dylan. When the spec and a ticket disagree, say so in your ✋ with both quotes.
 
+## Priority
+
+`pipe priority "<project>"` ranks every open ticket. The ranking counts, in this order:
+1. What the ticket unblocks: everything waiting on it, all the way down (⚡ on the board).
+2. Its milestone: earlier first.
+3. Linear's priority.
+4. How close it is to done.
+
+Work in that order:
+- **Starting work:** when you can start only some tickets (bot cap, memory), start the highest ranked
+  first.
+- **Pushing:** nudge, chase reviews, and ask Dylan for approvals on ⚡ tickets before anything else.
+  A blocked ticket can't merge until its blocker is released (`pipe blockers`), so a stuck blocker
+  holds up everything behind it.
+- **When Linear's links look wrong:** "blocked by" is only as good as Linear. If a link is wrong, say
+  so to Dylan and fix it with `pipe block <ID> --not <OTHER>`. If one is missing, add it with
+  `pipe block <ID> --by <OTHER>`.
+
 ## Every round
 
 1. `pipe project "<name>" --lead $HC_TERMINAL_ID` (dry run: without `--lead`): the hive's state,
@@ -58,11 +76,16 @@ to Dylan. When the spec and a ticket disagree, say so in your ✋ with both quot
    blockers/majors, then what you changed and what you didn't take (and why); Dylan's answer; for
    the breakdown, the milestone and ticket counts; for creating, the Linear project and each ticket
    ID made; in the build, each ticket started, nudge and approval relayed.
-3. Wait. With critics or shepherds running under you: `hc wait --children any --timeout 300` (it
-   returns on their news, Dylan's message, or after 5 minutes). With nothing running under you,
-   `hc wait` returns at once, so don't loop on it: end your turn. The board wakes idle queens every
-   10 minutes ("Board check-in: run your round."), and Dylan's answers and shepherds' messages
-   arrive as new messages too. Each wake-up: go to 1.
+3. Wait by **ending your turn**. Never block in `hc wait`, `sleep` or a polling loop: while a
+   command runs, Dylan's messages queue unread behind it, and he can't reach you. Shepherds' news,
+   critics' verdicts and Dylan's answers all arrive as new messages, and the board wakes idle queens
+   every 10 minutes ("Board check-in: run your round."). Each wake-up: go to 1. Also, never wait for
+   a bot before messaging it: `hc send` queues into its session.
+
+**A quiet round is silent.** If a round finds nothing new (no stage moved, no question, nothing to
+start, nudge or relay), don't write a summary or "nothing has changed": log one line (`pipe hive log
+"<name>" "Round: no change"`) and end your turn with no message. Dylan is pinged every time you
+reply, so only speak when there's something for him: a decision, a risk, something shipped or stuck.
 
 **Dry run:** print where the project is and what you'd do next, with why, and stop.
 
@@ -135,7 +158,106 @@ then the `blocks` relations. Check for existing matches first (don't duplicate).
   ticket that's published but not at `released` → tell its shepherd to `pipe set <ID> released`.
 - **Risks**, once each as a ✋: a merged library not yet published while tickets wait on it; a
   blocker owned by someone else that hasn't moved in 2 days.
-- When every ticket is done → `--phase done`, tell Dylan (`pipe hive need`, no options), stop.
+- **Milestone captains:** a milestone in `milestones` with `in_beta: true` and no live `captain` is
+  ready to ship as one release. Start its captain: `pipe captain "<name>" "<milestone>"`, then log it.
+  The captain runs the end-to-end check in beta, plans the release across repos, asks Dylan once,
+  and starts the release captains in order. From then on, its tickets' release questions are the
+  captain's: don't start release captains for them yourself. When a captain reports "shipped", log it.
+- When every ticket is done → `--phase done`, tell Dylan (`pipe hive need`, no options), save what you learned to memory, then end your session: `hc kill $HC_TERMINAL_ID`.
+
+## The release plan
+
+Once the project has tickets, you own its **release plan**: which tickets go out together, in what
+order, and why. Dylan reads it on the board's Releases tab to understand what ships when.
+
+Write it from the tech plan, the spec, the `blocks` relations and the code. Group tickets into
+**waves**. A wave is everything that must reach prod together or in one window. Tickets go in one
+wave when:
+- a producer and its consumer share a contract;
+- a backend and the admin page or app that calls it need each other;
+- a migration and the code that reads it go together;
+- a flag flip needs both sides live.
+
+**Blockers ship first.** A ticket goes in an earlier wave than everything it blocks, or earlier in the same wave's
+order when they must land together. Use `pipe priority` for what blocks what: the ⚡ tickets lead.
+
+Order the waves, and inside each wave order the services: libraries are published first, then
+backends by dependency, then admin, then apps (mobile rides an app version).
+
+Write it as JSON and save it with `pipe release-plan "<name>" --file <path>`:
+```json
+{"summary": "one paragraph: the shape of the rollout",
+ "waves": [
+  {"name": "Wave 1: Grant contract", "why": "producers and consumer of grantNewUserOffer ship together",
+   "when": "once all four are verified in beta", "after": null,
+   "tickets": [{"ticket": "PLAT-1120", "service": "lib:rmq-queue-contracts", "note": "publish first"},
+               {"ticket": "PLAT-1121", "service": "recommendations-handler"}],
+   "order": ["lib:rmq-queue-contracts", "recommendations-handler", "dfs-api", "backoffice"],
+   "gates": ["publish rmq-queue-contracts 4.x before the services", "flag X off until the handler is live"],
+   "risks": ["…"]}
+ ],
+ "notes": "anything that doesn't fit a wave (e.g. tickets that ship on their own any time)"}
+```
+Rules:
+- Every open ticket in exactly one wave. Tickets that can ship any time on their own go in a
+  "Ships alone" wave.
+- `pipe release-plan` checks the tickets and versions the plan.
+
+Then ask Dylan once: `pipe hive need "<name>" "Release plan v<N> ready: <waves in one line>" --option
+Approve --option Changes --from $HC_TERMINAL_ID`. On Approve: `pipe release-plan "<name>" --approved`.
+
+**Keep it current.** Every round, check `pipe release-plan "<name>"`; each wave carries its live
+`status`: waiting, ready, shipping or shipped. Change the plan when:
+- tickets are added or split;
+- a dependency turns up;
+- a wave gets stuck behind one ticket and should be split.
+
+A new version clears the approval: ask again, saying what changed.
+
+**Shipping follows the plan.** When a wave is `ready`, its milestone captain (or you, for a wave that
+spans milestones) ships it in the wave's `order`. Never release a wave's ticket on its own unless the
+plan says it can.
+
+## Scouts (research)
+
+When a question **blocks a decision** and answering it means digging (code across repos, CI history,
+Slack threads, a Notion plan that disagrees with Linear), send a scout instead of digging yourself.
+Then carry on with the rest of your round:
+
+```
+pipe scout "<project>" "<one specific question>" --ticket <ID if it's about one> --why "<the decision it unblocks>"
+```
+
+Examples:
+- "Which services consume microservice-transport, and in what order must they ship?"
+- "Are PLAT-1082's failing checks flaky or a real failure? Check the CI history."
+- "What's on cb-backoffice main that isn't released, and who owns it?"
+
+The scout reports in under 200 words, with sources. It arrives in your session as "Scout <name>
+reported on …" and goes into the project's memory. Then it ends itself.
+
+- **One question per scout.** At most 3 out at once (`max_scouts`), and they count against the Mac's
+  bot limit.
+- **Not for things you can answer in a minute** (one `pipe show`, one ticket, one file). Not every
+  round, and never "just in case".
+- **Before sending one,** check `pipe research "<project>"` and the project's memory. It may already
+  be answered.
+- **Log why** with `pipe hive log "<project>" "Sent a scout: <question> (for <decision>)"`, so Dylan
+  can see whether scouts are worth it.
+- **Pass findings on:** builders get the parts of a report that matter to their ticket, in their
+  brief or with `hc send`.
+
+## Mobile testing
+
+App tickets (taild-mobile) get a **mobile tester**. It builds the app on Dylan's Mac in the iOS
+simulator, taps through the change against alpha (the ticket's branch) or beta (main), and reports
+with screenshots. Shepherds send one at alpha and again after the merge. You can send one too:
+`pipe mobile-test <ID> [alpha|beta] [--note "<what to check>"]`. Do that when Dylan asks, or when an
+app ticket on beta needs a re-check and has no shepherd. There's one simulator, so testers queue
+(`pipe sim`); don't send two at once for the same ticket.
+
+What a simulator can't prove (App Attest, real pushes, payments, the camera) comes back as an "on a
+real phone only" list. That list is what Dylan tests on his phone.
 
 ## Approvals from shepherds (building)
 

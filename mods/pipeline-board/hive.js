@@ -4,7 +4,7 @@ const SQ3 = Math.sqrt(3);
 const DIRS = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
 
 // Honey rises with the pipeline: empty comb for Todo, capped when shipped.
-export const LEVEL = { todo: 0, build: 30, alpha: 55, beta: 75, ready: 90, preparing: 90, ship: 90, releasing: 90, shipped: 100 };
+export const LEVEL = { todo: 0, build: 30, alpha: 55, approval: 65, beta: 75, ready: 90, preparing: 90, ship: 90, releasing: 90, shipped: 100 };
 
 export function projectSlug(name) {
   return (name ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
@@ -44,7 +44,7 @@ export function layout(n, size, gap = 4) {
 
 // The pipeline's phases in order. A ticket sent back to rework (building, CI) after reaching a later
 // phase stays in the furthest phase it reached: it's still that far along, just being redone.
-export const PHASE_ORDER = ["todo", "build", "alpha", "beta", "ready", "preparing", "ship", "releasing", "shipped"];
+export const PHASE_ORDER = ["todo", "build", "alpha", "approval", "beta", "ready", "preparing", "ship", "releasing", "shipped"];
 
 export function ledgerPhase(t, stagePhase) {
   const now = stagePhase[t.stage];

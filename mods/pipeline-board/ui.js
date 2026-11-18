@@ -20,7 +20,7 @@ export function button(id, label, { variant = "secondary", size = "sm", onClick 
     gold: { bg: O.gold, fg: O.goldFg, border: O.gold, hover: O.goldHover },
     destructive: { bg: "#ff646733", fg: O.failed, border: "#ff646766", hover: "#ff64674d" },
   }[variant] ?? {};
-  return Button.new(id).flex_none().h(HEIGHT[size]).px(PAD[size]).rounded(R.md).flex().items_center().justify_center().gap(6)
+  return Button.new(id).flex_none().h(HEIGHT[size]).px(PAD[size] + 2).rounded_full().flex().items_center().justify_center().gap(6)
     .text_size(TEXT[size]).font_medium().text_color(look.fg)
     .when(Boolean(look.bg), (el) => el.bg(look.bg))
     .when(Boolean(look.border), (el) => el.border(1).border_color(look.border))
@@ -47,9 +47,18 @@ export function badge(text, variant = "secondary") {
     .child(text);
 }
 
-// Card: rounded-xl, hairline border, card surface. Header/title/description as shadcn names them.
-export function card(id) {
-  return v_flex().id(id).rounded(R.lg).border(1).border_color(O.border).bg(O.card);
+// Card, as Coucou draws them: a near-black surface, 20px corners, a hairline edge, and optionally a
+// faint wash of colour (`wash`: a hex colour, e.g. a job's or a status's) blended into the surface,
+// with a slightly stronger edge in that colour. (A painted gradient layer here ignores the rounded
+// corners, so the wash is a blend.)
+const mix = (a, b, t) => {
+  const p = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const [x, y] = [p(a), p(b)];
+  return `#${x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, "0")).join("")}`;
+};
+export function card(id, { wash = null } = {}) {
+  return v_flex().id(id).rounded(R.card).border(1).bg(wash ? mix(O.card, wash.slice(0, 7), 0.07) : O.card)
+    .border_color(wash ? `${wash.slice(0, 7)}33` : O.cardEdge);
 }
 export const cardTitle = (text) => div().text_size(T.md).font_semibold().line_height(1.25).text_color(O.fg).child(text);
 export const cardDescription = (text) => div().text_size(T.base).line_height(1.45).text_color(O.mutedFg).child(text);
@@ -57,11 +66,11 @@ export const label = (text) => div().text_size(T.xs).font_medium().text_color(O.
 
 // Tabs list: a muted rail, the picked tab raised. items: [[value, text, {dot}]]
 export function tabs(id, items, selected, onPick, { size = "sm" } = {}) {
-  return Tabs.new(id).flex().items_center().gap(2).p(3).h(HEIGHT[size] + 6).rounded(R.md + 2).bg(O.muted)
+  return Tabs.new(id).flex().items_center().gap(4).h(HEIGHT[size] + 6)
     .children(items.map(([value, text, extra = {}], i) => Tab.new(`${id}-${i}`).selected(selected === value)
-      .h(HEIGHT[size]).px(PAD[size]).rounded(R.sm).flex().items_center().gap(6).text_size(TEXT[size]).font_medium().cursor_pointer()
-      .when(selected === value, (el) => el.bg(O.bg).text_color(O.fg).border(1).border_color(O.input))
-      .when(selected !== value, (el) => el.text_color(O.mutedFg).hover((s) => s.text_color(O.fg)))
+      .h(HEIGHT[size]).px(PAD[size] + 2).rounded_full().flex().items_center().gap(6).text_size(TEXT[size]).font_medium().cursor_pointer()
+      .when(selected === value, (el) => el.bg(O.pill).text_color(O.fg))
+      .when(selected !== value, (el) => el.text_color(O.mutedFg).hover((s) => s.bg("#ffffff12").text_color("#b0b5be")))
       .on_click((_e, cx) => { onPick(value, cx); })
       .when(Boolean(extra.dot), (el) => el.child(div().size(6).rounded_full().bg(extra.dot)))
       .child(text)));
@@ -96,4 +105,5 @@ export const row = (id, i = 0, h = 36) => h_flex().id(id).w_full().h(h).px(6).ga
   .when(i > 0, (el) => el.border_t(1).border_color(O.border)).hover((s) => s.bg(O.hover));
 
 // A face (queen, bee) on a round tile.
-export const avatar = (face, size = 28, bg = O.muted) => div().size(size).flex_none().rounded_full().bg(bg).flex().items_center().justify_center().child(face);
+// A character's face at `size`: no tile behind it (its colour is its status).
+export const avatar = (face, size = 28) => div().size(size).flex_none().flex().items_center().justify_center().child(face);

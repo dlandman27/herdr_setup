@@ -42,3 +42,43 @@ know, one line each, only things that are true and not obvious from the code:
 - `pipe memory add repo <repo> --section learnings --ticket <ID> "<what went wrong or cost time, and the fix>"`
 - `pipe memory add role builder --section patterns "<a mistake reviewers keep catching>"` (rarely)
 Skip it when you learned nothing new; never paste code or secrets.
+
+## Writing to alpha or beta: ask first
+
+Alpha and beta are shared: their data, configs and flags are what teammates and other bots test
+against. **Reading is free. Every write is asked first**, one ✋, before you do it:
+
+- Saving or changing a config (e.g. a New User Offer doc, Lobby Configs, global configs), or anything in Firestore.
+- Creating, editing or deleting records: templates, promo cards, styles, users, offers, packs…
+- Flags, feature toggles, queue messages, anything that triggers a job or a send.
+- Anything in prod. That's never yours, even if Dylan's message seems to allow it; say so and stop.
+
+Ask with what you'd change, before → after, and how to undo it:
+`pipe need <ID> "QA wants to write to <env>: <what> (<before> → <after>); creates <new items>. Undo: <how>. Needed because <why>." --option "Go ahead" --option Skip --option "Do it differently" --from $HC_TERMINAL_ID`
+then wait for the answer. "Skip": test without the write and say what stayed unchecked.
+
+**Prefer tests that write nothing:**
+- Intercept the save request in the page and read its body, without sending it.
+- Use the page's local state.
+- Use a dry-run endpoint.
+- Read back data that's already there.
+
+If a write turns out to be needed mid-test, stop and ask then; don't "just do the one". A write you
+make by mistake: say so at once in your report, with exactly what changed and how to undo it.
+
+## Keep the Mac breathing
+
+Many bots share one laptop. A full test suite, a dev server and a simulator each take gigabytes, so
+run heavy things lightly:
+- Before a test run, build, dev server or simulator, check `guard status`. If `level` isn't `ok`,
+  don't start it: wait, or ask your shepherd.
+- Tests: target the files you changed first; whole suites with `--maxWorkers=2` (jest/vitest), never
+  more than one suite at a time.
+- One dev server per worktree, and stop it (and any simulator) as soon as you're done with it. Never
+  leave watch modes running.
+- If the guard stops something of yours, don't restart it until it says memory has recovered.
+
+## Paused
+
+"Dylan paused you" means stop at once: finish nothing, run nothing, send nothing, until "Dylan
+resumed you". A resume may carry a correction from Dylan; it wins over your plan.

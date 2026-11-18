@@ -15,7 +15,7 @@ say() { printf '\033[1m%s\033[0m\n' "$*"; }
 say "engine → $PIPE_HOME"
 mkdir -p "$PIPE_HOME/tickets" "$PIPE_HOME/qa" "$PIPE_HOME/projects"
 mkdir -p "$REPO/pipeline/memory/repos" "$REPO/pipeline/memory/projects" "$REPO/pipeline/memory/roles"
-for f in bin roles memory stages.json repos.json config.json bot-settings.json; do
+for f in bin roles memory stages.json repos.json config.json bot-settings.json assistants.json; do
   ln -sfn "$REPO/pipeline/$f" "$PIPE_HOME/$f"
 done
 chmod +x "$REPO/pipeline/bin/"*
@@ -27,6 +27,13 @@ say "commands → ~/.claude/commands"
 mkdir -p "$HOME/.claude/commands"
 for f in "$REPO"/claude/commands/*.md; do
   ln -sf "$f" "$HOME/.claude/commands/$(basename "$f")"
+done
+
+# ── Work skills (standup, …): outside the pipeline, for Dylan and the bots ──────
+say "skills → ~/.claude/skills"
+mkdir -p "$HOME/.claude/skills"
+for d in "$REPO"/skills/*/; do
+  ln -sfn "${d%/}" "$HOME/.claude/skills/$(basename "$d")"
 done
 
 # ── Herdr mods (pipeline layout) ─────────────────────────────────────────────
@@ -64,6 +71,8 @@ EOF
 # Our forks of the board (project hives) and ticket window (Linear-style) replace the patched
 # vendor files; they already carry the patches above.
 rsync -a "$REPO/mods/" "$HERDR/mods/"
+# Herdr's own claude-chat (the agent chat pane): keep it following busy transcript folders.
+"$REPO/pipeline/bin/patch-chat" || true
 ( cd "$HERDR/mods/pipeline-agents" && cc -O2 -framework ApplicationServices -o cmd-watch cmd-watch.c )
 mkdir -p "$HERDR/mods/pr-review/fonts"
 cp /System/Applications/Utilities/Terminal.app/Contents/Resources/Fonts/SF-Mono-{Regular,Medium,Semibold}.otf "$HERDR/mods/pr-review/fonts/" 2>/dev/null || true

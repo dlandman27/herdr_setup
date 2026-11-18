@@ -4,7 +4,7 @@
 The Herdr board (mods/pipeline-board), the ticket window (mods/pipeline-agents, pr-review)
 and every pipeline bot read and write tickets through this command. Run `pipe help`.
 """
-import fcntl, html, json, os, re, shlex, subprocess, sys, time
+import contextlib, fcntl, html, io, json, os, re, shlex, subprocess, sys, time
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
@@ -14,21 +14,28 @@ ARCHIVE = os.path.join(TICKETS, "archive")
 PROJECTS = os.path.join(ROOT, "projects")
 MEMORY = os.path.join(ROOT, "memory")
 ROLES_DIR = os.path.join(ROOT, "roles")
-ROLES = ["shepherd", "builder", "qa", "release", "monitor"]
-# Bee names per job: each job has its look (mods/pipeline-board/bees/build.py, which writes
-# robots/<slug>.svg for every name here; keep its NAMES in step). The board shows the job; the name
-# tells two bees of one job apart.
+ROLES = ["shepherd", "builder", "qa", "mobile", "release", "monitor"]
+# Characters per job, one family each (mods/pipeline-board/characters/build.py draws them into
+# robots/<slug>.svg; keep its CAST in step). The board shows the name in the job's colour.
 ROBOTS = {
-    "shepherd": ["Clover", "Hazel", "Mabel", "Poppy", "Juniper"],
-    "builder": ["Buzz", "Bumble", "Waxwing", "Honeycomb", "Pollen", "Nectar", "Drizzle", "Hexley", "Bramble", "Fuzz"],
-    "qa": ["Stinger", "Sentry", "Warden", "Keeper"],
-    "release": ["Zephyr", "Swift", "Comet"],
-    "monitor": ["Lookout"],
+    "shepherd": ["Gandalf", "Yoda", "Dumbledore", "Mr. Miyagi", "Mary Poppins", "Obi-Wan", "Merlin", "Morpheus", "Professor X", "Uncle Iroh", "Glinda", "Fairy Godmother", "Alfred", "Hagrid", "Professor Oak", "Elrond", "Haymitch", "Galadriel", "Leia", "Mentor Mac"],
+    "builder": ["Bob the Builder", "Wreck-It Ralph", "Mario", "Tony Stark", "Wallace", "Handy Manny", "Luigi", "MacGyver", "Rosie the Riveter", "Geppetto", "Emmet", "Scotty", "Q", "Steve", "Hiro", "Doc Brown", "Gru", "Tim Taylor", "Ada Lovelace", "Fix-It Felix"],
+    "qa": ["Sherlock", "Poirot", "Miss Marple", "Columbo", "Scooby-Doo", "Inspector Gadget", "Nancy Drew", "Velma", "Watson", "Dick Tracy", "Clouseau", "Jessica Fletcher", "Mulder", "Batman", "Monk", "Veronica Mars"],
+    "release": ["Buzz Lightyear", "Neil Armstrong", "Major Tom", "Ripley", "Sally Ride", "Yuri Gagarin", "Han Solo", "Lando", "Valentina", "Chris Hadfield", "Mae Jemison", "Leeloo"],
+    "monitor": ["Heimdall", "Argus", "Hawkeye", "Nick Fury"],
+    # Mobile testers drive the app in the iOS simulator: tech wizards (the detectives are QA's).
+    "mobile": ["Kim Possible", "Penny", "Felicity", "Garcia", "Benji", "Chloe O'Brian", "Abby Sciuto", "Wade", "Shuri", "Data"],
 }
 # Queens, one per project, in the order projects get them: each has a headshot in
 # mods/pipeline-board/queens/<slug>.svg (queens/build.py).
 QUEENS = ["Cleopatra", "Elizabeth I", "Nefertiti", "Snow Queen", "Victoria", "Queen of Hearts", "Boudica",
           "Catherine the Great", "Titania", "Marie Antoinette", "Isabella", "Guinevere"]
+# Milestone captains, famous ones, in the order milestones get them (characters/build.py draws them).
+CAPTAINS = ["Picard", "Jack Sparrow", "Nemo", "Kirk", "Hook", "Janeway", "Haddock", "Ahab"]
+# Scouts: short-lived researchers a queen (or captain) sends to answer one question. Explorers and
+# scientists (the detectives are QA's).
+SCOUTS = ["Indiana Jones", "Lara Croft", "Dora", "Jane Goodall", "Marie Curie", "Amelia Earhart", "Darwin",
+          "Jacques Cousteau", "Nathan Drake", "Steve Irwin", "Galileo", "Hermione"]
 # Bots run in auto mode: a permission prompt would stall them with nobody watching.
 # Bots skip Dylan's personal Claude mods (CLAUDE_CODE_PLUGIN_DIRS: helix spinner, dashboard, notepad…).
 BOT = ["claude", "--permission-mode", "auto", "--settings", os.path.expanduser("~/.claude/pipeline/bot-settings.json")]
@@ -184,6 +191,7 @@ def config():
 # ── projects ────────────────────────────────────────────────────────────────
 
 DONE_TYPES = {"completed", "canceled", "duplicate"}
+BETA_UP = {"beta", "ready", "preparing", "ship", "releasing", "shipped"}  # phases from merged-to-main on
 LOG_KEEP = 200  # the board shows each step's history from it
 # A hive's life, before and after its Linear tickets exist. The queen moves it along; Dylan approves
 # at each *-approval phase.
@@ -273,13 +281,19 @@ def plan_project(project, ledger, state, cfg, stage_phase, at):
                    key=milestone_rank)
     milestones = [{"name": n, "done": sum(1 for x in issues if milestone(x) == n and x["identifier"] in done),
                    "total": sum(1 for x in issues if milestone(x) == n)} for n in names]
+    # A milestone is ready for its captain once every open ticket in it has reached beta (or later).
+    captains = state.get("captains", {})
+    for m in milestones:
+        left = [x for x in open_ if milestone(x) == m["name"]]
+        m["in_beta"] = bool(left) and all(stage_phase.get((led.get(x["identifier"]) or {}).get("stage")) in BETA_UP for x in left)
+        m["captain"] = captains.get(m["name"])
     tickets = [{"id": x["identifier"], "title": x["title"], "url": x.get("url"), "milestone": milestone(x),
                 "state": x["state"]["name"], "type": x["state"]["type"], "mine": mine(x),
-                "done": x["identifier"] in done, "blockedBy": blockers(x)}
+                "done": x["identifier"] in done, "blockedBy": blockers(x), "priority": x.get("priority") or 0}
                for x in sorted(issues, key=lambda x: (milestone_rank(milestone(x)), number(x)))]
     return {
         "project": project.get("name"), "slug": slug(project.get("name")), "updated": at.isoformat(),
-        "lead": state.get("lead"), "queen": state.get("queen"), "paused": bool(state.get("paused")), "log": state.get("log", [])[-LOG_KEEP:],
+        "lead": state.get("lead"), "queen": state.get("queen"), "captains": state.get("captains", {}), "captain_names": state.get("captain_names", {}), "release_plan": state.get("release_plan"), "paused": bool(state.get("paused")), "log": state.get("log", [])[-LOG_KEEP:],
         "phase": state.get("phase", "building"), "idea": state.get("idea"), "docs": state.get("docs", {}),
         "linear": state.get("linear"), "needs": state.get("needs"),
         # The spec as Linear has it: what the queen reads first (a project that joined mid-build has
@@ -383,12 +397,17 @@ def cmd_note(args):
 
 def cmd_need(args):
     """need ID TEXT [--option A]... ask Dylan something (Needs you strip; answer comes by hc send)"""
-    o, rest = opts(args, ["from"], multi=["option"])
+    o, rest = opts(args, ["from", "kind", "detail"], multi=["option"])
     if len(rest) < 2:
-        die("usage: pipe need ID TEXT [--option A] [--option B] [--from TERMINAL]")
+        die("usage: pipe need ID TEXT [--option A] [--option B] [--from TERMINAL] [--kind permission --detail WHAT]")
     i = norm_id(rest[0])
     with ticket(i) as t:
         t["needs"] = {"text": " ".join(rest[1:]), "at": now()}
+        # A permission prompt in the bot's session: answered with a key press there, not a message.
+        if o.get("kind"):
+            t["needs"]["kind"] = o["kind"]
+        if o.get("detail"):
+            t["needs"]["detail"] = o["detail"][:600]
         if o["option"]:
             t["needs"]["options"] = o["option"]
         if o.get("from"):  # the session that asked: the board answers it and opens it
@@ -407,7 +426,7 @@ def cmd_clear(args):
     print(f"{i}: cleared")
 
 
-FIELDS = {"title", "url", "repo", "service", "branch", "base", "worktree", "version", "release", "doc", "also_shipping", "announced"}
+FIELDS = {"title", "url", "repo", "service", "branch", "base", "worktree", "version", "release", "doc", "also_shipping", "announced", "review_posted"}
 
 
 def cmd_field(args):
@@ -478,19 +497,896 @@ def taken_robots(role):
 
 
 def pick_robot(role, t):
+    """A name for the ticket's bot: kept once given, else the first of its job's names that no ticket
+    still in flight holds. Names never repeat while in use; out of names means add more (characters/build.py)."""
     if t.get("robots", {}).get(role):
         return t["robots"][role]
-    pool = ROBOTS.get(role, ["Buzz"])
+    pool = ROBOTS.get(role, ROBOTS["builder"])
     used = taken_robots(role)
     for name in pool:
         if name not in used:
             return name
-    n = 2
-    while True:
-        for name in pool:
-            if f"{name} {n}" not in used:
-                return f"{name} {n}"
-        n += 1
+    die(f"every {role} name is in use ({len(pool)}); add more to ROBOTS and characters/build.py")
+
+
+def bot_running(address, live=None):
+    """True when the terminal is live *and* Claude is its foreground program. After Herdr restarts, a
+    bot's terminal can come back as a bare shell: live, but nothing running."""
+    if live is not None and address not in live:
+        return False
+    try:
+        g = json.loads(hc("get", address, "--json").stdout or "{}")
+    except json.JSONDecodeError:
+        return False
+    if g.get("state") not in (None, "live"):
+        return False
+    fg = g.get("foreground") or {}
+    names = [fg.get("name") or "", *(fg.get("argv") or [])[:1]]
+    return any("claude" in os.path.basename(str(n)).lower() for n in names)
+
+
+def is_shell(address):
+    try:
+        g = json.loads(hc("get", address, "--json").stdout or "{}")
+    except json.JSONDecodeError:
+        return False
+    fg = os.path.basename(str((g.get("foreground") or {}).get("name") or ""))
+    return fg in ("zsh", "bash", "sh", "fish", "-zsh")
+
+
+def cmd_alive(args):
+    """alive [--json]               which bots are actually running Claude (not just a leftover shell)"""
+    live = set(live_terminals())
+    out = {"tickets": {}, "queens": {}}
+    for t in all_tickets():
+        if t.get("stage") == "released":
+            continue
+        for role, addr in (t.get("agents") or {}).items():
+            out["tickets"].setdefault(t["id"], {})[role] = {"addr": addr, "running": bot_running(addr, live),
+                                                            "session": ((t.get("sessions") or {}).get(role) or {}).get("id")}
+    for n in sorted(os.listdir(PROJECTS)) if os.path.isdir(PROJECTS) else []:
+        if n.endswith(".json"):
+            try:
+                h = json.load(open(os.path.join(PROJECTS, n)))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if h.get("lead") and h.get("phase") != "done":
+                out["queens"][h["project"]] = {"addr": h["lead"], "running": bot_running(h["lead"], live), "session": (h.get("lead_session") or {}).get("id")}
+    print(json.dumps(out, indent=2))
+
+
+def transcript_of(sid):
+    """The Claude transcript file for a session id (any project folder), or None."""
+    if not sid:
+        return None
+    import glob
+    hits = glob.glob(os.path.expanduser(f"~/.claude/projects/*/{sid}.jsonl"))
+    return max(hits, key=os.path.getmtime) if hits else None
+
+
+def cmd_agents(args):
+    """agents                       every bot for the Hive bubble: name, job, ticket, running, its chat transcript (JSON)"""
+    terms = live_terminals()
+    live = set(terms)
+    status = {a: (x or {}).get("status") for a, x in terms.items()}
+    labels = {k: v.get("label", k) for k, v in stages().items()}
+    out = []
+    for n in sorted(os.listdir(PROJECTS)) if os.path.isdir(PROJECTS) else []:
+        if not n.endswith(".json"):
+            continue
+        try:
+            h = json.load(open(os.path.join(PROJECTS, n)))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if h.get("lead") and h.get("phase") != "done":
+            sid = (h.get("lead_session") or {}).get("id")
+            out.append({"key": f"queen:{h['project']}", "role": "queen", "name": h.get("queen") or "Queen", "face": f"queens/{slug(h.get('queen') or '')}",
+                        "ticket": None, "title": h["project"], "project": h["project"], "addr": h["lead"],
+                        "running": bot_running(h["lead"], live), "session": sid, "transcript": transcript_of(sid), "waiting": bool(h.get("needs")),
+                        "status": status.get(h["lead"]), "doing": f"Leading · {h.get('phase', 'building')}"})
+        for r in h.get("research") or []:
+            if r.get("status") != "running" or not r.get("addr"):
+                continue
+            out.append({"key": f"scout:{r['id']}", "role": "scout", "name": r["scout"], "face": "",
+                        "ticket": r.get("ticket"), "title": r["question"], "project": h["project"], "addr": r["addr"],
+                        "running": bot_running(r["addr"], live), "session": (r.get("session") or {}).get("id"),
+                        "transcript": transcript_of((r.get("session") or {}).get("id")), "waiting": False,
+                        "status": status.get(r["addr"]), "doing": f"Researching · {r['question'][:60]}"})
+    for t in all_tickets():
+        if t.get("stage") in ("released",):
+            continue
+        for role, addr in (t.get("agents") or {}).items():
+            robot = (t.get("robots") or {}).get(role)
+            sid = ((t.get("sessions") or {}).get(role) or {}).get("id")
+            out.append({"key": f"{t['id']}:{role}", "role": role, "name": robot or role.title(), "face": f"robots/{slug(re.sub(r' \\d+$', '', robot or ''))}",
+                        "ticket": t["id"], "title": t.get("title") or "", "project": t.get("project"), "addr": addr,
+                        "running": bot_running(addr, live), "session": sid, "transcript": transcript_of(sid),
+                        "waiting": bool(t.get("needs")) and ((t.get("needs") or {}).get("from") in (None, addr)),
+                        "status": status.get(addr), "doing": labels.get(t.get("stage"), t.get("stage") or "")})
+    print(json.dumps(out, indent=1))
+
+
+def inbox_items():
+    """Everything waiting on Dylan, as the board's Needs you shows it: ticket questions, queens'
+    questions and permission prompts, each with who asked and its options."""
+    live = set(live_terminals())
+    items = []
+    for t in all_tickets():
+        n = t.get("needs")
+        if not n or t.get("stage") == "released":
+            continue
+        frm = n.get("from")
+        role = next((r for r, a in (t.get("agents") or {}).items() if a == frm), None) or "shepherd"
+        robot = (t.get("robots") or {}).get(role)
+        items.append({"key": f"t:{t['id']}", "kind": "permission" if n.get("kind") == "permission" else "ticket", "id": t["id"],
+                      "title": t.get("title") or "", "text": n.get("text", ""), "detail": n.get("detail"), "options": n.get("options") or [],
+                      "from": frm, "role": role, "name": robot or role.title(), "face": f"robots/{slug(re.sub(r' \\d+$', '', robot or ''))}",
+                      "at": n.get("at"), "running": bool(frm) and bot_running(frm, live)})
+    for n_ in sorted(os.listdir(PROJECTS)) if os.path.isdir(PROJECTS) else []:
+        if not n_.endswith(".json"):
+            continue
+        try:
+            h = json.load(open(os.path.join(PROJECTS, n_)))
+        except (OSError, json.JSONDecodeError):
+            continue
+        n = h.get("needs")
+        if not n:
+            continue
+        frm = n.get("from") or h.get("lead")
+        items.append({"key": f"h:{h['project']}", "kind": "hive", "id": h["project"], "title": h["project"], "text": n.get("text", ""),
+                      "detail": None, "options": n.get("options") or [], "from": frm, "role": "queen", "name": h.get("queen") or "Queen",
+                      "face": f"queens/{slug(h.get('queen') or '')}", "at": n.get("at"), "running": bool(frm) and bot_running(frm, live)})
+    return sorted(items, key=lambda x: x.get("at") or "")
+
+
+def cmd_inbox(args):
+    """inbox                        everything waiting on Dylan (JSON), for the notch and other clients"""
+    print(json.dumps(inbox_items(), indent=1))
+
+
+def approval_items():
+    """Tickets in the approval phase (tested, waiting on reviews or Dylan), oldest wait first: as the board's
+    Awaiting approval list. A paused ticket counts by the stage it was paused from."""
+    st, out = stages(), []
+    for t in all_tickets():
+        stage = t.get("paused_from") if t.get("stage") == "paused" else t.get("stage")
+        if st.get(stage, {}).get("phase") != "approval":
+            continue
+        hist = t.get("history") or []
+        phases = [st.get(h.get("stage"), {}).get("phase") for h in hist]
+        last_alpha = max((i for i, ph in enumerate(phases) if ph == "alpha"), default=-1)
+        entered = next((h.get("at") for h, ph in zip(hist[last_alpha + 1:], phases[last_alpha + 1:]) if ph == "approval"), t.get("updated"))
+        prs = t.get("prs") or []
+        main = [x for x in prs if x.get("base") in ("main", "master")]
+        out.append({"id": t["id"], "title": t.get("title") or "", "url": t.get("url"), "stage": stage,
+                    "label": st.get(stage, {}).get("label", stage), "paused": t.get("stage") == "paused",
+                    "entered": entered, "prs": main or prs, "shepherd": (t.get("agents") or {}).get("shepherd"),
+                    "track": [x["state"] for x in track_of(t, st)["steps"]], "blockers": blockers_of(t), "risk": t.get("risk")})
+    rank = {x["id"]: x for x in priorities()}
+    for x in out:
+        p = rank.get(x["id"]) or {}
+        x.update({"rank": p.get("rank"), "unblocks": p.get("unblocks", 0), "unblocks_ids": p.get("unblocks_ids", [])})
+    # Highest priority first (what it unblocks); the longest wait breaks ties.
+    return sorted(out, key=lambda x: (-(x["unblocks"] or 0), x.get("rank") or 999, str(x["entered"] or "")))
+
+
+# The ticket's journey, as the ticket window draws it (mods/pr-review/overview.js TRACK).
+TRACK = [
+    ("build", "Build", ("build",), ("builder",)),
+    ("alpha", "Alpha", ("alpha",), ("qa", "mobile", "builder")),
+    ("approval", "Approval", ("approval",), ("shepherd",)),
+    ("beta", "Main · beta", ("beta",), ("qa", "mobile")),
+    ("release", "Release", ("ready", "preparing", "ship", "releasing"), ("release",)),
+    ("shipped", "Shipped", ("shipped",), ("monitor",)),
+]
+
+
+def iso_ms(s):
+    try:
+        return datetime.fromisoformat(str(s).replace("Z", "+00:00")).timestamp() * 1000
+    except ValueError:
+        return None
+
+
+def track_of(t, st, live=None):
+    """Each step done / current / to come, the time it took, its rounds (rework) and who worked it;
+    the stage now, how long it's been there and what's holding it."""
+    now = time.time() * 1000
+    stage = t.get("paused_from") if t.get("stage") == "paused" else t.get("stage")
+    phase = lambda s: st.get(s, {}).get("phase")
+    step_of = lambda ph: next((i for i, x in enumerate(TRACK) if ph in x[2]), -1)
+    hist = [h for h in t.get("history") or [] if h.get("at") and iso_ms(h["at"])]
+    steps = [{"ms": 0, "visits": 0} for _ in TRACK]
+    prev = -1
+    for i, h in enumerate(hist):
+        at = iso_ms(h["at"])
+        end = iso_ms(hist[i + 1]["at"]) if i + 1 < len(hist) else now
+        sg = hist[i - 1]["stage"] if h["stage"] == "paused" and i else h["stage"]
+        si = step_of(phase(sg))
+        if si < 0:
+            prev = -1
+            continue
+        if h["stage"] != "paused":
+            steps[si]["ms"] += max(0, end - at)
+        if si != prev:
+            steps[si]["visits"] += 1
+        prev = si
+    cur = step_of(phase(stage))
+    in_stage = next((h["at"] for h in reversed(hist) if h["stage"] == stage), None)
+    info = st.get(stage, {})
+    in_ms = now - iso_ms(in_stage) if in_stage else 0
+    paused = t.get("stage") == "paused"
+    try:
+        crit = (json.load(open(os.path.join(ROOT, "priority.json"))).get("tickets") or {}).get(t["id"], {}).get("unblocks", 0)
+    except (OSError, json.JSONDecodeError):
+        crit = 0
+    limit = (info.get("stuck_hours") or 0) / (2 if crit else 1)   # what others wait on is stuck sooner
+    stuck = not paused and limit and in_ms > limit * 3600000
+    # Approved or later and something it depends on isn't out: it mustn't merge or ship yet.
+    waits = blockers_of(t) if info.get("phase") in ("approval", "beta", "ready", "preparing", "ship") else []
+    hold = (f"Waiting on you: {t['needs'].get('text', '')}" if t.get("needs")
+            else "Blocked until " + ", ".join(f"{b['id']} ({b['label']})" for b in waits[:3]) + " release" if waits
+            else f"Paused{' · ' + t['note'] if t.get('note') else ''}" if paused
+            else f"Stuck: over {limit:g}h in this stage" + (f" (holds up {crit})" if crit else "") if stuck
+            else "Your move" if info.get("you") else None)
+    kind = ("you" if t.get("needs") else "blocked" if waits else "you" if info.get("you") and not paused
+            else "paused" if paused else "stuck" if stuck else None)
+    out = []
+    for i, (key, label, _, crew) in enumerate(TRACK):
+        role = next((r for r in crew if (t.get("robots") or {}).get(r)), None)
+        addr = (t.get("agents") or {}).get(role) if role else None
+        out.append({"key": key, "label": label, "ms": steps[i]["ms"], "rounds": steps[i]["visits"],
+                    "state": "current" if i == cur else "done" if (i < cur if cur >= 0 else steps[i]["visits"]) else "todo",
+                    "who": (t.get("robots") or {}).get(role) if role else None, "role": role, "addr": addr,
+                    "running": bool(addr and live is not None and bot_running(addr, live))})
+    return {"id": t["id"], "title": t.get("title") or "", "url": t.get("url"), "stage": stage,
+            "label": info.get("label", stage), "in_ms": in_ms, "hold": hold, "hold_kind": kind,
+            "steps": out, "prs": t.get("prs") or [], "blockers": waits}
+
+
+def timeline_of(h, ledger, st):
+    """A project's milestones in order, each with its tickets counted by where they are on the track
+    (todo, build, alpha, approval, beta, release, shipped), its captain, and the project's totals."""
+    led = {t["id"]: t for t in ledger}
+    step_of = lambda ph: next((x[0] for x in TRACK if ph in x[2]), None)
+    keys = ["todo"] + [x[0] for x in TRACK]
+    order = [m["name"] for m in h.get("milestones") or []]
+    for x in h.get("tickets") or []:
+        if x.get("milestone") and x["milestone"] not in order:
+            order.append(x["milestone"])
+    mils = {n: {"name": n, "counts": {k: 0 for k in keys}, "total": 0,
+                "captain": (h.get("captain_names") or {}).get(n)} for n in order}
+    total = {k: 0 for k in keys}
+    for x in h.get("tickets") or []:
+        if x.get("type") in ("canceled", "duplicate"):
+            continue
+        t = led.get(x["id"]) or {}
+        stage = t.get("paused_from") if t.get("stage") == "paused" else t.get("stage")
+        k = "shipped" if x.get("done") else step_of(st.get(stage, {}).get("phase")) or "todo"
+        m = mils.get(x.get("milestone"))
+        if m:
+            m["counts"][k] += 1
+            m["total"] += 1
+        total[k] += 1
+    ms = [m for m in mils.values() if m["total"]]
+    return {"project": h.get("project"), "phase": h.get("phase"), "paused": bool(h.get("paused")),
+            "counts": total, "total": sum(total.values()), "milestones": ms}
+
+
+def cmd_timeline(args):
+    """timeline PROJECT             the project's milestones and where their tickets are (JSON)"""
+    if not args:
+        die('usage: pipe timeline "Project"')
+    h = read_hive(" ".join(args)) or die(f"no project {' '.join(args)}")
+    print(json.dumps(timeline_of(h, all_tickets(), stages()), indent=1))
+
+
+def cmd_track(args):
+    """track ID                      the ticket's pipeline track (JSON): steps, time, rounds, crew, what's holding it"""
+    if not args:
+        die("usage: pipe track PLAT-123")
+    print(json.dumps(track_of(read(norm_id(args[0])), stages(), live_terminals()), indent=1))
+
+
+def cmd_open(args):
+    """open ID                       open a ticket's window in Herdr (its pipeline, crew, PRs)"""
+    if not args:
+        die("usage: pipe open PLAT-123")
+    tid = norm_id(args[0])
+    out = os.path.join(ROOT, "open.json")
+    with open(out + ".tmp", "w") as f:
+        json.dump({"id": tid, "at": int(time.time() * 1000)}, f)
+    os.replace(out + ".tmp", out)
+    subprocess.run(["open", "-a", "Herdr"], capture_output=True)
+    print(json.dumps({"opening": tid}))
+
+
+def pr_status(url):
+    """A PR on GitHub: merged / open / closed, its review decision, and its checks (passing, failing,
+    running). None when gh can't read it."""
+    r = subprocess.run(["gh", "pr", "view", url, "--json", "state,reviewDecision,mergedAt,isDraft,statusCheckRollup,mergeable"],
+                       capture_output=True, text=True, timeout=60)
+    if r.returncode != 0:
+        return None
+    d = json.loads(r.stdout)
+    runs = d.get("statusCheckRollup") or []
+    concl = [str(c.get("conclusion") or c.get("state") or "").upper() for c in runs]
+    pending = [c for c in runs if str(c.get("status") or "").upper() in ("IN_PROGRESS", "QUEUED", "PENDING")]
+    checks = ("failing" if any(x in ("FAILURE", "ERROR", "TIMED_OUT", "CANCELLED") for x in concl)
+              else "running" if pending else "passing" if runs else "none")
+    return {"url": url, "state": d.get("state", "").lower(), "review": (d.get("reviewDecision") or "").lower() or None,
+            "merged_at": d.get("mergedAt"), "draft": d.get("isDraft"), "checks": checks,
+            "conflict": (d.get("mergeable") or "").upper() == "CONFLICTING"}
+
+
+def recheck_verdict(prs):
+    """What the PRs to main say about a ticket awaiting approval. Pure.
+    merged: all merged · changes: a reviewer asked for changes · approved: all approved, not merged ·
+    failing: checks red · waiting: still on reviews."""
+    if not prs:
+        return "no-pr"
+    if all(p["state"] == "merged" for p in prs):
+        return "merged"
+    live = [p for p in prs if p["state"] != "merged"]
+    if any(p["review"] == "changes_requested" for p in live):
+        return "changes"
+    if any(p.get("conflict") for p in live):
+        return "conflict"
+    if any(p["checks"] == "failing" for p in live):
+        return "failing"
+    if all(p["review"] == "approved" for p in live):
+        return "approved"
+    return "waiting"
+
+
+RECHECK_MOVE = {"merged": "deploying-beta", "approved": "ready-to-merge", "changes": "changes-requested"}
+
+
+def cmd_recheck(args):
+    """recheck [ID…] [--dry]         ask GitHub about every ticket awaiting approval (or these) and move it along:
+                                   merged → deploying main → beta, approved → ready to merge, changes requested → changes"""
+    dry = "--dry" in args
+    want = {norm_id(a) for a in args if not a.startswith("--")}
+    st, live, out = stages(), live_terminals(), []
+    for t in all_tickets():
+        stage = t.get("paused_from") if t.get("stage") == "paused" else t.get("stage")
+        if st.get(stage, {}).get("phase") != "approval" or (want and t["id"] not in want):
+            continue
+        urls = [p["url"] for p in t.get("prs") or [] if p.get("base") in ("main", "master") and "infra-application" not in p["url"]]
+        prs = [x for x in (pr_status(u) for u in urls) if x]
+        verdict = recheck_verdict(prs) if len(prs) == len(urls) else "unknown"
+        waiting = blockers_of(t) if verdict in ("approved", "waiting") else []
+        to = RECHECK_MOVE.get(verdict)
+        if verdict == "approved" and waiting:
+            verdict, to = "blocked", "blocked-by-release"   # approved, but what it depends on isn't out
+        moved = bool(to and to != stage)
+        paused = t.get("stage") == "paused"
+        if moved and not dry:
+            note = {"merged": "PRs to main merged (recheck)", "approved": "PRs to main approved (recheck)",
+                    "changes": "a reviewer asked for changes (recheck)",
+                    "blocked": "approved, but waiting for " + ", ".join(b["id"] for b in waiting) + " to release"}[verdict]
+            with ticket(t["id"]) as k:
+                if paused:
+                    k["paused_from"] = to   # it resumes where it really is
+                    k.setdefault("history", []).append({"stage": "paused", "at": now(), "note": f"{note}; resumes at {to}"})
+                else:
+                    set_stage(k, to, note)
+            shep = (t.get("agents") or {}).get("shepherd")
+            if not paused and shep and bot_running(shep, live):
+                hc("send", shep, {"merged": f"Board recheck: {t['id']}'s PRs to main are merged. It's at deploying main → beta now; carry on from there.",
+                                  "approved": f"Board recheck: {t['id']}'s PRs to main are approved. It's at ready to merge (Dylan merges).",
+                                  "changes": f"Board recheck: a reviewer asked for changes on {t['id']}'s PR to main. It's at changes requested; address them.",
+                                  "blocked": f"Board recheck: {t['id']} is approved but must not merge until " + ", ".join(f"{b['id']} ({b['label']})" for b in waiting)
+                                             + " are released. It's at blocked until others release; it moves on by itself when they are."}[verdict])
+        out.append({"id": t["id"], "verdict": verdict, "from": stage, "to": to if moved else None, "paused": paused, "blockers": waiting,
+                    "prs": prs, "checked_at": now()})
+    # A dry check is saved too (what GitHub says, and where each ticket would move), so the notch can
+    # show it; only a real one moves tickets. A check of some tickets keeps the others' last result.
+    path = os.path.join(ROOT, "recheck.json")
+    try:
+        prev = {x["id"]: x for x in json.load(open(path)).get("tickets", [])} if want else {}
+    except (OSError, json.JSONDecodeError):
+        prev = {}
+    prev.update({x["id"]: x for x in out})
+    with open(path + ".tmp", "w") as f:
+        json.dump({"at": now(), "dry": dry, "tickets": list(prev.values())}, f, indent=1)
+    os.replace(path + ".tmp", path)
+    print(json.dumps(out, indent=1))
+
+
+EXPLAIN = os.path.join(ROOT, "explain")
+EXPLAIN_PROMPT = """You are explaining a pull request to Dylan, who must decide whether to approve and merge it.
+Ticket {id}: {title}
+{ticket_note}
+Below are the PRs (title, description, files, diff). Reply with ONLY a JSON object, no prose around it:
+{{"summary": "2-3 plain sentences: what this changes and why, for someone who hasn't read the code",
+  "changes": [{{"area": "short area name (a service, module or layer)", "what": "one sentence on what changed there"}}],
+  "risks": ["anything that could break, or needs care when merging or releasing (migrations, flags, ordering, breaking API)"],
+  "verify": ["how to check it works, concretely"],
+  "size": "small | medium | large",
+  "risk": {{"level": "low | medium | high", "why": "one sentence"}}}}
+Risk: low = purely additive (new optional fields, new endpoints or files, new behaviour behind a flag or only on a
+new path, tests or docs) with every existing path unchanged; medium = existing behaviour changes but contained (one
+service, covered by tests, easy to roll back); high = migrations or data changes, removed or renamed fields or APIs
+others use, auth, payments, money or anything shared across services, or a release order that must hold. When unsure,
+pick the higher level.
+Be brief: summary under 60 words; changes 3-6 items; risks and verify at most 4 items each, every item one
+sentence under 25 words, the most important first. Skip lockfiles and generated code. Empty lists are fine.
+
+{prs}"""
+
+
+def explain_of(t, force=False):
+    """A plain breakdown of the ticket's PRs to main, written by Claude from the diff, cached against the
+    PRs' head commits (a new push makes a new one)."""
+    urls = [p["url"] for p in t.get("prs") or [] if p.get("base") in ("main", "master") and "infra-application" not in p["url"]]
+    urls = urls or [p["url"] for p in t.get("prs") or [] if "infra-application" not in p["url"]]
+    if not urls:
+        return {"id": t["id"], "error": "no PR recorded on this ticket"}
+    prs, parts = [], []
+    for u in urls:
+        r = subprocess.run(["gh", "pr", "view", u, "--json", "title,body,headRefOid,additions,deletions,changedFiles,files,state"],
+                           capture_output=True, text=True, timeout=60)
+        if r.returncode != 0:
+            continue
+        d = json.loads(r.stdout)
+        files = [{"path": f["path"], "add": f["additions"], "del": f["deletions"]} for f in d.get("files") or []]
+        prs.append({"url": u, "title": d.get("title"), "head": d.get("headRefOid"), "add": d.get("additions"), "del": d.get("deletions"),
+                    "files": files, "state": (d.get("state") or "").lower()})
+        diff = subprocess.run(["gh", "pr", "diff", u], capture_output=True, text=True, timeout=60).stdout
+        listing = ", ".join(f"{f['path']} (+{f['add']} -{f['del']})" for f in files[:60])
+        parts.append(f"## PR {u}\nTitle: {d.get('title')}\nDescription:\n{(d.get('body') or '')[:3000]}\n"
+                     f"Files: {listing}\nDiff:\n{diff[:30000]}")
+    if not prs:
+        return {"id": t["id"], "error": "couldn't read the PRs on GitHub"}
+    key = "-".join((p["head"] or "")[:10] for p in prs)
+    os.makedirs(EXPLAIN, exist_ok=True)
+    path = os.path.join(EXPLAIN, f"{t['id']}.json")
+    try:
+        cached = json.load(open(path))
+        if cached.get("key") == key and not force and not cached.get("error"):
+            return cached
+    except (OSError, json.JSONDecodeError):
+        pass
+    prompt = EXPLAIN_PROMPT.format(id=t["id"], title=t.get("title") or "", ticket_note=f"Note: {t['note']}" if t.get("note") else "",
+                                   prs="\n\n".join(parts))
+    r = subprocess.run([*BOT[:1], "-p", "--model", "sonnet", "--settings", BOT[-1], "--output-format", "text"],
+                       input=prompt, capture_output=True, text=True, timeout=240)
+    out = {"id": t["id"], "key": key, "at": now(), "prs": prs}
+    m = re.search(r"\{.*\}", r.stdout or "", re.S)
+    try:
+        out.update(json.loads(m.group(0)) if m else {})
+    except json.JSONDecodeError:
+        m = None
+    if not m:
+        out["error"] = "Claude didn't give a breakdown: " + ((r.stderr or r.stdout or "").strip()[:200] or "no output")
+    with open(path + ".tmp", "w") as f:
+        json.dump(out, f, indent=1)
+    os.replace(path + ".tmp", path)
+    risk = out.get("risk") if isinstance(out.get("risk"), dict) else None
+    if risk and risk.get("level") in ("low", "medium", "high"):
+        with ticket(t["id"]) as k:
+            k["risk"] = {"level": risk["level"], "why": risk.get("why", ""), "at": now(), "key": key}
+    return out
+
+
+def cmd_merge(args):
+    """merge ID [--yes]              merge a low-risk ticket's open PRs to main (Dylan's button): only when the
+                                   breakdown rated it low risk, its PRs are approved and green, and nothing blocks it"""
+    if not args:
+        die("usage: pipe merge PLAT-123 --yes")
+    i = norm_id(args[0])
+    t = read(i)
+    urls = [p["url"] for p in t.get("prs") or [] if p.get("base") in ("main", "master") and "infra-application" not in p["url"]]
+    prs = [x for x in (pr_status(u) for u in urls) if x]
+    why = []
+    if (t.get("risk") or {}).get("level") != "low":
+        why.append(f"risk is {(t.get('risk') or {}).get('level') or 'not rated'} (only low-risk tickets merge from here)")
+    if len(prs) != len(urls) or not urls:
+        why.append("couldn't read its PRs to main")
+    open_prs = [p for p in prs if p["state"] == "open"]
+    if any(p["review"] != "approved" for p in open_prs):
+        why.append("not every PR is approved")
+    if any(p["checks"] not in ("passing", "none") for p in open_prs):
+        why.append("checks aren't all green")
+    if any(p.get("conflict") for p in open_prs):
+        why.append("a PR has a merge conflict")
+    waits = blockers_of(t)
+    if waits:
+        why.append("waits for " + ", ".join(b["id"] for b in waits) + " to release")
+    if why or "--yes" not in args:
+        print(json.dumps({"id": i, "merged": [], "ok": not why, "why": why, "would_merge": [p["url"] for p in open_prs]}, indent=1))
+        if why:
+            sys.exit(1)
+        return
+    merged = []
+    for p in open_prs:   # in the order the ticket lists them (a library's PR first)
+        r = subprocess.run(["gh", "pr", "merge", p["url"], "--squash", "--delete-branch"], capture_output=True, text=True, timeout=120)
+        if r.returncode != 0:
+            print(json.dumps({"id": i, "merged": merged, "ok": False, "why": [f"{prName(p['url'])}: {(r.stderr or r.stdout).strip()[:200]}"]}, indent=1))
+            sys.exit(1)
+        merged.append(p["url"])
+    with ticket(i) as k:
+        if k.get("stage") == "paused":
+            k["paused_from"] = "deploying-beta"
+        else:
+            set_stage(k, "deploying-beta", "Low risk: Dylan merged to main from the board")
+    shep = (t.get("agents") or {}).get("shepherd")
+    if shep and bot_running(shep):
+        hc("send", shep, f"Dylan merged {i}'s PRs to main (low risk): {', '.join(prName(u) for u in merged)}. It's at deploying main → beta; carry on from there.")
+    print(json.dumps({"id": i, "merged": merged, "ok": True}, indent=1))
+
+
+def cmd_explain(args):
+    """explain ID [--fresh] [--cached]   a plain breakdown of the ticket's PRs (what changed, by area; risks; how to verify),
+                                   written from the diff and cached until the PRs change. --cached: only what's saved."""
+    ids = [a for a in args if not a.startswith("--")]
+    if not ids:
+        die("usage: pipe explain PLAT-123 [--fresh]")
+    i = norm_id(ids[0])
+    if "--cached" in args:
+        try:
+            print(json.dumps(json.load(open(os.path.join(EXPLAIN, f"{i}.json"))), indent=1))
+        except (OSError, json.JSONDecodeError):
+            print("{}")
+        return
+    print(json.dumps(explain_of(read(i), force="--fresh" in args), indent=1))
+
+
+def prName(url):
+    """'cb-recommendations-handler#281' from a PR link."""
+    m = re.search(r"github\.com/[^/]+/([^/]+)/pull/(\d+)", url)
+    return f"{m.group(1)}#{m.group(2)}" if m else url
+
+
+def pr_problems(url):
+    """What's wrong with an open PR, for a bot to fix: failing checks (name and link), what reviewers
+    asked for (their review and inline comments since), and a conflict with its base."""
+    r = subprocess.run(["gh", "pr", "view", url, "--json", "state,mergeable,statusCheckRollup,reviews,baseRefName,headRefName"],
+                       capture_output=True, text=True, timeout=60)
+    if r.returncode != 0:
+        return None
+    d = json.loads(r.stdout)
+    if (d.get("state") or "").upper() != "OPEN":
+        return {"url": url, "state": d.get("state", "").lower(), "problems": []}
+    out = []
+    for c in d.get("statusCheckRollup") or []:
+        if str(c.get("conclusion") or c.get("state") or "").upper() in ("FAILURE", "ERROR", "TIMED_OUT"):
+            out.append({"kind": "check", "text": f"Check failing: {c.get('name') or c.get('context')}", "link": c.get("detailsUrl") or c.get("targetUrl")})
+    if (d.get("mergeable") or "").upper() == "CONFLICTING":
+        out.append({"kind": "conflict", "text": f"Merge conflict with {d.get('baseRefName')}: rebase or merge {d.get('baseRefName')} into {d.get('headRefName')} and resolve it"})
+    reviews = d.get("reviews") or []
+    asked = [x for x in reviews if x.get("state") == "CHANGES_REQUESTED"]
+    if asked:
+        last = asked[-1]
+        since = last.get("submittedAt") or ""
+        if (last.get("body") or "").strip():
+            out.append({"kind": "review", "text": f"{last['author']['login']} asked for changes: {last['body'].strip()[:1200]}"})
+        m = re.search(r"github\.com/([^/]+/[^/]+)/pull/(\d+)", url)
+        if m:
+            cr = subprocess.run(["gh", "api", f"repos/{m.group(1)}/pulls/{m.group(2)}/comments", "--paginate"], capture_output=True, text=True, timeout=60)
+            try:
+                for c in json.loads(cr.stdout or "[]"):
+                    if (c.get("created_at") or "") >= since[:19] and not c.get("in_reply_to_id"):
+                        out.append({"kind": "review", "text": f"{c['user']['login']} on {c.get('path')}:{c.get('line') or c.get('original_line')}: {c.get('body', '').strip()[:600]}",
+                                    "link": c.get("html_url")})
+            except json.JSONDecodeError:
+                pass
+    return {"url": url, "state": "open", "problems": out}
+
+
+def cmd_fix(args):
+    """fix ID [--note TEXT] [--dry]   get a bot fixing what's wrong with the ticket's open PRs (failing checks, review
+                                   changes, conflicts): its builder if running, else its shepherd, else a new builder"""
+    o, rest = opts(args, ["note"])
+    if not rest:
+        die("usage: pipe fix PLAT-123 [--note \"what Dylan wants\"] [--dry]")
+    i, dry = norm_id(rest[0]), "--dry" in rest
+    t = read(i)
+    urls = [p["url"] for p in t.get("prs") or [] if "infra-application" not in p["url"]]
+    found = [x for x in (pr_problems(u) for u in urls) if x]
+    probs = [(x["url"], p) for x in found for p in x["problems"]]
+    out = {"id": i, "prs": found, "problems": len(probs)}
+    if dry or (not probs and not o.get("note")):
+        out["sent_to"] = None
+        if not probs:
+            out["message"] = "Nothing to fix: no failing checks, change requests or conflicts on its open PRs."
+        print(json.dumps(out, indent=1))
+        return
+    lines = []
+    for u, p in probs:
+        lines.append(f"- [{prName(u)}] {p['text']}" + (f" ({p['link']})" if p.get("link") else ""))
+    task = (f"Dylan asked for the problems on {i}'s PRs to be fixed:\n" + "\n".join(lines)
+            + (f"\n\nDylan's note: {o['note']}" if o.get("note") else "")
+            + "\n\nFix each one on the PR's branch (its worktree), run the checks that failed locally, push, and confirm CI is"
+              " green. Reply to review comments you've addressed. Don't merge. If a problem can't be fixed in this PR (it"
+              " needs another PR released first, a decision, or access you don't have), don't work around it: say what's"
+              f" needed. When done, `pipe hive log` isn't yours; report with `pipe note {i} \"Fixed: …\"` and tell your shepherd.")
+    live = live_terminals()
+    agents = t.get("agents") or {}
+    kind = "review" if any(p["kind"] == "review" for _, p in probs) else "check" if any(p["kind"] == "check" for _, p in probs) else "conflict"
+    stage = {"review": "changes-requested", "check": "ci-failing"}.get(kind)
+    sent = None
+    if agents.get("builder") and bot_running(agents["builder"], live):
+        hc("send", agents["builder"], task)
+        sent = {"role": "builder", "terminal": agents["builder"], "how": "sent to its running builder"}
+    elif agents.get("shepherd") and bot_running(agents["shepherd"], live):
+        hc("send", agents["shepherd"], "Dylan: get these fixed now (start a builder if none is running).\n\n" + task)
+        sent = {"role": "shepherd", "terminal": agents["shepherd"], "how": "sent to its shepherd"}
+    else:
+        trees = t.get("worktrees") or {}
+        cwd = next((trees[r] for r in trees for u, _ in probs if r in u), None) or t.get("worktree") \
+            or os.path.expanduser(config().get("work_dir", "~/Documents/projects/chalkboard"))
+        if agents.get("builder"):
+            with ticket(i) as k:
+                k.get("agents", {}).pop("builder", None)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            cmd_spawn([i, "builder", "--cwd", cwd, task])
+        info = json.loads(buf.getvalue() or "{}")
+        sent = {"role": "builder", "terminal": info.get("terminal"), "robot": info.get("robot"), "how": "started a builder"}
+    with ticket(i) as k:
+        k["fix"] = {"at": now(), "problems": [p["text"] for _, p in probs][:20], "sent_to": sent}
+        if stage and k.get("stage") != "paused" and k.get("stage") != stage:
+            set_stage(k, stage, f"Fixing PR problems ({len(probs)})")
+        elif stage and k.get("stage") == "paused":
+            k["paused_from"] = stage
+    out["sent_to"] = sent
+    print(json.dumps(out, indent=1))
+
+
+RELEASED = ("released", "in-app-release")
+
+
+def blockers_of(t, hives=None, ledger=None):
+    """The tickets this one waits on that aren't released yet: Linear's 'blocked by' (on its project)
+    plus any added by hand (pipe block). Each with where it is."""
+    hives = all_hives() if hives is None else hives
+    led = {x["id"]: x for x in (all_tickets() if ledger is None else ledger)}
+    st = stages()
+    ids, done = list(t.get("blocked_by") or []), set()
+    ignore = set(t.get("ignore_blockers") or [])
+    for h in hives:
+        for x in h.get("tickets") or []:
+            if x.get("done"):
+                done.add(x["id"])
+            if x["id"] == t["id"]:
+                ids += [b for b in x.get("blockedBy") or [] if b not in ids and b not in ignore]
+    out = []
+    for b in ids:
+        k = led.get(b) or {}
+        stage = k.get("paused_from") if k.get("stage") == "paused" else k.get("stage")
+        if stage in RELEASED or (not k and b in done):
+            continue
+        out.append({"id": b, "title": k.get("title") or "", "stage": stage, "label": st.get(stage, {}).get("label", stage or "not started")})
+    return out
+
+
+def cmd_blockers(args):
+    """blockers ID                  what the ticket waits on that isn't released yet (JSON; empty: free to merge)"""
+    if not args:
+        die("usage: pipe blockers PLAT-123")
+    print(json.dumps(blockers_of(read(norm_id(args[0]))), indent=1))
+
+
+def cmd_block(args):
+    """block ID --by OTHER… [--clear]   make a ticket wait for others to release before it merges (beyond Linear's)"""
+    o, rest = opts(args, [], multi=["by", "not"])
+    if not rest:
+        die("usage: pipe block PLAT-1 --by PLAT-2 [--by …] | --not PLAT-3 (Linear's link is wrong) | --clear")
+    i = norm_id(rest[0])
+    with ticket(i) as t:
+        if "--clear" in rest:
+            t.pop("blocked_by", None)
+            t.pop("ignore_blockers", None)
+        if o["by"]:
+            t["blocked_by"] = sorted(set(t.get("blocked_by") or []) | {norm_id(b) for b in o["by"]})
+        if o["not"]:
+            gone = {norm_id(b) for b in o["not"]}
+            t["blocked_by"] = sorted(set(t.get("blocked_by") or []) - gone)
+            t["ignore_blockers"] = sorted(set(t.get("ignore_blockers") or []) | gone)
+    print(json.dumps({"id": i, "blocked_by": read(i).get("blocked_by") or [], "waiting_on": blockers_of(read(i))}))
+
+
+def release_gate():
+    """Tickets held until their blockers release: once every blocker is out, back to ready to merge (and
+    the shepherd hears). Run by sweep."""
+    hives, ledger, live = all_hives(), all_tickets(), None
+    moved = []
+    for t in ledger:
+        held = t.get("stage") == "blocked-by-release" or (t.get("stage") == "paused" and t.get("paused_from") == "blocked-by-release")
+        if not held or blockers_of(t, hives, ledger):
+            continue
+        with ticket(t["id"]) as k:
+            if k.get("stage") == "paused":
+                k["paused_from"] = "ready-to-merge"
+            else:
+                set_stage(k, "ready-to-merge", "Everything it waited on is released")
+        shep = (t.get("agents") or {}).get("shepherd")
+        live = live if live is not None else live_terminals()
+        if t.get("stage") != "paused" and shep and bot_running(shep, live):
+            hc("send", shep, f"Board: everything {t['id']} waited on is released. It's at ready to merge; ask for the merge to main now.")
+        moved.append(t["id"])
+    return moved
+
+
+# Linear's priority (1 urgent … 4 low, 0 none) as points: it breaks ties between equals.
+LINEAR_POINTS = {1: 60, 2: 30, 3: 10, 0: 5, 4: 0}
+PHASE_ORDER = ["todo", "build", "alpha", "approval", "beta", "ready", "preparing", "ship", "releasing", "shipped"]
+
+
+def priorities(hives=None, ledger=None):
+    """Every open ticket's priority, highest first. What it unblocks counts most (everything waiting on
+    it, all the way down), then its milestone (earlier first), Linear's priority, and how close to done
+    it is (releasing it frees the others sooner)."""
+    hives = all_hives() if hives is None else hives
+    led = {x["id"]: x for x in (all_tickets() if ledger is None else ledger)}
+    st = stages()
+    info, waits_on = {}, {}
+    for h in hives:
+        ms = [m["name"] for m in h.get("milestones") or []]
+        for x in h.get("tickets") or []:
+            k = led.get(x["id"]) or {}
+            stage = k.get("paused_from") if k.get("stage") == "paused" else k.get("stage")
+            if x.get("done") or x.get("type") in ("canceled", "duplicate") or stage in RELEASED:
+                continue
+            ignore = set(k.get("ignore_blockers") or [])
+            info[x["id"]] = {"id": x["id"], "title": x.get("title") or k.get("title") or "", "project": h.get("project"),
+                             "milestone": x.get("milestone"), "ms_rank": ms.index(x["milestone"]) if x.get("milestone") in ms else len(ms),
+                             "ms_count": len(ms), "linear": x.get("priority") or 0, "stage": stage,
+                             "phase": st.get(stage, {}).get("phase") or "todo"}
+            waits_on[x["id"]] = [b for b in (x.get("blockedBy") or []) + (k.get("blocked_by") or []) if b not in ignore]
+    blocks = {}
+    for i, bs in waits_on.items():
+        for b in bs:
+            blocks.setdefault(b, set()).add(i)
+
+    def downstream(i, seen):
+        for j in blocks.get(i, ()):
+            if j not in seen and j in info:
+                seen.add(j)
+                downstream(j, seen)
+        return seen
+
+    out = []
+    for i, x in info.items():
+        down = downstream(i, set())
+        direct = sorted(j for j in blocks.get(i, ()) if j in info)
+        score = (100 * len(down) + 3 * (x["ms_count"] - x["ms_rank"]) + LINEAR_POINTS.get(x["linear"], 0)
+                 + 5 * (PHASE_ORDER.index(x["phase"]) if x["phase"] in PHASE_ORDER else 0))
+        out.append({**x, "score": score, "unblocks": len(down), "unblocks_ids": sorted(down), "blocks": direct,
+                    "critical": bool(down), "waits_on": waits_on.get(i, [])})
+    out.sort(key=lambda x: (-x["score"], x["id"]))
+    for n, x in enumerate(out, 1):
+        x["rank"] = n
+    return out
+
+
+def save_priorities(pr=None):
+    pr = priorities() if pr is None else pr
+    path = os.path.join(ROOT, "priority.json")
+    with open(path + ".tmp", "w") as f:
+        json.dump({"at": now(), "tickets": {x["id"]: {k: x[k] for k in ("rank", "score", "unblocks", "unblocks_ids", "blocks", "critical")}
+                                            for x in pr}}, f, indent=1)
+    os.replace(path + ".tmp", path)
+    return pr
+
+
+def cmd_priority(args):
+    """priority [PROJECT] [--json]   open tickets by priority: what each unblocks (all the way down) first, then its
+                                   milestone, Linear's priority, and how close to done it is"""
+    pr = save_priorities()
+    name = " ".join(a for a in args if a != "--json")
+    if name:
+        pr = [x for x in pr if x["project"] == name]
+    if "--json" in args:
+        print(json.dumps(pr, indent=1))
+        return
+    for x in pr:
+        print(f"{x['rank']:>3}. {x['id']:<10} {'⚡' if x['critical'] else ' '} unblocks {x['unblocks']:<2} "
+              f"{(x['milestone'] or '—').split(':')[0]:<4} {x['stage'] or 'not started':<22} {x['title'][:60]}")
+
+
+def cmd_approvals(args):
+    """approvals                    tickets awaiting approval, oldest wait first (JSON), for the notch"""
+    print(json.dumps(approval_items(), indent=1))
+
+
+def cmd_answer(args):
+    """answer KEY TEXT              answer an inbox item as the board does: KEY from pipe inbox (t:ID, h:PROJECT);
+                                   for a permission, TEXT is allow or deny (a key press in the bot's session)"""
+    if len(args) < 2:
+        die('usage: pipe answer t:PLAT-1 "Approve" | h:"Project" "Approve" | t:PLAT-1 allow|deny')
+    key, text = args[0], " ".join(args[1:])
+    item = next((x for x in inbox_items() if x["key"] == key), None) or die(f"nothing waiting for {key}")
+    frm, live = item.get("from"), set(live_terminals())
+    if item["kind"] == "permission":
+        if not (frm and bot_running(frm, live)):
+            die("that bot isn't running; reopen it first")
+        hc("keys", frm, "enter" if text.lower().startswith("allow") else "esc")
+        cmd_clear([item["id"]])
+    elif item["kind"] == "hive":
+        if frm and bot_running(frm, live):
+            hc("send", frm, f'Dylan\'s answer to "{item["text"]}": {text}')
+        with locked():
+            h = read_hive(item["id"])
+            h.pop("needs", None)
+            h.setdefault("log", []).append({"at": now(), "text": f"Dylan: {text} ({item['text']})", "phase": h.get("phase", "building")})
+            write_hive(h)
+    else:
+        if frm and bot_running(frm, live):
+            hc("send", frm, f'Dylan\'s answer to "{item["text"]}": {text}')
+        cmd_clear([item["id"]])
+    print(json.dumps({"answered": key, "with": text}))
+
+
+def cmd_whoami(args):
+    """whoami [TERMINAL]           which Hive bot runs in a terminal (default: $HC_TERMINAL_ID), as JSON:
+                                   its name, job, ticket or project and a one-line title ("Gandalf · PLAT-1099")"""
+    addr = args[0] if args else os.environ.get("HC_TERMINAL_ID")
+    if not addr:
+        print("{}")
+        return
+    for n in sorted(os.listdir(PROJECTS)) if os.path.isdir(PROJECTS) else []:
+        if n.endswith(".json"):
+            try:
+                h = json.load(open(os.path.join(PROJECTS, n)))
+            except (OSError, json.JSONDecodeError):
+                continue
+            short = h.get("project", "").split(":")[0]
+            if h.get("lead") == addr:
+                print(json.dumps({"role": "queen", "name": h.get("queen") or "Queen", "project": h.get("project"),
+                                  "title": f"{h.get('queen') or 'Queen'} · {short}"}))
+                return
+            for r in h.get("research") or []:
+                if r.get("addr") == addr:
+                    print(json.dumps({"role": "scout", "name": r["scout"], "project": h.get("project"), "research": r["id"],
+                                      "title": f"{r['scout']} · {short}"}))
+                    return
+            for ms, a in (h.get("captains") or {}).items():
+                if a == addr:
+                    name = (h.get("captain_names") or {}).get(ms, "Captain")
+                    print(json.dumps({"role": "captain", "name": name, "project": h.get("project"), "milestone": ms,
+                                      "title": f"{name} · {ms.split(':')[0]} {short}"}))
+                    return
+    for t in all_tickets():
+        for role, a in (t.get("agents") or {}).items():
+            if a == addr:
+                name = (t.get("robots") or {}).get(role) or role.title()
+                print(json.dumps({"role": role, "name": name, "ticket": t["id"], "title": f"{name} · {t['id']}"}))
+                return
+    print("{}")
+
+
+def cmd_session(args):
+    """session (--ticket ID --role R | --project NAME) --id SESSION [--cwd DIR]   remember a bot's Claude session (the hook does this)"""
+    o, rest = opts(args, ["ticket", "role", "project", "id", "cwd", "research"])
+    if not o.get("id"):
+        die("usage: pipe session --ticket ID --role R --id SESSION [--cwd DIR]")
+    rec = {"id": o["id"], "at": now(), **({"cwd": o["cwd"]} if o.get("cwd") else {})}
+    if o.get("research"):
+        h0, _ = find_research(o["research"])
+        h0 or die(f"no research {o['research']!r}")
+        with locked():
+            h = read_hive(h0["project"])
+            r = next(x for x in h["research"] if x["id"] == o["research"])
+            if (r.get("session") or {}).get("id") != o["id"]:
+                r["session"] = rec
+                write_hive(h)
+    elif o.get("project"):
+        with locked():
+            h = read_hive(o["project"]) or die(f"no hive named {o['project']!r}")
+            if (h.get("lead_session") or {}).get("id") != o["id"]:
+                h["lead_session"] = rec
+                write_hive(h)
+    else:
+        i = norm_id(o.get("ticket") or die("--ticket or --project"))
+        role = o.get("role") or die("--role")
+        with ticket(i) as t:
+            cur = (t.setdefault("sessions", {}).get(role) or {})
+            if cur.get("id") != o["id"] or (o.get("cwd") and cur.get("cwd") != o["cwd"]):
+                t["sessions"][role] = {**cur, **rec}
+    print("ok")
 
 
 def claude_session_of(address):
@@ -570,6 +1466,7 @@ def cmd_spawn(args):
     # herdr-core starts programs without the user's shell setup (claude, gh and nvm's node live
     # on PATH only after ~/.zshrc), so bots start through an interactive login zsh.
     shell = ["zsh", "-lic", 'exec "$@"', "zsh"]
+    room_for_bot("another bot")
     r = hc("run", "--bg", "--json", "--name", name, "--cwd", os.path.expanduser(o["cwd"]), *labels, *shell, *BOT, first)
     if r.returncode != 0:
         die((r.stderr or r.stdout).strip() or "hc run failed")
@@ -585,6 +1482,34 @@ def cmd_spawn(args):
         t["sessions"][role]["cwd"] = os.path.expanduser(o["cwd"])
     fm = info.get("first_message") or {}
     print(json.dumps({"ticket": i, "role": role, "terminal": address, "robot": robot, "task_sent": fm.get("sent", True)}))
+
+
+_RUNNING = None
+
+
+def room_for_bot(what):
+    """Refuse to start another bot while the Mac is short of memory (guard's health.json, if fresh) or
+    when max_bots are already running. PIPE_FORCE=1 overrides (Dylan's call)."""
+    if os.environ.get("PIPE_FORCE"):
+        return
+    try:
+        h = json.load(open(os.path.join(ROOT, "health.json")))
+        fresh = time.time() - time.mktime(time.strptime(h["at"], "%Y-%m-%dT%H:%M:%S")) < 180
+    except (OSError, ValueError, KeyError, json.JSONDecodeError):
+        h, fresh = {}, False
+    if fresh and h.get("level") in ("tight", "critical"):
+        die(f"not starting {what}: memory is {h['level']} ({h.get('free_pct')}% free, {h.get('swap_gb')} GB swap). "
+            "Try again when the guard says ok (guard status), or PIPE_FORCE=1 to start it anyway.")
+    cap = config().get("max_bots", 12)
+    global _RUNNING
+    if _RUNNING is None:  # bots actually running Claude (a leftover shell doesn't count), counted once per command
+        live = set(live_terminals())
+        _RUNNING = sum(1 for a in {a for t in all_tickets() for a in (t.get("agents") or {}).values()} if bot_running(a, live))
+    running = _RUNNING
+    _RUNNING += 1  # this one is about to start
+    if running >= cap:
+        die(f"not starting {what}: {running} bots are already running (max_bots {cap} in config.json). "
+            "Retire finished ones, or PIPE_FORCE=1 to start it anyway.")
 
 
 def cmd_kickoff(args):
@@ -604,6 +1529,7 @@ def cmd_kickoff(args):
         write(t)
     shell = ["zsh", "-lic", 'exec "$@"', "zsh"]  # same login shell as cmd_spawn: claude lives on the zshrc PATH
     work = os.path.expanduser(config().get("work_dir", "~/Documents/projects/chalkboard"))  # trusted by Claude Code: no trust prompt
+    room_for_bot(f"a shepherd for {i}")
     r = hc("run", "--bg", "--json", "--outlive-parent", "--name", i.lower(), "--cwd", work, *shell, *BOT, f"/shepherd {i}")
     if r.returncode != 0:
         die((r.stderr or r.stdout).strip() or "hc run failed")
@@ -634,9 +1560,177 @@ def cmd_retire(args):
         if cwd:
             s.setdefault("cwd", cwd)
         t["agents"].pop(role, None)
+    print(f"{i}: {role} retired ({addr}{', session ' + sid if sid else ''})", flush=True)
     if not keep:
-        hc("kill", addr)
-    print(f"{i}: {role} retired ({addr}{', session ' + sid if sid else ''})")
+        hc("kill", addr)  # a bot retiring itself ends here
+
+
+def cmd_sweep(args):
+    """sweep [--dry]                retire every bot still running on a finished ticket (released, in the app train)"""
+    dry = "--dry" in args
+    if not dry:
+        for i in release_gate():
+            print(f"{i}: its blockers are released → ready to merge")
+        save_priorities()
+        # A Herdr update can undo the chat pane's fix (patch-chat): re-apply it, quietly.
+        subprocess.run([os.path.join(os.path.dirname(os.path.realpath(__file__)), "patch-chat")], capture_output=True, timeout=20)
+    live = live_terminals()
+    me = os.environ.get("HC_TERMINAL_ID")
+    for t in all_tickets():
+        if t.get("stage") not in ("released", "in-app-release"):
+            continue
+        # In the app train the release captain may still be shepherding the build out: leave release.
+        roles = [r for r, a in (t.get("agents") or {}).items() if a in live and a != me
+                 and not (t["stage"] == "in-app-release" and r == "release")]
+        for r in roles:
+            print(f"{t['id']}: retire {r} ({t['agents'][r]})")
+            if not dry:
+                cmd_retire([t["id"], r])
+
+
+def resume_in(addr, cwd, sid, first, name):
+    """Run Claude with a saved session: typed into its leftover shell when the terminal is still
+    there (same address and tab), else in a new terminal. Returns the address."""
+    cmd = [*BOT, "--resume", sid, first] if sid else [*BOT, first]
+    if addr and addr in live_terminals() and is_shell(addr):
+        # Clear whatever is half-typed at the prompt first (messages sent to a bare shell can leave it
+        # inside an unfinished quote), then run Claude there.
+        hc("keys", addr, "ctrl+c")
+        time.sleep(0.3)
+        hc("keys", addr, "ctrl+c")
+        time.sleep(0.3)
+        hc("send", addr, f"cd {shlex.quote(cwd)} && " + " ".join(shlex.quote(x) for x in cmd))
+        return addr
+    shell = ["zsh", "-lic", 'exec "$@"', "zsh"]
+    r = hc("run", "--bg", "--json", "--outlive-parent", "--name", name[:32], "--cwd", cwd, *shell, *cmd)
+    if r.returncode != 0:
+        die((r.stderr or r.stdout).strip() or "hc run failed")
+    return (json.loads(r.stdout or "{}") or {}).get("address")
+
+
+def revive_ticket(i):
+    t = read(i)
+    live = set(live_terminals())
+    work = os.path.expanduser(config().get("work_dir", "~/Documents/projects/chalkboard"))
+    done = []
+    agents = dict(t.get("agents") or {})
+    sessions = t.get("sessions") or {}
+    # The shepherd first: with no saved session it restarts fresh and brings back the rest itself.
+    roles = sorted(set(agents) | ({"shepherd"} if "shepherd" not in agents else set()), key=lambda r: (r != "shepherd", r))
+    for role in roles:
+        addr = agents.get(role)
+        if addr and bot_running(addr, live):
+            continue
+        sess = sessions.get(role) or {}
+        sid = sess.get("id")
+        if not sid and role != "shepherd":
+            continue  # the shepherd restarts these if they're needed
+        room_for_bot(f"{i}'s {role}")
+        first = (f"Dylan reopened you after Herdr restarted: you were {i}'s {role}. Check where things stand "
+                 f"(`pipe show {i}`, git, your PRs) and carry on.") if sid else f"/shepherd {i}"
+        new = resume_in(addr, sess.get("cwd") or (t.get("worktree") if role in ("builder", "qa", "mobile") else work) or work, sid, first, f"{i.lower()}-{role}")
+        with ticket(i) as tt:
+            tt.setdefault("agents", {})[role] = new
+        done.append({"role": role, "terminal": new, "resumed": bool(sid)})
+    return done
+
+
+def cmd_revive(args):
+    """revive ID | --all          reopen a ticket's bots that aren't running (their saved sessions, else a fresh shepherd); --all: every ticket and queen"""
+    if not args:
+        die("usage: pipe revive ID | --all")
+    if args[0] == "--all":
+        out = {"tickets": {}, "queens": {}}
+        for t in all_tickets():
+            if t.get("stage") in ("released", "in-app-release", "paused") or not t.get("agents"):
+                continue
+            try:
+                r = revive_ticket(t["id"])
+            except SystemExit as e:
+                out["stopped"] = f"{t['id']}: {e}"
+                break
+            if r:
+                out["tickets"][t["id"]] = r
+        for n in sorted(os.listdir(PROJECTS)) if os.path.isdir(PROJECTS) else []:
+            if n.endswith(".json") and "stopped" not in out:
+                h = json.load(open(os.path.join(PROJECTS, n)))
+                if h.get("lead") and h.get("phase") != "done" and not bot_running(h["lead"]):
+                    try:
+                        out["queens"][h["project"]] = revive_queen(h["project"])
+                    except SystemExit as e:
+                        out["stopped"] = f"{h['project']}: {e}"
+        print(json.dumps(out, indent=2))
+        return
+    i = norm_id(args[0])
+    r = revive_ticket(i)
+    print(json.dumps({"ticket": i, "revived": r} if r else {"ticket": i, "revived": [], "note": "its bots are running"}))
+
+
+def revive_queen(name):
+    h = read_hive(name) or die(f"no hive named {name!r}")
+    if h.get("lead") and bot_running(h["lead"]):
+        return {"queen": h["lead"], "note": "already running"}
+    room_for_bot(f"{h['project']}'s queen")
+    sess = h.get("lead_session") or {}
+    work = os.path.expanduser(config().get("work_dir", "~/Documents/projects/chalkboard"))
+    first = (f"Dylan reopened you after Herdr restarted: you're the queen of {h['project']}. Run your round."
+             if sess.get("id") else f'/project-lead "{h["project"]}"')
+    addr = resume_in(h.get("lead"), sess.get("cwd") or work, sess.get("id"), first, f"queen-{slug(h['project'])}")
+    with locked():
+        h = read_hive(name)
+        h["lead"] = addr
+        write_hive(h)
+    return {"queen": addr, "resumed": bool(sess.get("id"))}
+
+
+def cmd_revive_queen(args):
+    """revive-queen PROJECT        reopen a project's queen (her saved session, else a fresh one)"""
+    if not args:
+        die('usage: pipe revive-queen "Project"')
+    print(json.dumps(revive_queen(" ".join(args))))
+
+
+def cmd_pause(args):
+    """pause ID [ROLE] [--note WHY]  stop a ticket's bots now (or just ROLE's) and hold the ticket; resume puts it back"""
+    o, rest = opts(args, ["note"])
+    if not rest:
+        die("usage: pipe pause ID [ROLE] [--note WHY]")
+    i, only = norm_id(rest[0]), (rest[1] if len(rest) > 1 else None)
+    live = live_terminals()
+    with ticket(i) as t:
+        bots = {r: a for r, a in (t.get("agents") or {}).items() if a in live and (not only or r == only)}
+        if not only and t.get("stage") != "paused":
+            t["paused_from"] = t.get("stage")
+            set_stage(t, "paused", o.get("note") or "Paused by Dylan", sync=False)
+        t.setdefault("paused_bots", [])
+        t["paused_bots"] = sorted(set(t["paused_bots"]) | set(bots))
+    why = f" ({o['note']})" if o.get("note") else ""
+    for r, a in bots.items():
+        if not bot_running(a, live):
+            continue  # a bare shell: a message would run as a command
+        hc("interrupt", a)  # the stop key: ends what it's doing right now
+        hc("send", a, f"Dylan paused you{why}. Stop: no commands, edits, pushes or messages until a message from Dylan or the board says resume. If you were mid-step, note where you stopped and wait.")
+    print(json.dumps({"ticket": i, "paused": sorted(bots), "stage": "paused" if not only else None}))
+
+
+def cmd_resume(args):
+    """resume ID [--note WHAT]     un-pause a ticket: back to its stage, its bots told to carry on (with WHAT if given)"""
+    o, rest = opts(args, ["note"])
+    if not rest:
+        die("usage: pipe resume ID [--note WHAT]")
+    i = norm_id(rest[0])
+    live = live_terminals()
+    with ticket(i) as t:
+        if t.get("stage") == "paused" and t.get("paused_from"):
+            set_stage(t, t["paused_from"], "Resumed by Dylan", sync=False)
+        t.pop("paused_from", None)
+        bots = [a for r, a in (t.get("agents") or {}).items() if a in live and (r in t.get("paused_bots", []) or not t.get("paused_bots"))]
+        t.pop("paused_bots", None)
+    extra = f" Dylan says: {o['note']}" if o.get("note") else ""
+    for a in bots:
+        if bot_running(a, live):
+            hc("send", a, f"Dylan resumed you. Carry on from where you stopped.{extra}")
+    print(json.dumps({"ticket": i, "resumed": bots}))
 
 
 def cmd_draft(args):
@@ -834,6 +1928,8 @@ def cmd_project(args):
         plan = plan_project(proj, all_tickets(), state, config().get("project", {}), phase, parse_time(now()))
         plan["project"] = state.get("project", name)  # the hive's own name, even before Linear has it
         plan["slug"] = slug(plan["project"])
+        # Keep what the plan doesn't compute (the queen's saved session, captains' names, …).
+        plan = {**state, **plan}
         tmp = out + ".tmp"
         with open(tmp, "w") as f:
             json.dump(plan, f, indent=2)
@@ -1051,6 +2147,246 @@ def cmd_memory(args):
         die(f"unknown: pipe memory {sub}")
 
 
+def milestone_view(proj, name, ledger, stage_phase, repos_info):
+    """One milestone of a project plan, for its captain: its tickets with their stage, repo, service and
+    PRs, and what's left before it can ship. Pure."""
+    led = {t["id"]: t for t in ledger}
+    out = []
+    for x in proj.get("tickets", []):
+        if x.get("milestone") != name:
+            continue
+        t = led.get(x["id"]) or {}
+        repo = t.get("repo")
+        out.append({"id": x["id"], "title": x["title"], "done": x.get("done"), "linear": x.get("state"), "stage": t.get("stage"),
+                    "phase": stage_phase.get(t.get("stage")), "repo": repo, "service": t.get("service") or (repos_info.get(repo) or {}).get("service"),
+                    "lib": (repos_info.get(repo) or {}).get("flow") == "lib", "prs": t.get("prs", []), "blockedBy": x.get("blockedBy", []),
+                    "tracked": bool(t)})
+    left = [x for x in out if not x["done"]]
+    return {"project": proj.get("project"), "milestone": name, "captain": (proj.get("captains") or {}).get(name),
+            "tickets": out, "left": [x["id"] for x in left],
+            "not_in_beta": [x["id"] for x in left if x["phase"] not in BETA_UP],
+            "ready": bool(left) and all(x["phase"] in BETA_UP for x in left)}
+
+
+def wave_status(wave, ledger, stage_phase, done_ids):
+    """Where a release wave stands, from its tickets: shipped (all out), shipping (one in release),
+    ready (all in beta or later, nothing shipped yet), waiting (some not yet in beta). Pure."""
+    led = {t["id"]: t for t in ledger}
+    ids = [x["ticket"] for x in wave.get("tickets", [])]
+    if not ids:
+        return {"status": "empty", "ready": [], "not_ready": [], "shipped": []}
+    phase = lambda i: "shipped" if i in done_ids else stage_phase.get((led.get(i) or {}).get("stage"))
+    shipped = [i for i in ids if phase(i) == "shipped"]
+    releasing = [i for i in ids if phase(i) in ("preparing", "ship", "releasing")]
+    ready = [i for i in ids if phase(i) in BETA_UP]
+    not_ready = [i for i in ids if i not in ready]
+    status = ("shipped" if len(shipped) == len(ids) else "shipping" if releasing or shipped
+              else "ready" if not not_ready else "waiting")
+    return {"status": status, "ready": ready, "not_ready": not_ready, "shipped": shipped}
+
+
+def cmd_release_plan(args):
+    """release-plan PROJECT [--file PLAN.json] [--approved]   the project's release plan: show it, set it from a file, or mark it approved"""
+    o, rest = opts(args, ["file"])
+    approved = "--approved" in rest
+    rest = [x for x in rest if x != "--approved"]
+    if not rest:
+        die('usage: pipe release-plan "Project" [--file plan.json] [--approved]')
+    name = " ".join(rest)
+    with locked():
+        h = read_hive(name) or die(f"no hive named {name!r}")
+        if o.get("file"):
+            try:
+                plan = json.load(open(os.path.expanduser(o["file"])))
+            except (OSError, json.JSONDecodeError) as e:
+                die(f"can't read {o['file']}: {e}")
+            known = {x["id"] for x in h.get("tickets", [])}
+            waves = plan.get("waves") or die("a release plan needs waves: [{name, why, tickets: [{ticket, service}], ...}]")
+            seen = []
+            for w in waves:
+                if not w.get("name") or not w.get("tickets"):
+                    die("every wave needs a name and tickets")
+                for x in w["tickets"]:
+                    if known and x.get("ticket") not in known:
+                        die(f"{x.get('ticket')} isn't a ticket in {h['project']}")
+                    if x.get("ticket") in seen:
+                        die(f"{x['ticket']} is in two waves; a ticket ships once")
+                    seen.append(x["ticket"])
+            prev = h.get("release_plan") or {}
+            plan["version"] = (prev.get("version") or 0) + 1
+            plan["updated"] = now()
+            plan["approved"] = None
+            h["release_plan"] = plan
+            h.setdefault("log", []).append({"at": now(), "text": f"Release plan v{plan['version']}: {len(waves)} waves", "phase": h.get("phase", "building")})
+        if approved:
+            if not h.get("release_plan"):
+                die("no release plan to approve")
+            h["release_plan"]["approved"] = now()
+        if o.get("file") or approved:
+            write_hive(h)
+    plan = h.get("release_plan")
+    if not plan:
+        print("{}")
+        return
+    phase = {k: v.get("phase") for k, v in stages().items()}
+    done = {x["id"] for x in h.get("tickets", []) if x.get("done")}
+    led = all_tickets()
+    out = dict(plan)
+    out["waves"] = [{**w, **wave_status(w, led, phase, done)} for w in plan["waves"]]
+    print(json.dumps(out, indent=2))
+
+
+def cmd_milestone(args):
+    """milestone PROJECT MILESTONE [--captain T]   one milestone for its captain (JSON); --captain records it"""
+    o, rest = opts(args, ["captain"])
+    if len(rest) < 2:
+        die('usage: pipe milestone "Project" "M1: …" [--captain TERMINAL]')
+    name, ms = rest[0], " ".join(rest[1:])
+    with locked():
+        h = read_hive(name)
+        if not h:
+            die(f"no hive named {name!r}")
+        match = next((m for m in [x.get("name") for x in h.get("milestones", [])] if m == ms or m.split(":")[0] == ms), None)
+        if not match:
+            die(f"no milestone {ms!r} in {h['project']!r}")
+        if o.get("captain"):
+            h.setdefault("captains", {})[match] = o["captain"]
+            write_hive(h)
+    phase = {k: v.get("phase") for k, v in stages().items()}
+    print(json.dumps(milestone_view(h, match, all_tickets(), phase, repos()), indent=2))
+
+
+def cmd_captain(args):
+    """captain PROJECT MILESTONE    start the milestone's captain (the queen does, once it's all in beta)"""
+    if len(args) < 2:
+        die('usage: pipe captain "Project" "M1: …"')
+    name, ms = args[0], " ".join(args[1:])
+    h = read_hive(name) or die(f"no hive named {name!r}")
+    match = next((m["name"] for m in h.get("milestones", []) if m["name"] == ms or m["name"].split(":")[0] == ms), None) or die(f"no milestone {ms!r}")
+    cur = (h.get("captains") or {}).get(match)
+    if cur and cur in live_terminals():
+        die(f"{match} already has a captain ({cur})")
+    shell = ["zsh", "-lic", 'exec "$@"', "zsh"]
+    work = os.path.expanduser(config().get("work_dir", "~/Documents/projects/chalkboard"))
+    tag = f"cap-{slug(h['project'])[:16]}-{slug(match.split(':')[0])}"[:32].strip("-")
+    room_for_bot(f"a captain for {match}")
+    r = hc("run", "--bg", "--json", "--outlive-parent", "--name", tag, "--cwd", work, *shell, *BOT, f'/milestone-captain "{h["project"]}" "{match}"')
+    if r.returncode != 0:
+        die((r.stderr or r.stdout).strip() or "hc run failed")
+    try:
+        term = (json.loads(r.stdout) or {}).get("address")
+    except json.JSONDecodeError:
+        term = None
+    with locked():
+        h = read_hive(name)
+        names = h.setdefault("captain_names", {})
+        if match not in names:
+            used = set(names.values())
+            names[match] = next((c for c in CAPTAINS if c not in used), None) or die("every captain name is in use; add more to CAPTAINS")
+        if term:
+            h.setdefault("captains", {})[match] = term
+        write_hive(h)
+    print(json.dumps({"milestone": match, "captain": term, "name": h["captain_names"][match]}))
+
+
+def all_hives():
+    out = []
+    for n in sorted(os.listdir(PROJECTS)) if os.path.isdir(PROJECTS) else []:
+        if n.endswith(".json"):
+            try:
+                out.append(json.load(open(os.path.join(PROJECTS, n))))
+            except (OSError, json.JSONDecodeError):
+                pass
+    return out
+
+
+def find_research(rid):
+    """The project and research entry for a research id (proj-slug-rN)."""
+    for h in all_hives():
+        for r in h.get("research") or []:
+            if r["id"] == rid:
+                return h, r
+    return None, None
+
+
+def cmd_scout(args):
+    """scout PROJECT QUESTION [--ticket ID] [--why TEXT]   send a scout to research one question and report back
+                                   (read-only; it answers with pipe report, then ends). The asker is $HC_TERMINAL_ID."""
+    o, rest = opts(args, ["ticket", "why", "from"])
+    if len(rest) < 2:
+        die('usage: pipe scout "Project" "What does X do today?" [--ticket PLAT-1] [--why "blocks the release plan"]')
+    name, question = rest[0], " ".join(rest[1:])
+    h = read_hive(name) or die(f"no hive named {name!r}")
+    live = live_terminals()
+    running = [r for r in h.get("research") or [] if r.get("status") == "running" and r.get("addr") and bot_running(r["addr"], live)]
+    cap = config().get("max_scouts", 3)
+    if len(running) >= cap:
+        die(f"{len(running)} scouts are already out for {h['project']} (max_scouts {cap}): wait for one to report")
+    room_for_bot("a scout")
+    with locked():
+        h = read_hive(name)
+        rs = h.setdefault("research", [])
+        rid = f"{slug(h['project'])[:14].strip('-')}-r{len(rs) + 1}"
+        used = {r.get("scout") for x in all_hives() for r in x.get("research") or [] if r.get("status") == "running"}
+        scout = next((n for n in SCOUTS if n not in used), None) or die("every scout name is out; add more to SCOUTS")
+        entry = {"id": rid, "question": question, "ticket": norm_id(o["ticket"]) if o.get("ticket") else None,
+                 "why": o.get("why"), "asked_by": o.get("from") or os.environ.get("HC_TERMINAL_ID"),
+                 "scout": scout, "status": "starting", "asked_at": now()}
+        rs.append(entry)
+        h.setdefault("log", []).append({"at": now(), "text": f"Sent {scout} to research: {question}", "phase": h.get("phase", "building")})
+        write_hive(h)
+    shell = ["zsh", "-lic", 'exec "$@"', "zsh"]
+    work = os.path.expanduser(config().get("work_dir", "~/Documents/projects/chalkboard"))
+    r = hc("run", "--bg", "--json", "--outlive-parent", "--name", f"scout-{rid}"[:32], "--cwd", work, *shell, *BOT, f"/scout {rid}")
+    if r.returncode != 0:
+        with locked():
+            h = read_hive(name)
+            next(x for x in h["research"] if x["id"] == rid)["status"] = "failed"
+            write_hive(h)
+        die((r.stderr or r.stdout).strip() or "hc run failed")
+    term = (json.loads(r.stdout or "{}") or {}).get("address")
+    with locked():
+        h = read_hive(name)
+        x = next(x for x in h["research"] if x["id"] == rid)
+        x.update({"addr": term, "status": "running"})
+        write_hive(h)
+    print(json.dumps({"research": rid, "scout": scout, "terminal": term}))
+
+
+def cmd_report(args):
+    """report RID ANSWER [--source URL]…   a scout's answer: saved on the project, told to whoever asked,
+                                   kept in the project's memory"""
+    o, rest = opts(args, [], multi=["source"])
+    if len(rest) < 2:
+        die('usage: pipe report proj-r1 "The answer, in under 200 words" --source https://…')
+    rid, answer = rest[0], " ".join(rest[1:]).strip()
+    h0, r0 = find_research(rid)
+    if not r0:
+        die(f"no research {rid!r}")
+    with locked():
+        h = read_hive(h0["project"])
+        r = next(x for x in h["research"] if x["id"] == rid)
+        r.update({"status": "done", "answer": answer, "sources": o["source"], "reported_at": now()})
+        h.setdefault("log", []).append({"at": now(), "text": f"{r['scout']} reported: {r['question']}", "phase": h.get("phase", "building")})
+        write_hive(h)
+    add_memory("project", h["project"], "knowledge", f"{r['question']} → {answer[:400]}", ticket=r.get("ticket"))
+    asker = r.get("asked_by") or h.get("lead")
+    if asker and bot_running(asker):
+        hc("send", asker, f'Scout {r["scout"]} reported on "{r["question"]}" ({rid}): {answer[:900]}'
+                          + (f" Sources: {', '.join(o['source'][:5])}" if o["source"] else ""))
+    print(json.dumps({"research": rid, "reported": True, "told": asker}))
+
+
+def cmd_research(args):
+    """research [PROJECT] [ID]       the scouts' questions and answers (one project, or every one; or one by id), JSON"""
+    if args and find_research(args[0])[1]:
+        print(json.dumps(find_research(args[0])[1], indent=1))
+        return
+    hs = [read_hive(" ".join(args))] if args else all_hives()
+    out = [{**r, "project": h["project"]} for h in hs if h for r in h.get("research") or []]
+    print(json.dumps(sorted(out, key=lambda r: r.get("asked_at") or ""), indent=1))
+
+
 def cmd_queen(args):
     """queen ID                     the terminal of the queen leading the ticket's project (empty if none)"""
     if not args:
@@ -1207,6 +2543,121 @@ def cmd_repo(args):
     print(json.dumps(hits, indent=2))
 
 
+SIM = os.path.join(ROOT, "simulator.json")
+SIM_HOURS = 2  # a hold this old is forgotten (a bot that died holding it)
+
+
+def sim_holder():
+    """Who holds the iOS simulator and Metro (port 8081), or None if it's free or the hold went stale."""
+    try:
+        h = json.load(open(SIM))
+    except (OSError, json.JSONDecodeError):
+        return None
+    age = (time.time() * 1000 - (iso_ms(h.get("at")) or 0)) / 3600000
+    if age > SIM_HOURS or (h.get("addr") and h["addr"] not in live_terminals()):
+        return None
+    return h
+
+
+def cmd_sim(args):
+    """sim [take ID [--for WHAT] | free]   the Mac has one iOS simulator and one Metro: take it before
+    using them, free it when done (a dead bot's hold lapses)"""
+    o, rest = opts(args, ["for"])
+    me = os.environ.get("HC_TERMINAL_ID")
+    h = sim_holder()
+    if not rest:
+        print(json.dumps(h or {"free": True}, indent=1))
+        return
+    if rest[0] == "take":
+        if len(rest) < 2:
+            die("usage: pipe sim take ID [--for WHAT]")
+        i = norm_id(rest[1])
+        if h and h.get("addr") != me:
+            die(f"the simulator is in use: {h['ticket']} ({h.get('role') or '?'}, {h.get('for') or 'testing'}) since {h['at']}. "
+                "Wait and try again; don't touch it meanwhile.")
+        t = read(i, must=False) or {}
+        role = next((r for r, a in (t.get("agents") or {}).items() if a == me), None)
+        with open(SIM, "w") as f:
+            json.dump({"ticket": i, "role": role, "addr": me, "for": o.get("for"), "at": now()}, f)
+        print(json.dumps({"ok": True, "ticket": i}))
+    elif rest[0] == "free":
+        if h and me and h.get("addr") not in (me, None) and not os.environ.get("PIPE_FORCE"):
+            die(f"the simulator is {h['ticket']}'s, not yours")
+        with contextlib.suppress(OSError):
+            os.remove(SIM)
+        print(json.dumps({"ok": True}))
+    else:
+        die("usage: pipe sim [take ID | free]")
+
+
+MOBILE_REPO = "taild-mobile"
+
+
+def is_mobile(t):
+    return any(MOBILE_REPO in (p.get("url") or "") for p in t.get("prs") or []) \
+        or MOBILE_REPO in (t.get("worktrees") or {}) or MOBILE_REPO in (t.get("worktree") or "") \
+        or bool(re.search(r"\[mobile\]", t.get("title") or "", re.I))
+
+
+def cmd_mobile_test(args):
+    """mobile-test ID [alpha|beta] [--note TEXT] [--dry]   send a mobile tester to try the app in the iOS
+    simulator: alpha = the ticket's branch built for alpha, beta = main built for beta"""
+    dry = "--dry" in args
+    o, rest = opts([x for x in args if x != "--dry"], ["note"])
+    if not rest:
+        die("usage: pipe mobile-test ID [alpha|beta] [--note TEXT]")
+    i = norm_id(rest[0])
+    t = read(i)
+    st = stages()
+    stage = t.get("paused_from") if t.get("stage") == "paused" else t.get("stage")
+    env = rest[1] if len(rest) > 1 else ("beta" if st.get(stage, {}).get("phase") in ("beta", "ready", "preparing", "ship", "shipped") else "alpha")
+    if env not in ("alpha", "beta"):
+        die("env is alpha or beta (prod is never tested from here)")
+    if not is_mobile(t):
+        die(f"{i} has no {MOBILE_REPO} PR or worktree: mobile testing is for app changes")
+    trees = t.get("worktrees") or {}
+    cwd = trees.get(MOBILE_REPO) or (t.get("worktree") if MOBILE_REPO in (t.get("worktree") or "") else None) \
+        or os.path.expanduser(repos().get(MOBILE_REPO, {}).get("path", "~/Documents/projects/chalkboard/chalkboardHQ/taild-mobile"))
+    prs = [p["url"] for p in t.get("prs") or [] if MOBILE_REPO in (p.get("url") or "")]
+    what = {"alpha": "the ticket's branch, built with the alpha scheme (taild.alpha, com.alphatalid, alpha's backends)",
+            "beta": "origin/main (with this ticket merged), built with the beta scheme (beta-taild, com.betataild, beta's backends)"}[env]
+    task = (f"Test {i} on {env} in the iOS simulator: {what}. PRs: {', '.join(prs) or 'none listed (see pipe show)'}. "
+            f"Report to {'your shepherd' if (t.get('agents') or {}).get('shepherd') else 'Dylan with pipe need'}: pass or fail, "
+            f"evidence in ~/.claude/pipeline/qa/{i}-{env}.md, and what only a real phone can check.")
+    if o.get("note"):
+        task += f"\n\nDylan: {o['note']}"
+    live = live_terminals()
+    agents = t.get("agents") or {}
+    out = {"ticket": i, "env": env, "cwd": cwd, "task": task}
+    if dry:
+        print(json.dumps(out, indent=1))
+        return
+    if agents.get("mobile") and bot_running(agents["mobile"], live):
+        hc("send", agents["mobile"], task)
+        out["sent_to"] = {"terminal": agents["mobile"], "how": "sent to its running mobile tester"}
+    else:
+        if agents.get("mobile"):
+            with ticket(i) as k:
+                k.get("agents", {}).pop("mobile", None)
+        # It reports to the ticket's shepherd, whoever started it (Dylan from the board, or the shepherd).
+        sh = agents.get("shepherd") if agents.get("shepherd") and bot_running(agents["shepherd"], live) else None
+        prev = os.environ.get("HC_TERMINAL_ID")
+        if sh and not prev:
+            os.environ["HC_TERMINAL_ID"] = sh
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                cmd_spawn([i, "mobile", "--cwd", cwd, task])
+        finally:
+            if sh and not prev:
+                os.environ.pop("HC_TERMINAL_ID", None)
+        info = json.loads(buf.getvalue() or "{}")
+        out["sent_to"] = {"terminal": info.get("terminal"), "robot": info.get("robot"), "how": "started a mobile tester"}
+    with ticket(i) as k:
+        k["mobile_test"] = {"at": now(), "env": env, "sent_to": out["sent_to"]}
+    print(json.dumps(out, indent=1))
+
+
 def cmd_help(args=None):
     print("pipe: the pipeline ledger (~/.claude/pipeline). Commands:\n")
     for name, fn in COMMANDS.items():
@@ -1218,7 +2669,7 @@ def cmd_help(args=None):
 COMMANDS = {
     "stages": cmd_stages, "start": cmd_start, "set": cmd_set, "note": cmd_note, "need": cmd_need,
     "clear": cmd_clear, "field": cmd_field, "pr": cmd_pr, "agent": cmd_agent, "spawn": cmd_spawn,
-    "kickoff": cmd_kickoff, "retire": cmd_retire, "draft": cmd_draft, "copy": cmd_copy, "linear": cmd_linear, "sync": cmd_sync, "digest": cmd_digest, "issue": cmd_issue, "project": cmd_project, "hive": cmd_hive, "config": cmd_config, "memory": cmd_memory, "queen": cmd_queen,
+    "kickoff": cmd_kickoff, "retire": cmd_retire, "draft": cmd_draft, "copy": cmd_copy, "linear": cmd_linear, "sync": cmd_sync, "sweep": cmd_sweep, "pause": cmd_pause, "revive": cmd_revive, "revive-queen": cmd_revive_queen, "alive": cmd_alive, "agents": cmd_agents, "inbox": cmd_inbox, "approvals": cmd_approvals, "recheck": cmd_recheck, "fix": cmd_fix, "priority": cmd_priority, "merge": cmd_merge, "blockers": cmd_blockers, "block": cmd_block, "explain": cmd_explain, "open": cmd_open, "scout": cmd_scout, "sim": cmd_sim, "mobile-test": cmd_mobile_test, "report": cmd_report, "research": cmd_research, "track": cmd_track, "timeline": cmd_timeline, "answer": cmd_answer, "whoami": cmd_whoami, "session": cmd_session, "resume": cmd_resume, "digest": cmd_digest, "milestone": cmd_milestone, "release-plan": cmd_release_plan, "captain": cmd_captain, "issue": cmd_issue, "project": cmd_project, "hive": cmd_hive, "config": cmd_config, "memory": cmd_memory, "queen": cmd_queen,
     "show": cmd_show, "ls": cmd_ls, "archive": cmd_archive, "repo": cmd_repo, "help": cmd_help,
 }
 

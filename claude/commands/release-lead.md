@@ -95,6 +95,15 @@ Use the same base, branch naming, PR title and body shape. Repos whose `prod` is
 master: copy what their last release PRs did, and if it isn't clear, `pipe need` Dylan.
 Admin panel: follow `chalkboard:releasing-adminpanel`. Database migrations: `chalkboard:releasing-cb-migrations`.
 
+## Before you cut: blockers
+
+Release in priority order (`pipe priority`): a ticket other tickets wait on goes first, so they can
+merge.
+
+For every ticket you're releasing, run `pipe blockers <ID>`. A ticket whose blockers aren't released
+doesn't ship in this release, unless the blocker ships in the same one, earlier in the order (as a
+library published first). Leave it out, say so in the release message, and tell its shepherd.
+
 ## 4. Cut it
 
 ```sh
@@ -150,8 +159,10 @@ After the release (your Tag Release run, or `ship` reporting back):
 - Released: `pipe set <ID> monitoring` once the prod deploy is live, then
   `pipe spawn <first ID> monitor --cwd <worktree> "Watch <service> in prod after <PR>"` (or watch
   yourself: deploy run, Datadog errors and monitors for 30 minutes).
-- Healthy: `pipe set <ID> released` for each, `pipe draft … --channel eng-release` with the result,
-  retire the monitor, and stop.
+- Healthy: `pipe set <ID> released` for each (Linear moves to Done by itself), `pipe draft … --channel
+  eng-release` with the result, retire the monitor, then end: retire the ticket's shepherd if it's
+  still running (`pipe retire <ID> shepherd`), tell the milestone captain or queen it shipped, and
+  last, retire yourself: `pipe retire <first ID> release`. That closes your session; don't wait on.
 - Errors tied to the release: `pipe set <ID> escalated`, `pipe need <ID> "<what, links>; revert?"
   --option Revert --option "Keep watching"`. Only revert on Dylan's answer.
 
@@ -165,3 +176,8 @@ Tag repos (cb-backoffice): Tag Release only promotes the image and tags; prod ro
 bot's `chore(flux): update <service> image tag` PR in infra-application is approved and merged.
 Record that PR (`pipe pr <ID> <url> --kind release`) and tell Dylan it needs a review; the prod
 GitHub deployment only appears after it merges.
+
+## Paused
+
+"Dylan paused you" means stop at once: finish nothing, run nothing, send nothing, until "Dylan
+resumed you". A resume may carry a correction from Dylan; it wins over your plan.

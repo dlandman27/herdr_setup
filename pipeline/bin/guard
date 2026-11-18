@@ -1,0 +1,294 @@
+#!/usr/bin/env python3
+"""guard: keeps the pipeline's bots from swamping the Mac. Run by launchd every 20 seconds
+(~/Library/LaunchAgents/com.dylan.hive-guard.plist), on its own, so it works even when Herdr is stuck.
+
+Each run it measures memory, then:
+  ok        nothing to do.
+  tight     tells the bots (once per episode) to hold off on new test runs and dev servers, and asks
+            pipe to start no new bots. A notification for Dylan.
+  critical  stops the heavy programs *the bots started* (test runners, dev servers, type checkers,
+            simulators), biggest first, until memory recovers; if that isn't enough, pauses the
+            lowest-priority tickets (pipe pause). A notification for Dylan with what it did.
+
+It only ever touches processes inside a pipeline bot's terminal (a terminal labelled pipe.ticket):
+never Dylan's own sessions, apps, or the bots' Claude processes themselves.
+
+  guard            one check (what launchd runs)
+  guard --dry      one check, saying what it would do without doing it
+  guard status     the last check (health.json)
+"""
+import json, os, signal, subprocess, sys, time
+
+HOME = os.path.expanduser("~")
+ROOT = os.path.join(HOME, ".claude", "pipeline")
+HEALTH = os.path.join(ROOT, "health.json")
+STATE = os.path.join(ROOT, "guard-state.json")
+LOG = os.path.join(ROOT, "guard.log")
+GB = 1024 ** 3
+
+# Thresholds: free memory % (macOS memorystatus level) and swap in use. macOS never gives swap back
+# until a restart, so swap only counts while it's still growing (SWAP_RISING GB in the last
+# SWAP_WINDOW seconds): old swap with plenty free is not pressure.
+TIGHT = {"free": 25, "swap_gb": 4}
+CRITICAL = {"free": 12, "swap_gb": 8}
+SWAP_RISING = 0.5
+SWAP_WINDOW = 600
+SAMPLES = os.path.join(ROOT, "swap-samples.json")
+# Heavy programs bots start, by what's on their command line. Matched against the full argv.
+HEAVY = [
+    ("test runner", ("jest", "vitest", "jest-worker", "mocha", "playwright", "detox")),
+    ("dev server", ("vite", "metro", "webpack", "next dev", "react-native start", "expo start", "nest start", "nodemon", "ts-node-dev")),
+    ("type check / lint", ("tsc", "eslint", "tsserver")),
+    ("build", ("esbuild", "turbo", "gradle", "xcodebuild", "pod install")),
+    ("simulator", ("Simulator.app", "CoreSimulator", "launchd_sim")),
+]
+NEVER = ("claude", "Herdr", "herdr-core", "zsh", "bash", "sh", "login")
+
+
+def now():
+    return time.strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def log(msg):
+    with open(LOG, "a") as f:
+        f.write(f"{now()} {msg}\n")
+
+
+def sh(*args, timeout=15):
+    try:
+        return subprocess.run(args, capture_output=True, text=True, timeout=timeout).stdout
+    except Exception:
+        return ""
+
+
+def memory():
+    """Free memory %, swap used in GB, and total RAM in GB."""
+    free = int((sh("sysctl", "-n", "kern.memorystatus_level").strip() or "100"))
+    swap = sh("sysctl", "-n", "vm.swapusage")  # total = 2048.00M  used = 1024.00M  free = …
+    used = 0.0
+    try:
+        part = swap.split("used = ")[1].split()[0]
+        used = float(part[:-1]) / (1024 if part.endswith("M") else 1)
+    except Exception:
+        pass
+    total = int(sh("sysctl", "-n", "hw.memsize").strip() or "0") / GB
+    # How much swap grew over the window (from samples every check keeps).
+    t = time.time()
+    try:
+        samples = [x for x in json.load(open(SAMPLES)) if t - x[0] <= SWAP_WINDOW]
+    except Exception:
+        samples = []
+    growth = round(used - min([x[1] for x in samples] + [used]), 2)
+    try:
+        with open(SAMPLES + ".tmp", "w") as f:
+            json.dump(samples + [[t, round(used, 2)]], f)
+        os.replace(SAMPLES + ".tmp", SAMPLES)
+    except Exception:
+        pass
+    return {"free_pct": free, "swap_gb": round(used, 2), "swap_growth_gb": growth, "ram_gb": round(total, 1)}
+
+
+def level(m):
+    # Swap counts while it grows (no growth figure: assume it does).
+    swapping = m.get("swap_growth_gb", SWAP_RISING) >= SWAP_RISING
+    if m["free_pct"] < CRITICAL["free"] or (swapping and m["swap_gb"] >= CRITICAL["swap_gb"]):
+        return "critical"
+    if m["free_pct"] < TIGHT["free"] or (swapping and m["swap_gb"] >= TIGHT["swap_gb"]):
+        return "tight"
+    return "ok"
+
+
+def processes():
+    """Every process: pid → {ppid, rss_mb, argv}."""
+    out = {}
+    for line in sh("ps", "-Ao", "pid=,ppid=,rss=,args=").splitlines():
+        parts = line.split(None, 3)
+        if len(parts) < 4:
+            continue
+        pid, ppid, rss, args = parts
+        out[int(pid)] = {"ppid": int(ppid), "rss_mb": int(rss) // 1024, "argv": args}
+    return out
+
+
+def bot_roots():
+    """The pipeline bots' terminals: pid → {ticket, role, addr}."""
+    roots = {}
+    try:
+        terms = json.loads(sh("hc", "ls") or "{}").get("terminals", [])
+    except json.JSONDecodeError:
+        return roots
+    for t in terms:
+        if t.get("state") != "live":
+            continue
+        try:
+            g = json.loads(sh("hc", "get", t["address"], "--json") or "{}")
+        except json.JSONDecodeError:
+            continue
+        lab = g.get("labels") or {}
+        if not lab.get("pipe.ticket") or not g.get("pid"):
+            continue
+        fg = g.get("foreground") or {}
+        if "claude" not in os.path.basename(str(fg.get("name") or "")).lower() and not any("claude" in str(x) for x in (fg.get("argv") or [])[:1]):
+            continue  # a bare shell (Herdr restarted, bot not reopened): nothing to tell or stop
+        roots[int(g["pid"])] = {"ticket": lab["pipe.ticket"], "role": lab.get("pipe.role"), "addr": t["address"]}
+    return roots
+
+
+def kind_of(argv):
+    a = argv.lower()
+    for kind, words in HEAVY:
+        if any(w.lower() in a for w in words):
+            return kind
+    return None
+
+
+def heavy_bot_processes(procs, roots):
+    """Heavy programs inside bot terminals, biggest first: [{pid, rss_mb, kind, ticket, role, argv}]."""
+    children = {}
+    for pid, p in procs.items():
+        children.setdefault(p["ppid"], []).append(pid)
+    found = []
+    for root, who in roots.items():
+        stack = list(children.get(root, []))
+        while stack:
+            pid = stack.pop()
+            stack.extend(children.get(pid, []))
+            p = procs.get(pid)
+            if not p:
+                continue
+            name = os.path.basename(p["argv"].split()[0]) if p["argv"] else ""
+            if name in NEVER or name.startswith("claude"):
+                continue
+            kind = kind_of(p["argv"])
+            if kind:
+                found.append({"pid": pid, "rss_mb": p["rss_mb"], "kind": kind, "ticket": who["ticket"], "role": who["role"],
+                              "argv": p["argv"][:160]})
+    # A program's own workers are its children: count each tree once, at its top.
+    tops = [f for f in found if not any(procs.get(f["pid"], {}).get("ppid") == g["pid"] for g in found)]
+    for t in tops:
+        t["rss_mb"] = tree_rss(t["pid"], procs, children)
+    return sorted(tops, key=lambda f: -f["rss_mb"])
+
+
+def tree_rss(pid, procs, children):
+    total, stack = 0, [pid]
+    while stack:
+        p = stack.pop()
+        total += procs.get(p, {}).get("rss_mb", 0)
+        stack.extend(children.get(p, []))
+    return total
+
+
+def stop(pid):
+    """SIGTERM the process group (or the process), then SIGKILL after a moment."""
+    try:
+        os.killpg(os.getpgid(pid), signal.SIGTERM)
+    except Exception:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except Exception:
+            return
+    time.sleep(2)
+    try:
+        os.kill(pid, signal.SIGKILL)
+    except Exception:
+        pass
+
+
+def notify(title, body):
+    sh("osascript", "-e", f"display notification {json.dumps(body)} with title {json.dumps(title)} sound name \"Basso\"")
+
+
+def tell(addr, text):
+    sh("hc", "send", addr, text)
+
+
+def load_state():
+    try:
+        return json.load(open(STATE))
+    except Exception:
+        return {}
+
+
+def main():
+    if sys.argv[1:2] == ["status"]:
+        print(open(HEALTH).read() if os.path.exists(HEALTH) else "{}")
+        return
+    dry = "--dry" in sys.argv
+    m = memory()
+    lv = level(m)
+    procs = processes()
+    roots = bot_roots()
+    heavy = heavy_bot_processes(procs, roots)
+    state = load_state()
+    acted = []
+
+    # Reserve mode: the Mac just went short. Audit what to stop (cleanup); the notch opens on it and
+    # asks Dylan what to stop. Once per episode.
+    if lv != "ok" and state.get("level", "ok") == "ok" and not dry:
+        subprocess.Popen([os.path.join(os.path.dirname(os.path.abspath(__file__)), "cleanup"), "--trigger", "guard"],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        acted.append("audited what to stop (cleanup)")
+
+    if lv != "ok" and not state.get("told"):
+        # Once per episode: every bot holds off on new heavy work.
+        for r in roots.values():
+            if not dry:
+                tell(r["addr"], "System memory is low (guard). Don't start new test runs, dev servers, simulators or builds until told; "
+                     "finish or stop what you have running, and use --maxWorkers=2 for any test run you must do.")
+        state["told"] = True
+        acted.append(f"told {len(roots)} bots to hold off on heavy work")
+        if not dry:
+            notify("Hive: memory is " + lv, f"{m['free_pct']}% free, {m['swap_gb']} GB swap. Bots told to hold off on heavy work.")
+
+    if lv == "critical":
+        # Stop bots' heavy programs, biggest first, until we're out of critical (re-measuring as we go).
+        stopped = 0
+        for h in heavy:
+            if stopped and not dry and level(memory()) != "critical":
+                break
+            stopped += 1
+            acted.append(f"stopped {h['kind']} on {h['ticket']} ({h['role']}), {h['rss_mb']} MB: {h['argv'][:80]}")
+            if not dry:
+                stop(h["pid"])
+                tell(next(r["addr"] for r in roots.values() if r["ticket"] == h["ticket"] and r["role"] == h["role"]),
+                     f"guard stopped your {h['kind']} ({h['rss_mb']} MB) because the Mac ran out of memory. "
+                     "Don't restart it until memory recovers; if you need it, run it alone with --maxWorkers=2.")
+        # Still critical with nothing left to stop: pause tickets, lowest priority (latest milestone) first.
+        if level(memory()) == "critical" and not dry:
+            paused = state.get("paused", [])
+            for t in sorted({r["ticket"] for r in roots.values()} - set(paused), reverse=True)[:2]:
+                sh(os.path.join(ROOT, "bin", "pipe"), "pause", t, "--note", "guard: the Mac ran out of memory")
+                paused.append(t)
+                acted.append(f"paused {t}")
+            state["paused"] = paused
+        if acted and not dry:
+            notify("Hive guard acted", "; ".join(a.split(":")[0] for a in acted[-3:]))
+
+    if lv == "ok" and state.get("level") in ("tight", "critical") and not dry:
+        for r in roots.values():
+            tell(r["addr"], "Memory has recovered (guard). You can run tests and dev servers again, one at a time.")
+        if state.get("paused"):
+            notify("Hive: memory recovered", f"Paused by the guard: {', '.join(state['paused'])}. Resume them from their cards when you want.")
+        state["told"] = False
+        state["paused"] = []
+
+    health = {"at": now(), "level": lv, **m, "bots": len(roots), "heavy": heavy[:8], "acted": acted,
+              "thresholds": {"tight": TIGHT, "critical": CRITICAL}}
+    if dry:
+        print(json.dumps(health, indent=2))
+        return
+    state["level"] = lv
+    json.dump(state, open(STATE, "w"))
+    tmp = HEALTH + ".tmp"
+    json.dump(health, open(tmp, "w"), indent=2)
+    os.replace(tmp, HEALTH)
+    if acted:
+        log(f"{lv} free={m['free_pct']}% swap={m['swap_gb']}GB: " + " | ".join(acted))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as e:  # a watcher must never die noisily
+        log(f"error: {e}")
