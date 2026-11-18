@@ -114,6 +114,10 @@ for k, v in want_global.items():
     else:
         g[k] = v
 mine["layout:pipeline"] = theirs["layout:pipeline"]
+# Back: closes the newest modal, else back a view (map the mouse's back button to ⌘[ in Logi Options+).
+mine["layout:pipeline"]["cmd-["] = "pipeline-board.back"
+# ⌘\\: collapse or bring back the Hive sidebar.
+mine["layout:pipeline"]["cmd-\\"] = "pipeline-board.sidebar"
 json.dump(mine, open(mine_path, "w"), indent=2)
 EOF
 

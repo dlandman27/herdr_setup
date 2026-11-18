@@ -2,7 +2,6 @@
 
 ## Codebase knowledge
 
-- [2026-11-12] End-of-project improvement #1 (Dylan, 2026-11-12): the admin New User Offer DFS/Sweeps promo card rows take only a promoCardTemplateId. He wants to create, preview and edit the promo card template inline from that panel instead of making the template elsewhere first. Not in PLAT-1119; to be ticketed at the end of the project.
 - [2026-11-12] End-of-project improvement #2 (Dylan, 2026-11-12): in the admin deposit banner editor, hide the CTA button's ctaConfig styling (size, color, etc.). Ops shouldn't have to set it. To be ticketed at the end of the project.
 - [2026-11-12] End-of-project improvement #3 (Dylan, 2026-11-12): bring the Pulls copy 'Insert' variable chips (adminpanel CopyTemplateFormItem + utils/newUserOfferCopy, {{token}} templates) to the DFS/Sweeps deposit banner fields. The tokens also need rendering on the Picks banner path (engine or app), not just the admin UI.
 - [2026-11-12] Dylan's decision (2026-11-12): admin improvements #1-#3 are a fast-follow milestone after the main project, not in current tickets. When the build nears done, propose a breakdown for them (adminpanel + backend token rendering) for his approval before creating anything in Linear. Open question to settle then: #2 hide the CTA styling fully, or put it behind an Advanced toggle.
@@ -62,6 +61,7 @@
 - [2026-11-17] Cutover prerequisite: cb-recommendation-engine needs USERS_API_HOST/USERS_API_PORT env per env (infra-application helmrelease; copy from recommendations-handler). Without it, the PLAT-1112 gate's eligibility step fails open and does nothing for new users.
 - [2026-11-17] Hard cutover prerequisites per env (with #293 on main, any fail-open gives Level 1 INSTEAD of the offer): PLAT-1163 enabledAt; PLAT-1164 engine USERS_API env + cb-users-api INTERNAL_CALLERS allowing the engine; engine Postgres user SELECT on user_verification.
 - [2026-11-17] users-api INTERNAL_CALLERS is unset in alpha/beta/prod, so any verified internal service (cb-internal token) is allowed; the engine needs no allowlist change. Setting it to only the engine would 403 handler/packs-be/mini-games.
+- [2026-11-18] 2026-11-18: Dylan confirmed prod admin New User Offer DFS + SWEEPS are OFF (first real read of prod's switch). So prod releases of producers/handler/engine are dark until he flips it.
 
 ## Team patterns
 

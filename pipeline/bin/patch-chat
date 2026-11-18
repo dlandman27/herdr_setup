@@ -7,7 +7,9 @@ claude-chat only woke for its own file's path, so the pane froze: Dylan's messag
 and replies never appeared. A failed watch was also dropped for good. This patches the installed mod:
   - an overflowed batch (the folder itself) wakes the pane too;
   - a failed watch is retried;
-  - a 10-second re-read in case a wake is still missed.
+  - a 10-second re-read in case a wake is still missed;
+  - the board's look (hive-skin.js) for the chats the board opens (props.skin "hive"): Tailwind
+    neutrals like its lists and cards, and the shadcn-style light bubble for your own messages.
 
 Idempotent: already patched is a no-op. claude-chat ships with Herdr, so an update can undo it;
 install.sh and every pipe sweep (each couple of minutes) re-apply it.
@@ -43,7 +45,40 @@ export const wakesTranscript = (paths, transcript) => {
     });
     cx.spawn(async (cx) => {
       for (;;) {
-        const command = await nextCommand();""")],
+        const command = await nextCommand();"""), (
+        'import { testScript, testTranscript, testing } from "./test-hook.js";',
+        'import { testScript, testTranscript, testing } from "./test-hook.js";\nimport { hiveSkin, hiveEdge } from "./hive-skin.js";'), (
+        'const view = v_flex().id("chat").relative().size_full()',
+        'const view = hiveEdge(v_flex().id("chat").relative().size_full(), props())'), (
+        """    const begun = Date.now();
+    const t = theme();""",
+        """    const begun = Date.now();
+    const t = hiveSkin(theme(), props());""")],
+}
+
+# Earlier versions of these patches, brought up to date in place (silently: absent is fine).
+UPGRADES = {
+    "main.js": [
+        ('import { hiveSkin } from "./hive-skin.js";', 'import { hiveSkin, hiveEdge } from "./hive-skin.js";'),
+    ],
+}
+
+# New files the patches use (rewritten when they differ).
+FILES = {
+    "hive-skin.js": """// Written by herdr_setup's pipeline/bin/patch-chat. The pipeline board opens its chats with
+// props.skin "hive": they draw with the board's colours (Tailwind neutrals) instead of Herdr's theme.
+const SKIN = {
+  canvas: "#171717", background: "#262626", surface: "#262626", raised: "#404040", pane: "#171717",
+  border: "#ffffff1a", hover: "#ffffff0f", focus: "#ffffff40",
+  foreground: "#f5f6f8", muted: "#a3a3a3", dim: "#737373",
+  solid: "#e5e5e5", solid_foreground: "#171717",
+};
+export const hiveSkin = (t, p) => (p?.skin === "hive" ? { ...t, ...SKIN } : t);
+
+// In the board's chat dock (props.docked) the chat is the bottom of a rounded card: round its own
+// bottom corners, since a block's content isn't clipped to the card's radius.
+export const hiveEdge = (el, p) => (p?.docked ? el.rounded_b(18) : el);
+""",
 }
 
 
@@ -53,10 +88,25 @@ def main():
         print("patch-chat: claude-chat isn't installed; nothing to do")
         return
     missing, applied, unknown = [], [], []
+    for name, body in FILES.items():
+        path = os.path.join(MOD, name)
+        try:
+            same = open(path).read() == body
+        except OSError:
+            same = False
+        if not same:
+            missing.append(name)
+            if not check:
+                open(path, "w").write(body)
+                applied.append(name)
     for name, pairs in PATCHES.items():
         path = os.path.join(MOD, name)
         s = open(path).read()
         new = s
+        for old, fixed in UPGRADES.get(name, []):
+            if fixed not in new and new.count(old) == 1:
+                new = new.replace(old, fixed)
+                applied.append(name)
         for old, fixed in pairs:
             if fixed in new:
                 continue

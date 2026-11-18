@@ -1,11 +1,11 @@
-// The ticket window's ticket, drawn like a Trello card back: a cover in the stage's colour, the title
-// "in list <stage>", the details as chips, then Pipeline, What changed, Description, Sub-issues and
-// Activity; Needs you, Actions, Links and Bots in a sidebar of grey buttons. Narrow (when the session
-// or changes panes are open beside it), everything stacks in one column.
+// The ticket window's ticket: a header (the stage as a pill, where it lives, ×) and the title; the
+// main column holds Pipeline, What changed, Description, Sub-issues and Activity; a darker sidebar
+// lists the details (label and value, no boxes), then Needs you, Actions, Links and Bots. Narrow (when
+// the session or changes panes are open beside it), everything stacks in one column.
 // The pipeline part is read live from the ledger; the description and comments come from Linear.
 import { div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, TextView, InputState, Input } from "gpui-base";
-import { exec, home, run, terminals, openOverlay, closeOverlay, setShared, watchFolder, layout } from "herdr";
+import { exec, home, run, terminals, openOverlay, closeOverlay, setShared, shared, watchFolder, layout } from "herdr";
 import * as fs from "fs/promises";
 import { threads, historyLine, relationRows, resourceRows } from "./issue-view.js";
 // The board's look (a copy of pipeline-board/look.js; tests/look-sync.test.mjs keeps them the same):
@@ -16,6 +16,8 @@ import { O, T, R, JOB_COLOR, COLUMN_COLOR } from "./look.js";
 // rises. GPUI animates the change; shown flips one frame after the modal opens.
 const fadeUp = (el, shown) => el.relative().opacity(shown ? 1 : 0).top(shown ? 0 : 18)
   .transition("opacity", { duration: 200, easing: "ease-out" }).transition("top", { duration: 260, easing: "ease-out" });
+// Closes this window and drops it from the board's list of open modals (Back closes the newest).
+const closeModal = (id) => { setShared("pipeline.modals", (shared("pipeline.modals") ?? []).filter((x) => x !== id)); closeOverlay(id); };
 const RADIUS = 18; // the ticket window's corners (pipeline-board's openTicket uses the same)
 const N = { 950: "#0a0a0a", 900: "#171717", 800: "#262626", 700: "#404040" };
 const BOARD = { dim: O.passive, muted: O.mutedFg, foreground: O.fg, border: O.border, blocked: O.needs, hover: O.hover,
@@ -83,7 +85,7 @@ export class Overview {
     // The window has no title bar of its own now, so the ticket closes it when the board switches to a
     // session (as the bar did). Polled: a layout select doesn't re-render a window's mods.
     const find = (n, id) => (n?.id === id ? n : (n?.children ?? []).map((c) => find(c, id)).find(Boolean) ?? null);
-    cx.timer.every(500, () => { if (this.props.overlay && find(layout(), "work-stack")?.active === "dash") closeOverlay(this.props.overlay); });
+    cx.timer.every(500, () => { if (this.props.overlay && find(layout(), "work-stack")?.active === "dash") closeModal(this.props.overlay); });
     cx.spawn(async (cx) => {
       for (;;) {
         try { await watchFolder(`${ROOT}/tickets`); } catch { return; }
@@ -126,9 +128,8 @@ export class Overview {
       .children(items.map((x, i) => h_flex().id(`${title}-${i}`).gap(8).items_start()
         .child(div().flex_none().w(14).text_size(T.sm).text_color(color).child(mark))
         .child(div().flex_1().min_w(0).text_size(T.sm).line_height(1.5).text_color(t.foreground).child(x)))) : div();
-    return v_flex().id("changed").gap(12).p(16).rounded(R.lg).border(1).border_color(PURPLE + "40").bg(PURPLE + "0d")
+    return v_flex().id("changed").gap(12).p(16).rounded(R.lg).bg("#ffffff08")
       .child(h_flex().gap(8).items_center()
-        .child(div().text_size(T.sm).font_semibold().text_color(t.dim).child("WHAT CHANGED"))
         .when(Boolean(e?.risk?.level) && !e?.error, (el) => {
           const rc = { low: O.ready, medium: O.review, high: O.failed }[e.risk.level] ?? t.muted;
           return el.child(div().id("risk-pill").px(8).h(20).rounded_full().flex().items_center().bg(rc + "26").text_size(T.xs).font_semibold().text_color(rc)
@@ -233,7 +234,7 @@ export class Overview {
   panes(session, diff) {
     setShared("pipeline.openTicket", { id: this.id, session, diff, at: Date.now() });
     // Panes swap the dialog for a window: close this one (a window would just be replaced).
-    if (this.alone() && this.props.overlay) closeOverlay(this.props.overlay);
+    if (this.alone() && this.props.overlay) closeModal(this.props.overlay);
   }
 
   // Keys (also ⌥S / ⌥C from anywhere in the window, via keys.json): s shows or hides the session,
@@ -246,27 +247,22 @@ export class Overview {
     return div().text_size(T.xs).font_semibold().text_color(t.muted).child(text);
   }
 
-  // A card-back section: an icon in the gutter, the title (and anything on its right), the body indented under it.
-  section(t, id, icon, title, right, body) {
-    return v_flex().id(id).gap(10)
-      .child(h_flex().gap(12).items_center().min_h(28)
-        .child(svg(icon).size(18).flex_none().text_color(t.muted))
+  // A section of the main column: its title (and anything on its right) over its content.
+  section(t, id, _icon, title, right, body) {
+    return v_flex().id(id).gap(12)
+      .child(h_flex().gap(10).items_center().min_h(24)
         .child(div().flex_1().text_size(T.md).font_semibold().child(title))
         .when(Boolean(right), (el) => el.child(right)))
-      .child(v_flex().pl(30).gap(8).child(body));
+      .child(body);
   }
 
-  // A detail as Trello shows them under the title: a small grey label over a grey chip.
-  field(t, id, label, content) {
-    return v_flex().id(`field-${id}`).gap(6).max_w(260)
-      .child(div().text_size(T.xs).font_semibold().text_color(t.muted).child(label))
-      .child(content);
-  }
-
-  chip(t, icon, value, color) {
-    return h_flex().h(32).px(10).gap(8).items_center().rounded(R.sm).bg(N[800]).min_w(0)
-      .when(Boolean(icon), (el) => el.child(svg(`mods/pr-review/icons/${icon}.svg`).size(14).flex_none().text_color(color ?? t.muted)))
-      .child(typeof value === "string" ? div().truncate().text_size(T.base).font_medium().child(value) : value);
+  // A detail in the sidebar: its label, then the value (an icon and text, or anything), no box.
+  detail(t, id, label, value, icon = null, color = null) {
+    return h_flex().id(`detail-${id}`).min_h(30).gap(10).items_center()
+      .child(div().w(84).flex_none().text_size(T.sm).text_color(t.dim).child(label))
+      .child(h_flex().flex_1().min_w(0).gap(7).items_center().text_size(T.sm)
+        .when(Boolean(icon), (el) => el.child(svg(`mods/pr-review/icons/${icon}.svg`).size(14).flex_none().text_color(color ?? t.muted)))
+        .child(typeof value === "string" ? div().truncate().child(value) : value));
   }
 
   // A property row as Linear draws them: its icon, then the value. Hover shows what it is.
@@ -313,7 +309,7 @@ export class Overview {
   linearLink(t, url) {
     const m = /linear\.app\/([^/]+)\/issue\/([A-Z]+-\d+)/.exec(url);
     const app = m ? `linear://${m[1]}/issue/${m[2]}` : null;
-    return h_flex().id("l-linear").gap(8).items_center().h(32).px(10).rounded(R.sm).bg(N[800])
+    return h_flex().id("l-linear").gap(8).items_center().h(32).px(10).rounded(R.md).bg(N[800]).text_size(T.sm)
       .cursor_pointer().hover((s) => s.bg(N[700]))
       .on_click((_e, cx) => {
         cx.stop_propagation();
@@ -326,8 +322,8 @@ export class Overview {
   }
 
   action(t, id, label, icon, onClick) {
-    return h_flex().id(id).w_full().gap(8).items_center().h(32).px(10).rounded(R.sm).bg(N[800])
-      .cursor_pointer().hover((s) => s.bg(N[700]))
+    return h_flex().id(id).w_full().gap(10).items_center().h(30).px(8).rounded(R.sm)
+      .cursor_pointer().text_size(T.sm).hover((s) => s.bg(N[800]))
       .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); })
       .child(svg(`mods/workspace-chrome/${icon}.svg`).size(13).flex_none().text_color(t.muted))
       .child(div().truncate().child(label));
@@ -342,7 +338,7 @@ export class Overview {
     const release = prs.filter((x) => x.url.includes("infra-application"));
     const code = prs.filter((x) => !x.url.includes("infra-application"));
     const issue = this.issue;
-    const sections = [];
+    const sections = [v_flex().gap(8).child(this.heading(t, "Details")).child(this.details(t))];
 
     const resources = resourceRows(issue?.attachments);
     if (resources.length) sections.push(v_flex().gap(4).child(this.heading(t, "Resources"))
@@ -374,7 +370,7 @@ export class Overview {
         .when(Boolean(ask) && p.hasDiff && !p.diff, (el) => el.child(this.action(t, "need-review", "Show changes", "git-compare", () => this.panes(true, true))))
         .when(Boolean(k.draft), (el) => el.child(h_flex().gap(6)
           .child(this.action(t, "copy-draft", "Copy Slack draft", "file-text", () => exec(`${ROOT}/bin/pipe`, ["copy", k.id])))
-          .child(this.action(t, "edit-draft", "View", "square-pen", () => openOverlay({ mod: "pipeline-board", kind: "dialog", frame: "none", width: 560, height: 420, props: { draft: { id: k.id, ...k.draft } } })))))
+          .child(this.action(t, "edit-draft", "View", "square-pen", () => { const id = openOverlay({ mod: "pipeline-board", kind: "dialog", frame: "none", width: 560, height: 420, props: { draft: { id: k.id, ...k.draft } } }); setShared("pipeline.modals", [...(shared("pipeline.modals") ?? []), id]); }))))
         .when(!ask, (el) => el.child(h_flex().gap(6).items_center()
           .child(div().id("reply-box").flex_1().h(30).px(8).rounded(R.sm).border(1).border_color(t.input).bg(t.background).flex().items_center()
             .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -547,77 +543,72 @@ export class Overview {
         .bg(hold.color + "1f").text_color(hold.color).child(hold.text)));
 
     return this.section(t, "pipeline", "mods/pr-review/icons/pipeline.svg", "Pipeline", nowLine,
-      h_flex().w_full().items_start().p(14).rounded(R.lg).bg(N[800]).children(TRACK.map(step)));
+      h_flex().w_full().items_start().pt(4).children(TRACK.map(step)));
   }
 
   // Alone in its window (no session or changes pane beside it): every corner is the window's.
   alone() { return !this.props.session && !this.props.diff; }
 
-  // The top of the card back: the cover in the stage's colour, then the title and the list it's in.
+  // The top: the stage as a coloured pill, where the ticket lives, and ×; then the title. Drag the
+  // window by it.
   header(t) {
     const p = this.props;
     const k = this.ticket;
     const issue = this.issue;
     const st = k ? this.stages[k.stage === "paused" ? k.paused_from : k.stage] ?? {} : {};
-    const cover = COLUMN_COLOR[st.phase] ?? N[700];
-    const crumbs = [issue?.team?.name, issue?.cycle ? `Cycle ${issue.cycle.number}` : null, p.ticket].filter(Boolean).join("  ›  ");
+    const color = COLUMN_COLOR[st.phase] ?? t.muted;
+    const where = [issue?.team?.name, issue?.cycle ? `Cycle ${issue.cycle.number}` : null].filter(Boolean).join(" · ");
     return [
-      // The cover: drag the window by it; × closes (Esc too).
-      // Rounded with the window: GPUI doesn't clip a child to its parent's corners.
-      h_flex().id("cover").h(48).flex_none().pl(24).pr(10).items_center().bg(cover + "cc")
-        .when(this.alone(), (el) => el.rounded_t(RADIUS)).when(!this.alone(), (el) => el.rounded_tl(RADIUS))
-        .child(div().flex_1().min_w(0).truncate().text_size(T.sm).font_semibold().text_color("#ffffffd9").child(crumbs))
-        .when(Boolean(p.overlay), (el) => el.child(div().id("close").size(30).rounded_full().flex().items_center().justify_center().cursor_pointer()
-          .bg("#00000033").text_color("#ffffffcc").hover((s) => s.bg("#00000059").text_color("#ffffff")).tooltip("Close (Esc)")
-          .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); closeOverlay(p.overlay); })
-          .child(svg("mods/workspace-chrome/x.svg").size(14)))),
-      h_flex().id("title").px(24).pt(20).pb(4).gap(12).items_start()
-        .child(svg(`mods/pr-review/icons/${this.statusIcon(issue?.state)}.svg`).mt(5).size(18).flex_none().text_color(issue?.state?.color ?? t.muted))
-        .child(v_flex().flex_1().min_w(0).gap(4)
-          .child(div().text_size(T.xl).font_semibold().line_height(1.3).child(issue?.title ?? k?.title ?? p.title ?? ""))
-          .child(h_flex().gap(4).text_size(T.sm).text_color(t.muted)
-            .child("in list")
-            .child(div().font_medium().text_color(t.foreground).child(k ? (st.label ?? k.stage) : "Not tracked")))),
+      v_flex().id("head").flex_none().px(28).pt(18).pb(20).gap(14).border_b(1).border_color(t.border)
+        .child(h_flex().gap(10).items_center()
+          .child(h_flex().h(24).px(10).gap(6).items_center().rounded_full().bg(color + "26")
+            .child(div().size(7).rounded_full().bg(color))
+            .child(div().text_size(T.sm).font_medium().text_color(color).child(k ? (st.label ?? k.stage) : "Not tracked")))
+          .child(div().text_size(T.sm).font_family("JetBrains Mono").text_color(t.muted).child(p.ticket ?? ""))
+          .when(Boolean(where), (el) => el.child(div().text_size(T.sm).text_color(t.dim).child(where)))
+          .child(div().flex_1())
+          .when(Boolean(p.overlay), (el) => el.child(div().id("close").size(30).rounded_full().flex().items_center().justify_center().cursor_pointer()
+            .text_color(t.muted).hover((s) => s.bg(N[800]).text_color(t.foreground)).tooltip("Close (Esc)")
+            .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); closeModal(p.overlay); })
+            .child(svg("mods/workspace-chrome/x.svg").size(15)))))
+        .child(div().text_size(T.xl).font_semibold().line_height(1.35).child(issue?.title ?? k?.title ?? p.title ?? "")),
     ];
   }
 
-  // The details under the title, as Trello's Members / Labels / Dates: grey chips with a label over each.
-  fields(t) {
+  // The details, as the sidebar's first section: label and value rows.
+  details(t) {
     const p = this.props;
     const k = this.ticket;
     const issue = this.issue;
     const st = k ? this.stages[k.stage] ?? {} : {};
     const live = new Set(terminals().filter((x) => x.state === "live").map((x) => x.address));
-    const out = [];
+    const rows = [];
     const bots = Object.entries(k?.agents ?? {}).filter(([role]) => k.robots?.[role]);
-    if (bots.length) out.push(this.field(t, "members", "Bots", h_flex().gap(4).children(bots.map(([role, addr]) => {
+    if (k) rows.push(this.detail(t, "stage", "Stage",
+      `${st.you ? "✋ " : ""}${(k.stage === "review-alpha-pr" && this.repos[k.repo]?.alpha === "action" ? "Review + deploy to alpha" : null) ?? st.label ?? k.stage}`, "pipeline", st.you ? t.blocked : null));
+    rows.push(this.detail(t, "status", "Status", issue?.state?.name ?? p.linearStatus ?? "—", this.statusIcon(issue?.state), issue?.state?.color));
+    if (issue?.priority != null) rows.push(this.detail(t, "priority", "Priority", issue.priorityLabel, `priority-${issue.priority}`, issue.priority === 1 ? "#fc7840" : null));
+    if (issue) rows.push(this.detail(t, "estimate", "Estimate", issue.estimate != null ? `${issue.estimate} point${issue.estimate === 1 ? "" : "s"}` : div().text_color(t.dim).child("None"), issue.estimate != null ? "estimate" : "estimate-none"));
+    if (issue?.assignee) rows.push(this.detail(t, "assignee", "Assignee", issue.assignee.name, "service"));
+    if (bots.length) rows.push(this.detail(t, "bots", "Bots", h_flex().gap(2).children(bots.map(([role, addr]) => {
       const up = live.has(addr);
-      return div().id(`member-${role}`).size(32).rounded_full().bg(N[800]).flex().items_center().justify_center()
+      return div().id(`member-${role}`).size(26).rounded_full().flex().items_center().justify_center()
         .tooltip(`${k.robots[role]} · ${ROLES[role] ?? role}${up ? "" : " · not running"}`)
-        .when(up, (el) => el.cursor_pointer().hover((s) => s.bg(N[700])).on_click(() => setShared("pipeline.focus", addr)))
-        .child(image(mochi(k.robots[role], up ? "working" : "off")).w(26).h(26));
+        .when(up, (el) => el.cursor_pointer().hover((s) => s.bg(N[800])).on_click(() => setShared("pipeline.focus", addr)))
+        .child(image(mochi(k.robots[role], up ? "working" : "off")).w(22).h(22));
     }))));
-    if (k) out.push(this.field(t, "stage", "Pipeline stage", this.chip(t, "pipeline",
-      `${st.you ? "✋ " : ""}${(k.stage === "review-alpha-pr" && this.repos[k.repo]?.alpha === "action" ? "Review + deploy to alpha" : null) ?? st.label ?? k.stage}`, st.you ? t.blocked : null)
-      .when(Boolean(st.you), (el) => el.bg(t.blocked + "26").text_color(t.blocked))));
-    out.push(this.field(t, "status", "Status", this.chip(t, this.statusIcon(issue?.state), issue?.state?.name ?? p.linearStatus ?? "—", issue?.state?.color)));
-    if (issue?.priority != null) out.push(this.field(t, "priority", "Priority", this.chip(t, `priority-${issue.priority}`, issue.priorityLabel, issue.priority === 1 ? "#fc7840" : null)));
-    if (issue) out.push(this.field(t, "estimate", "Estimate", issue.estimate != null
-      ? this.chip(t, "estimate", `${issue.estimate} Point${issue.estimate === 1 ? "" : "s"}`)
-      : this.chip(t, "estimate-none", div().text_color(t.dim).child("None"))));
+    if (issue?.project) rows.push(this.detail(t, "project", "Project", issue.project.name, "project"));
+    if (issue?.projectMilestone) rows.push(this.detail(t, "milestone", "Milestone", issue.projectMilestone.name, "project"));
+    if (issue?.cycle) rows.push(this.detail(t, "cycle", "Cycle", `Cycle ${issue.cycle.number}`, "cycle"));
+    if (k?.service) rows.push(this.detail(t, "service", "Service", k.service, "service"));
+    if (k?.version) rows.push(this.detail(t, "version", "Version", k.version, "version"));
+    if (k?.branch) rows.push(this.detail(t, "branch", "Branch", div().truncate().font_family("JetBrains Mono").text_size(T.xs).child(k.branch), "branch").tooltip(k.base ? `on ${k.base}` : k.branch));
     const labels = issue?.labels?.nodes ?? [];
-    if (labels.length) out.push(this.field(t, "labels", "Labels", h_flex().gap(4).flex_wrap().children(labels.map((l) =>
-      div().id(`label-${l.name}`).h(32).px(12).rounded(R.sm).flex().items_center().bg(l.color + "40").text_size(T.base).font_medium().text_color(t.foreground).child(l.name)))));
-    if (issue?.cycle) out.push(this.field(t, "cycle", "Cycle", this.chip(t, "cycle", `Cycle ${issue.cycle.number}`)));
-    if (issue?.project) out.push(this.field(t, "project", "Project", this.chip(t, "project", issue.project.name)));
-    if (issue?.projectMilestone) out.push(this.field(t, "milestone", "Milestone", this.chip(t, "project", issue.projectMilestone.name)));
-    if (issue?.assignee) out.push(this.field(t, "assignee", "Assignee", this.chip(t, "service", issue.assignee.name)));
-    if (k?.service) out.push(this.field(t, "service", "Service", this.chip(t, "service", k.service)));
-    if (k?.version) out.push(this.field(t, "version", "Version", this.chip(t, "version", k.version)));
-    if (k?.branch) out.push(this.field(t, "branch", `Branch${k.base ? ` (on ${k.base})` : ""}`, this.chip(t, "branch", div().truncate().text_size(T.sm).font_family("JetBrains Mono").child(k.branch))));
-    return v_flex().gap(8).pl(30)
-      .child(h_flex().flex_wrap().gap(16).items_start().children(out))
-      .when(Boolean(k?.note), (el) => el.child(div().text_size(T.sm).text_color(t.muted).child(k.note)));
+    if (labels.length) rows.push(this.detail(t, "labels", "Labels", h_flex().gap(4).flex_wrap().py(4).children(labels.map((l) =>
+      h_flex().id(`label-${l.name}`).h(22).px(8).gap(5).rounded_full().items_center().bg(l.color + "26").text_size(T.xs).font_medium()
+        .child(div().size(6).rounded_full().bg(l.color)).child(l.name)))));
+    return v_flex().gap(2).children(rows)
+      .when(Boolean(k?.note), (el) => el.child(div().pt(8).text_size(T.sm).line_height(1.5).text_color(t.muted).child(k.note)));
   }
 
   main(t) {
@@ -641,9 +632,8 @@ export class Overview {
       .child(v_flex().flex_1().min_w(0).gap(4)
         .child(h_flex().gap(6).text_size(T.sm).child(div().font_semibold().child(c.who)).child(div().text_color(t.dim).child(ago(c.at)))
           .when(Boolean(c.via), (el) => el.child(div().text_color(t.dim).child(`via ${c.via}`))))
-        .child(div().px(12).py(8).rounded(R.md).bg(N[800]).child(TextView.markdown(key, c.body).selectable(true).text_size(T.base))));
+        .child(div().px(12).py(9).rounded(R.lg).bg("#ffffff0a").child(TextView.markdown(key, c.body).selectable(true).text_size(T.base))));
     return [
-      this.fields(t),
       ...(k ? [this.pipeline(t, k)] : []),
       ...((k?.prs ?? []).length ? [this.section(t, "what-changed", "mods/workspace-chrome/git-compare.svg", "What changed", null, this.changed(t, k))] : []),
       this.section(t, "description", "mods/workspace-chrome/file-text.svg", "Description", null, issue?.description
@@ -683,14 +673,14 @@ export class Overview {
       .on_mouse_down("left", () => this.keys.focus())
       .on_key_down((e, cx) => {
         const k = e.keystroke;
-        if (k === "escape") { cx.stop_propagation(); if (this.props.overlay) closeOverlay(this.props.overlay); return; }
+        if (k === "escape") { cx.stop_propagation(); if (this.props.overlay) closeModal(this.props.overlay); return; }
         if (k === "alt-s" || (k === "s" && !this.typing)) { cx.stop_propagation(); this.toggleSession(); return; }
         if (k === "alt-c" || (k === "c" && !this.typing)) { cx.stop_propagation(); this.toggleChanges(); return; }
       })
       .on_size_change((size, cx) => { this.width = size.width; cx.notify(); });
     if (narrow) {
       const main = this.main(t);
-      const n = 1 + (this.ticket ? 1 : 0) + ((this.ticket?.prs ?? []).length ? 1 : 0);
+      const n = (this.ticket ? 1 : 0) + ((this.ticket?.prs ?? []).length ? 1 : 0);
       return root.overflow_y_scrollbar().child(v_flex().w_full()
         .children(this.header(t))
         .child(v_flex().px(24).py(18).gap(22).children([...main.slice(0, n), ...this.sidebar(t), ...main.slice(n)])));
@@ -698,7 +688,10 @@ export class Overview {
     return root
       .children(this.header(t))
       .child(h_flex().flex_1().min_h(0)
-        .child(v_flex().id("ticket-main").flex_1().min_w(0).h_full().overflow_y_scrollbar().pl(24).pr(16).py(16).gap(24).children(this.main(t)))
-        .child(v_flex().id("ticket-side").w(260).flex_none().h_full().overflow_y_scrollbar().pl(8).pr(24).py(16).gap(20).children(this.sidebar(t))));
+        .child(v_flex().id("ticket-main").flex_1().min_w(0).h_full().overflow_y_scrollbar().px(28).py(24).gap(32).children(this.main(t)))
+        // The sidebar a step darker, its bottom-right corner the window's.
+        .child(v_flex().id("ticket-side").w(300).flex_none().h_full().overflow_y_scrollbar().px(20).py(22).gap(24)
+          .bg(N[950] + "99").border_l(1).border_color(t.border).when(this.alone(), (el) => el.rounded_br(RADIUS))
+          .children(this.sidebar(t))));
   }
 }

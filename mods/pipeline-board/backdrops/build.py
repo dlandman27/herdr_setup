@@ -36,5 +36,18 @@ def png(path, stops):
         f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", W, H, 8, 2, 0, 0, 0))
                 + chunk(b"IDAT", zlib.compress(b"".join(rows), 9)) + chunk(b"IEND", b""))
 
-for name, stops in GRADIENTS.items(): png(f"{name}.png", stops)
+def dot(name, size=88):
+    """A round copy of a backdrop (the board button): Herdr clips to rectangles, not to rounded corners."""
+    from PIL import Image, ImageDraw
+    im = Image.open(f"{name}.png").convert("RGBA")
+    side = min(im.size)
+    im = im.crop(((im.width - side) // 2, (im.height - side) // 2, (im.width + side) // 2, (im.height + side) // 2)).resize((size, size), Image.LANCZOS)
+    big = Image.new("L", (size * 4, size * 4), 0)
+    ImageDraw.Draw(big).ellipse((0, 0, size * 4 - 1, size * 4 - 1), fill=255)
+    im.putalpha(big.resize((size, size), Image.LANCZOS))
+    im.save(f"{name}-dot.png")
+
+for name, stops in GRADIENTS.items():
+    png(f"{name}.png", stops)
+    dot(name)
 print(len(GRADIENTS), "backdrops")
