@@ -75,9 +75,18 @@ const SKIN = {
 };
 export const hiveSkin = (t, p) => (p?.skin === "hive" ? { ...t, ...SKIN } : t);
 
-// In the board's chat dock (props.docked) the chat is the bottom of a rounded card: round its own
-// bottom corners, since a block's content isn't clipped to the card's radius.
-export const hiveEdge = (el, p) => (p?.docked ? el.rounded_b(18) : el);
+// In the board's panels (props.docked) the chat is the bottom of a rounded card: round its own bottom
+// corners, since a block's content isn't clipped to the card's radius. It's also a drop target for the
+// board's drag-to-swap: a release over it, while a view from another slot is being dragged, asks the
+// board to swap that view into this chat's slot (props.side: left, center or right).
+import { setShared, shared } from "herdr";
+export const hiveEdge = (el, p) => (!p?.docked ? el : el.rounded_b(18).on_mouse_up("left", () => {
+  const drag = shared("pipeline.drag");
+  if (!drag) return;
+  setShared("pipeline.drag", null);
+  setShared("herdr.dragGhost", null);
+  if (p.side && drag.from !== p.side && Date.now() - drag.at < 15000) setShared("pipeline.swap", { from: drag.from, to: p.side, at: Date.now() });
+}));
 """,
 }
 

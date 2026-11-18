@@ -67,7 +67,7 @@ if not find(d, "dock"):
                 {"id": "dock-bar", "type": "block", "size": {"px": 52}, "radius": 18,
                  "content": {"mod": "pipeline-board", "props": {"chatBar": None, "docked": True}}},
                 {"id": "dock-chat", "type": "block", "radius": 18,
-                 "content": {"mod": "claude-chat", "props": {"terminal": None, "skin": "hive"}}},
+                 "content": {"mod": "pipeline-board", "props": {"docked": True, "side": "right"}}},
             ]},
         ]},
     ]}

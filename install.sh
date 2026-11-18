@@ -118,6 +118,9 @@ mine["layout:pipeline"] = theirs["layout:pipeline"]
 mine["layout:pipeline"]["cmd-["] = "pipeline-board.back"
 # ⌘\\: collapse or bring back the Hive sidebar.
 mine["layout:pipeline"]["cmd-\\"] = "pipeline-board.sidebar"
+# [ and ]: toggle the left and right side panels, while the board has focus (so a chat or a terminal
+# still types them).
+mine.setdefault("mod:pipeline-board", {}).update({"[": "pipeline-board.sidebar", "]": "layout.toggle:dock"})
 json.dump(mine, open(mine_path, "w"), indent=2)
 EOF
 
