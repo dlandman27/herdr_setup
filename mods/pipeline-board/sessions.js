@@ -74,13 +74,15 @@ function loadTranscript(view, id, cx) {
   });
 }
 
-// Resumes a session in a Herdr terminal (its own folder), then shows it in the centre.
+// The Herdr terminal a session runs in, when it was continued here.
+export const herdrTerm = (id) => terminals().find((x) => x.state === "live" && x.name === `claude-${String(id).slice(0, 8)}`) ?? null;
+
+// Continue: the session runs in a Herdr terminal and stays on this page, which then talks to it (the
+// box sends to the terminal; the conversation refreshes as it answers). Its raw terminal is a button away.
 function continueSession(view, s, cx, prompt = null) {
-  // Already resumed in Herdr: open that terminal (and send the message there) instead of a second copy.
-  const mine = terminals().find((x) => x.state === "live" && x.name === `claude-${s.id.slice(0, 8)}`);
+  const mine = herdrTerm(s.id);
   if (mine) {
-    if (prompt) exec("hc", ["send", mine.address, prompt]).catch(() => null);
-    view.openCenter({ key: `sess-${s.id}`, addr: mine.address, role: "assistant", who: s.title, project: null, ticket: null, session: s.id, cwd: s.cwd, branch: s.branch });
+    if (prompt) exec("hc", ["send", mine.address, prompt]).then(() => { view.trFast = Date.now(); }).catch(() => null);
     return;
   }
   view.sessBusy = s.id;
@@ -93,7 +95,8 @@ function continueSession(view, s, cx, prompt = null) {
     let addr = null;
     try { addr = JSON.parse(r.stdout).address; } catch {}
     if (!addr) { view.sessError = (r.stderr || "couldn't start it").trim(); cx.notify(); return; }
-    view.openCenter({ key: `sess-${s.id}`, addr, role: "assistant", who: s.title, project: null, ticket: null, session: s.id, cwd: s.cwd, branch: s.branch });
+    view.sessAt = 0;
+    view.trFast = Date.now();
     cx.notify();
   });
 }
@@ -174,7 +177,10 @@ export function openBeside(s) {
 export function transcriptPage(view, cx, id, { pane = false } = {}) {
   const s = (view.sessions ?? []).find((x) => x.id === id) ?? view.tr?.data?.session ?? { id, title: "Session" };
   // Load on open; an active session refreshes every 5 s while it's shown.
-  if (cx && (view.tr?.id !== id || (s.active && Date.now() - (view.tr?.at ?? 0) > 5000 && !view.tr?.loading)))
+  const every = Date.now() - (view.trFast ?? 0) < 120000 ? 1500 : 5000;
+  // While it's live, wake again after `every` to look for new messages (a page nobody touches redraws on its own).
+  if (cx && (s.active || herdrTerm(id)) && !view.trPoll) view.trPoll = cx.timer.after(every, (cx) => { view.trPoll = null; cx.notify(); });
+  if (cx && (view.tr?.id !== id || ((s.active || herdrTerm(id)) && Date.now() - (view.tr?.at ?? 0) > every && !view.tr?.loading)))
     view.trTimer = cx.timer.after(0, (cx) => loadTranscript(view, id, cx)); // (kept: a dropped timer is cancelled)
   // Watching an active session: re-check every 5 s whether it's still running elsewhere, so the
   // message box unlocks a few seconds after it's closed there.
@@ -215,8 +221,10 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
         .tooltip(pinned().some((x) => x.id === s.id) ? "Unpin" : "Pin")
         .on_click((_e, cx) => { togglePin(s); cx.notify(); })
         .child(svg("mods/workspace-chrome/pin.svg").size(14)))
-      .when(!s.active, (el) => el.child(ui.button("ss-continue", busy ? "Starting…" : "Continue in Herdr", { variant: "default", size: "xs", onClick: busy ? null : (cx) => continueSession(view, s, cx) })))
-      .when(Boolean(s.active), (el) => el.child(h_flex().h(24).px(9).gap(6).flex_none().items_center().rounded_full().bg(O.ready + "26")
+      .when(!s.active && !herdrTerm(s.id), (el) => el.child(ui.button("ss-continue", busy ? "Starting…" : "Continue in Herdr", { variant: "default", size: "xs", onClick: busy ? null : (cx) => continueSession(view, s, cx) })))
+      .when(Boolean(herdrTerm(s.id)), (el) => el.child(h_flex().h(24).px(9).gap(6).flex_none().items_center().rounded_full().bg(O.ready + "26")
+        .child(div().size(6).rounded_full().bg(O.ready)).child(div().text_size(T.sm).font_semibold().text_color(O.ready).child("Live in Herdr"))))
+      .when(Boolean(s.active) && !herdrTerm(s.id), (el) => el.child(h_flex().h(24).px(9).gap(6).flex_none().items_center().rounded_full().bg(O.ready + "26")
         .tooltip("Running in another terminal (Ghostty, a tab). Close it there, or continue here anyway.")
         .child(div().size(6).rounded_full().bg(O.ready)).child(div().text_size(T.sm).font_semibold().text_color(O.ready).child("Active")))
         .child(ui.button("ss-take", busy ? "Starting…" : "Continue here anyway", { variant: "secondary", size: "xs", onClick: busy ? null : (cx) => continueSession(view, s, cx) }))))
@@ -259,18 +267,24 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
   };
   // Reply: a quiet session resumes in Herdr with this as its next message (then the live chat takes
   // over); one active elsewhere can't be typed into from here.
+  // Here: the session runs in a Herdr terminal (the box talks to it). Elsewhere: active, not ours.
+  const term = herdrTerm(id);
+  const elsewhere = s.active && !term;
   const send = (cx) => {
     const text = (view.sessReply?.value?.() ?? "").trim();
-    if (!text || s.active) return;
+    if (!text || elsewhere) return;
     view.sessReply.set_value?.("");
     continueSession(view, s, cx, text);
   };
   const composer = h_flex().id("ss-compose").flex_none().gap(10).items_end().p(10).rounded(R.lg).bg(NEUTRAL[900] + "f2").border(1).border_color(O.cardEdge)
     .on_key_down((e, cx) => { if (e.keystroke === "enter") { cx.stop_propagation(); send(cx); } })
-    .child(div().flex_1().min_h(36).child(s.active
+    .child(div().flex_1().min_h(36).child(elsewhere
       ? div().py(8).px(4).text_size(T.sm).text_color(O.mutedFg).child("Running in another terminal: /exit it there (or Continue here anyway) to chat here.")
       : Input.new(view.sessReply).w_full()))
-    .when(!s.active, (el) => el.child(ui.button("ss-send", busy ? "Starting…" : "Send", { variant: "default", size: "xs", onClick: busy ? null : (cx) => send(cx) })));
+    // Its terminal, for what the conversation can't show (a permission prompt, a menu).
+    .when(Boolean(term), (el) => el.child(ui.button("ss-term", "Terminal", { variant: "ghost", size: "xs",
+      onClick: () => view.openCenter({ key: `sess-${id}`, addr: term.address, role: "assistant", who: s.title }, "terminal") })))
+    .when(!elsewhere, (el) => el.child(ui.button("ss-send", busy ? "Starting…" : "Send", { variant: "default", size: "xs", onClick: busy ? null : (cx) => send(cx) })));
   return v_flex().flex_1().min_h(0).when(!pane, (el) => el.px(view.narrow?.() ? 12 : 20).pt(8).pb(16)).when(pane, (el) => el.p(8)).gap(12)
     .when(!pane, (el) => el.child(tabs(view, id)))
     // The rounded frame keeps a 6px inset the scrolling content never enters (Herdr clips to

@@ -1915,11 +1915,6 @@ export default class PipelineBoard extends View {
     // A Claude Code session beside the page: the live chat when it runs in a Herdr terminal (resumed
     // there), else its conversation (read, with the reply box that resumes it).
     if (view.kind === "session") {
-      const term = terminals().find((x) => x.state === "live" && x.name === `claude-${String(view.id).slice(0, 8)}`);
-      if (term) return {
-        bar: { mod: "pipeline-board", props: { chatBar: { key: `sess-${view.id}`, addr: term.address, role: "assistant", who: view.title }, docked: true, side } },
-        body: { mod: "claude-chat", props: { terminal: term.address, skin: "hive", docked: true, side } },
-      };
       return {
         bar: { mod: "pipeline-board", props: { paneBar: view, docked: true, side } },
         body: { mod: "pipeline-board", props: { part: "session", session: view.id, side } },
