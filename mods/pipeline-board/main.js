@@ -2266,7 +2266,7 @@ export default class PipelineBoard extends View {
       .child(v_flex().relative().items_center().justify_center().gap(8).w(this.narrow() ? 300 : 420).h(this.narrow() ? 320 : 370).flex_none().px(28)
         .rounded(R.card).bg(NEUTRAL[900]).shadow_lg()
         .child(svg(`mods/pipeline-board/hive/wavy-card-${this.narrow() ? "narrow" : "wide"}.svg`).absolute().top(0).left(0)
-          .w(this.narrow() ? 300 : 420).h(this.narrow() ? 320 : 370).text_color("#ffffff4d"))
+          .w(this.narrow() ? 300 : 420).h(this.narrow() ? 320 : 370).text_color(O.ink + "4d"))
         .child(image("mods/pipeline-board/hive/all-clear.png").w(this.narrow() ? 220 : 300).h(this.narrow() ? 133 : 182))
         .child(div().text_size(T.xl).font_semibold().text_color(O.fg).child("All clear"))
         .child(div().text_size(T.base).text_color(O.mutedFg).child("Nothing needs you right now."))
@@ -2352,7 +2352,7 @@ export default class PipelineBoard extends View {
           this.emptySz ??= {};
           if (Math.abs((this.emptySz[id] ?? -1) - size.width) > 0.5) { this.emptySz[id] = size.width; cx.notify(); }
         }))
-      .when(mw != null, (el) => el.child(wavyOutline(mw, h, "#ffffff33", { r: 14, inset: 3, amp: 1.6, period: 13 })))
+      .when(mw != null, (el) => el.child(wavyOutline(mw, h, O.ink + "33", { r: 14, inset: 3, amp: 1.6, period: 13 })))
       .child(content);
   }
 
@@ -3367,7 +3367,7 @@ export default class PipelineBoard extends View {
         .child(div().text_size(T.sm).text_color(O.mutedFg).child("Open Needs you →"))))
       .child(div().size(40).rounded(R.md).bg(tint + "33").flex().items_center().justify_center()
         .child(svg("mods/pr-review/icons/project.svg").size(22).text_color(tint)))
-      .child(div().pt(14).text_size(28).font_bold().text_color("#ffffff").child(lp.name ?? name))
+      .child(div().pt(14).text_size(28).font_bold().text_color(O.ink).child(lp.name ?? name))
       .when(Boolean(lp.description), (el) => el.child(div().pt(6).text_size(T.lg).line_height(1.45).text_color(O.mutedFg).child(lp.description)))
       .child(label("Properties")).child(props)
       .child(label("Resources")).child(resources)
