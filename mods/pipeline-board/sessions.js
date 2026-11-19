@@ -120,7 +120,7 @@ export function sessionsPage(view, cx) {
     .child(div().size(8).flex_none().rounded_full().bg(s.active ? O.ready : NEUTRAL[700]))
     .child(v_flex().flex_1().min_w(0)
       .child(div().truncate().text_size(T.base).font_medium().text_color(O.fg).child(s.title))
-      .child(div().truncate().text_size(T.xs).text_color(O.mutedFg).child(`${folder(s.cwd)}${s.branch && s.branch !== "HEAD" ? ` · ${s.branch}` : ""}${s.last ? ` · “${s.last}”` : ""}`)))
+      .child(div().truncate().text_size(T.xs).text_color(O.mutedFg).child(`${folder(s.cwd)}${s.branch && s.branch !== "HEAD" ? ` · ${s.branch}` : ""}${s.subagents ? ` · ${s.subagents} subagent${s.subagents === 1 ? "" : "s"}` : ""}${s.last ? ` · “${s.last}”` : ""}`)))
     .child(div().flex_none().text_size(T.xs).text_color(O.passive).child(s.active ? "active" : ago(s.at)))
     .child(div().id(`ssb-${s.id}`).size(24).flex_none().rounded_full().flex().items_center().justify_center().cursor_pointer()
       .text_color(O.passive).hover((st) => st.bg(O.hover).text_color(O.fg)).tooltip("Open beside")
@@ -168,6 +168,21 @@ function tabs(view, id) {
     .children(open.filter((x) => !pinned().some((p) => p.id === x.id)).map((x) => tab(x.id, x.title, id === x.id, () => setShared("pipeline.sessSel", x.id), () => closeSession(x.id), x.active)));
 }
 
+// A session's subagents (desk subagents), loaded once per session and every 10 s while one runs.
+function loadSubs(view, id, cx) {
+  view.subs ??= {};
+  const have = view.subs[id];
+  if (have?.loading || (have && Date.now() - have.at < (have.list?.some((x) => x.active) ? 10000 : 60000))) return;
+  view.subs[id] = { ...(have ?? {}), loading: true };
+  cx.spawn(async (cx) => {
+    const r = await exec(DESK, ["subagents", id], { timeout: 30000 }).catch(() => null);
+    let list = [];
+    try { list = JSON.parse(r?.stdout ?? "[]"); } catch {}
+    view.subs[id] = { at: Date.now(), list };
+    cx.notify();
+  });
+}
+
 // Opens a session in the right panel, beside the page.
 export function openBeside(s) {
   setShared("pipeline.sideOp", { op: "open", side: "right", view: { kind: "session", id: s.id, title: s.title }, at: Date.now() });
@@ -182,6 +197,32 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
   if (cx && (s.active || herdrTerm(id)) && !view.trPoll) view.trPoll = cx.timer.after(every, (cx) => { view.trPoll = null; cx.notify(); });
   if (cx && (view.tr?.id !== id || ((s.active || herdrTerm(id)) && Date.now() - (view.tr?.at ?? 0) > every && !view.tr?.loading)))
     view.trTimer = cx.timer.after(0, (cx) => loadTranscript(view, id, cx)); // (kept: a dropped timer is cancelled)
+  const isSub = id.includes("/");
+  if (cx && !isSub) view.subTimer = cx.timer.after(0, (cx) => loadSubs(view, id, cx));
+  const subs = isSub ? [] : view.subs?.[id]?.list ?? [];
+  const subOpen = view.subsOpen ?? false;
+  const subStrip = isSub
+    ? h_flex().id("ss-parent").flex_none().px(8).py(8).gap(8).items_center().border_b(1).border_color(O.border).text_size(T.sm)
+      .child(div().text_color(O.mutedFg).child(`Subagent · ${view.tr?.data?.session?.type ?? "agent"}`))
+      .child(div().flex_1())
+      .child(div().id("ss-to-parent").text_color(O.working).cursor_pointer().hover((st) => st.text_color(O.fg))
+        .on_click(() => { const p = (view.sessions ?? []).find((x) => x.id === id.split("/")[0]); openSession(p ?? { id: id.split("/")[0], title: "Parent session" }); })
+        .child("↑ Parent session"))
+    : subs.length ? v_flex().id("ss-subs").flex_none().px(8).py(6).gap(4).border_b(1).border_color(O.border)
+      .child(h_flex().id("ss-subs-h").gap(8).items_center().cursor_pointer().text_size(T.sm).text_color(O.mutedFg).hover((st) => st.text_color(O.fg))
+        .on_click((_e, cx) => { view.subsOpen = !subOpen; cx.notify(); })
+        .child(div().child(subOpen ? "▾" : "▸"))
+        .child(div().child(`${subs.length} subagent${subs.length === 1 ? "" : "s"}`))
+        .when(subs.some((x) => x.active), (el) => el.child(h_flex().gap(5).items_center().child(div().size(6).rounded_full().bg(O.ready))
+          .child(div().text_color(O.ready).child(`${subs.filter((x) => x.active).length} running`)))))
+      .when(subOpen, (el) => el.children(subs.map((x) => h_flex().id(`sub-${x.id}`).gap(10).items_center().px(6).py(5).rounded(R.md).cursor_pointer()
+        .hover((st) => st.bg(NEUTRAL[800]))
+        .on_click(() => openSession({ id: x.id, title: x.title, active: x.active }))
+        .child(div().size(7).flex_none().rounded_full().bg(x.active ? O.ready : NEUTRAL[700]))
+        .child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(O.fg).child(x.title))
+        .child(div().flex_none().font_family(MONO).text_size(T.xs).text_color(O.passive).child(x.type))
+        .child(div().flex_none().text_size(T.xs).text_color(O.passive).child(x.active ? "running" : ago(x.at))))))
+    : null;
   // Watching an active session: re-check every 5 s whether it's still running elsewhere, so the
   // message box unlocks a few seconds after it's closed there.
   if (cx && s.active && Date.now() - (view.sessAt ?? 0) > 5000) view.sessCheck = cx.timer.after(0, (cx) => loadSessions(view, cx, true));
@@ -221,13 +262,13 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
         .tooltip(pinned().some((x) => x.id === s.id) ? "Unpin" : "Pin")
         .on_click((_e, cx) => { togglePin(s); cx.notify(); })
         .child(svg("mods/workspace-chrome/pin.svg").size(14)))
-      .when(!s.active && !herdrTerm(s.id), (el) => el.child(ui.button("ss-continue", busy ? "Starting…" : "Continue in Herdr", { variant: "default", size: "xs", onClick: busy ? null : (cx) => continueSession(view, s, cx) })))
+      .when(!isSub && !s.active && !herdrTerm(s.id), (el) => el.child(ui.button("ss-continue", busy ? "Starting…" : "Continue in Herdr", { variant: "default", size: "xs", onClick: busy ? null : (cx) => continueSession(view, s, cx) })))
       .when(Boolean(herdrTerm(s.id)), (el) => el.child(h_flex().h(24).px(9).gap(6).flex_none().items_center().rounded_full().bg(O.ready + "26")
         .child(div().size(6).rounded_full().bg(O.ready)).child(div().text_size(T.sm).font_semibold().text_color(O.ready).child("Live in Herdr"))))
       .when(Boolean(s.active) && !herdrTerm(s.id), (el) => el.child(h_flex().h(24).px(9).gap(6).flex_none().items_center().rounded_full().bg(O.ready + "26")
         .tooltip("Running in another terminal (Ghostty, a tab). Close it there, or continue here anyway.")
         .child(div().size(6).rounded_full().bg(O.ready)).child(div().text_size(T.sm).font_semibold().text_color(O.ready).child("Active")))
-        .child(ui.button("ss-take", busy ? "Starting…" : "Continue here anyway", { variant: "secondary", size: "xs", onClick: busy ? null : (cx) => continueSession(view, s, cx) }))))
+        .when(!isSub, (e2) => e2.child(ui.button("ss-take", busy ? "Starting…" : "Continue here anyway", { variant: "secondary", size: "xs", onClick: busy ? null : (cx) => continueSession(view, s, cx) })))))
     .when(Boolean(view.sessError), (el) => el.child(div().pl(40).text_size(T.sm).text_color(O.failed).child(view.sessError)));
   view.trOpen ??= new Set();
   // A long message shows its first part; Show more opens it.
@@ -276,7 +317,7 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
     view.sessReply.set_value?.("");
     continueSession(view, s, cx, text);
   };
-  const composer = h_flex().id("ss-compose").flex_none().gap(10).items_end().p(10).rounded(R.lg).bg(NEUTRAL[900] + "f2").border(1).border_color(O.cardEdge)
+  const composer = isSub ? null : h_flex().id("ss-compose").flex_none().gap(10).items_end().p(10).rounded(R.lg).bg(NEUTRAL[900] + "f2").border(1).border_color(O.cardEdge)
     .on_key_down((e, cx) => { if (e.keystroke === "enter") { cx.stop_propagation(); send(cx); } })
     .child(div().flex_1().min_h(36).child(elsewhere
       ? div().py(8).px(4).text_size(T.sm).text_color(O.mutedFg).child("Running in another terminal: /exit it there (or Continue here anyway) to chat here.")
@@ -292,6 +333,7 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
     .child(v_flex().id("ss-tr-frame").flex_1().min_h(0).p(6).rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge)
       // (In the side panel its own header names the session: no second one here.)
       .when(!pane, (el) => el.child(header))
+      .when(Boolean(subStrip), (el) => el.child(subStrip))
       // How far up from the newest message: counted from the wheel (the list reports no position).
       // Past ~400px a "↓ Latest" button shows; it scrolls to the last message.
       .relative()
@@ -319,5 +361,5 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
             cx.notify();
           })
           .child("↓").child("Latest")))))
-    .child(composer);
+    .when(Boolean(composer), (el) => el.child(composer));
 }

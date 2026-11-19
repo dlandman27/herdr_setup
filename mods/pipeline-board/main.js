@@ -116,8 +116,8 @@ const BOARD_VIEWS = { kanban: ["Kanban", "pipeline-board/icons/board"], list: ["
 const PROJECT_PAGES = [["overview", "Overview"], ["agents", "Agents"], ["prs", "PRs"], ["releases", "Releases"], ["docs", "Docs"]];
 // Each page's icon (the same set the bars, sidebar and ticket window use).
 const PAGE_ICONS = { inbox: "pipeline-board/icons/inbox", needs: "pr-review/icons/status-review", board: "pipeline-board/icons/board", overview: "pr-review/icons/project",
-  agents: "pr-review/icons/service", prs: "pr-review/icons/pr", releases: "pr-review/icons/version", docs: "workspace-chrome/file-text",
-  digest: "pr-review/icons/cycle", bots: "pr-review/icons/service", assistants: "pr-review/icons/estimate" };
+  agents: "pipeline-board/icons/bot", prs: "pr-review/icons/pr", releases: "pr-review/icons/version", docs: "workspace-chrome/file-text",
+  digest: "pr-review/icons/cycle", bots: "pipeline-board/icons/bot", assistants: "pr-review/icons/estimate" };
 const ALL_PAGES = [["digest", "Digest"], ["assistants", "Assistants"]];
 // Links in a bot's message: each URL in the text becomes a short name there (a PR: "repo #123"), and a
 // chip under it opens it. Bots paste raw links, which wrap and can't be clicked in plain text.
@@ -1232,7 +1232,7 @@ export default class PipelineBoard extends View {
       ["tickets", "Tickets", "pipeline-board/icons/board", sd.needCount ?? 0, (sd.needCount ?? 0) > 0, () => go("all", "board")],
       ["prs", "PRs", "pr-review/icons/pr", prs.length, false, () => go("prs", "review")],
       ["projects", "Projects", "pr-review/icons/project", names.length, false, () => go("projects", "projects")],
-      ["agents", "Agents", "pr-review/icons/service", agents.length, waitingAgents > 0, () => go("agents", "running")],
+      ["agents", "Agents", "pipeline-board/icons/bot", agents.length, waitingAgents > 0, () => go("agents", "running")],
     ];
     const count = (n, alert) => (n ? div().flex_none().min_w(18).h(18).px(5).rounded_full().flex().items_center().justify_center()
       .bg(alert ? O.needs : O.fg + "14").text_size(T.xs).font_semibold().text_color(alert ? "#ffffff" : O.mutedFg).child(String(n)) : null);
@@ -1257,7 +1257,7 @@ export default class PipelineBoard extends View {
     const tintOf = (key) => BACKDROP_TINT[this.backdropOf(key === "tickets" ? "board" : key === "home" ? "home"
       : key === "projects" ? (names.includes(scope) ? scope : "projects") : key)] ?? O.fg;
     const ico = (path) => svg(`mods/${path}.svg`).size(15).flex_none().text_color((this.navTint ?? O.fg) + "cc");
-    const INBOX_ICON = { "": "pipeline-board/icons/inbox", slack: "pipeline-board/icons/slack", prs: "pr-review/icons/pr", linear: "pr-review/icons/linear", bots: "pr-review/icons/service" };
+    const INBOX_ICON = { "": "pipeline-board/icons/inbox", slack: "pipeline-board/icons/slack", prs: "pr-review/icons/pr", linear: "pr-review/icons/linear", bots: "pipeline-board/icons/bot" };
     const inside = {
       home: () => [["", "All"], ["slack", "Slack"], ["linear", "Linear"], ["bots", "Bots"]].map(([k, l]) =>
         sub(`in-${k || "all"}`, l, scope === "home" && (shared("pipeline.deskFilter") ?? "") === k,
@@ -1387,8 +1387,8 @@ export default class PipelineBoard extends View {
       .child(div().px(10).pt(8).pb(4).child(ui.label(where.toUpperCase())))
       .child(page("needs", "pr-review/icons/status-review", "Needs you"))
       .child(page("board", "pipeline-board/icons/board", "Board"))
-      .when(proj, (el) => el.child(page("agents", "pr-review/icons/service", "Agents")).child(page("overview", "pr-review/icons/project", "Overview")))
-      .when(scope === "all", (el) => el.child(page("bots", "pr-review/icons/service", "Agents")).child(page("digest", "pr-review/icons/cycle", "Digest")))
+      .when(proj, (el) => el.child(page("agents", "pipeline-board/icons/bot", "Agents")).child(page("overview", "pr-review/icons/project", "Overview")))
+      .when(scope === "all", (el) => el.child(page("bots", "pipeline-board/icons/bot", "Agents")).child(page("digest", "pr-review/icons/cycle", "Digest")))
       .when(Boolean(queen), (el) => el.child(item("chat", "workspace-chrome/terminal", `Chat with ${queen.who}`, () => this.openSide("left", { kind: "chat", agent: queen }))));
   }
 
@@ -1594,8 +1594,8 @@ export default class PipelineBoard extends View {
     const PAGE_W = 104;
     // Each page's icon (the same set the sidebar and ticket window use).
     const PAGE_ICON = { needs: "pr-review/icons/status-review", board: "pipeline-board/icons/board", overview: "pr-review/icons/project",
-      agents: "pr-review/icons/service", prs: "pr-review/icons/pr", releases: "pr-review/icons/version", docs: "workspace-chrome/file-text",
-      digest: "pr-review/icons/cycle", bots: "pr-review/icons/service", assistants: "pr-review/icons/estimate" };
+      agents: "pipeline-board/icons/bot", prs: "pr-review/icons/pr", releases: "pr-review/icons/version", docs: "workspace-chrome/file-text",
+      digest: "pr-review/icons/cycle", bots: "pipeline-board/icons/bot", assistants: "pr-review/icons/estimate" };
     const tab = (id, icon, label, count) => {
       const on = page === id;
       return h_flex().id(`isl-${id}`).w(TAB_W[id]).h(36).gap(8).items_center().justify_center().rounded(R.md).cursor_pointer().relative()
@@ -1621,7 +1621,7 @@ export default class PipelineBoard extends View {
         .child(div().text_size(T.sm).font_medium().child(label))
         .when(key === "needs" && scopedNeeds > 0, (el) => el.tooltip(`${scopedNeeds} waiting on you`));
     };
-    const PLACE_ICON = { prs: "pr-review/icons/pr", home: "pipeline-board/icons/inbox", board: "pipeline-board/icons/board", projects: "pr-review/icons/project", agents: "pr-review/icons/service" };
+    const PLACE_ICON = { prs: "pr-review/icons/pr", home: "pipeline-board/icons/inbox", board: "pipeline-board/icons/board", projects: "pr-review/icons/project", agents: "pipeline-board/icons/bot" };
     const thumb = (board, w = 44, h = 28) => {
       const bd = this.backdropOf(board);
       return this.backdropFill(bd, div().relative().w(w).h(h).flex_none().rounded(R.sm).overflow_hidden())
@@ -1826,8 +1826,8 @@ export default class PipelineBoard extends View {
         .child(div().px(10).pt(8).pb(4).child(ui.label(where.toUpperCase())))
         .child(page("needs", "pr-review/icons/status-review", "Needs you"))
         .child(page("board", "pipeline-board/icons/board", "Board"))
-        .when(onProject, (el) => el.child(page("overview", "pr-review/icons/project", "Overview")).child(page("agents", "pr-review/icons/service", "Agents")).child(page("prs", "pr-review/icons/pr", "PRs")))
-        .when(scope === "all", (el) => el.child(page("digest", "pr-review/icons/cycle", "Digest")).child(page("bots", "pr-review/icons/service", "Agents")))
+        .when(onProject, (el) => el.child(page("overview", "pr-review/icons/project", "Overview")).child(page("agents", "pipeline-board/icons/bot", "Agents")).child(page("prs", "pr-review/icons/pr", "PRs")))
+        .when(scope === "all", (el) => el.child(page("digest", "pr-review/icons/cycle", "Digest")).child(page("bots", "pipeline-board/icons/bot", "Agents")))
         .when(Boolean(queen), (el) => el.child(choice("queen", "workspace-chrome/terminal", `Chat with ${queen.who}`, (cx) => (side === "right" ? chatQueen(scope, cx) : this.openSide("left", { kind: "chat", agent: queen })))))
         .when(!onProject && names.length > 0, (el) => el.child(choice("queens", "workspace-chrome/terminal", "Chat with a queen…", () => { this.islandMenu = "chat"; })));
     };
@@ -2218,8 +2218,8 @@ export default class PipelineBoard extends View {
     const view = shared(`pipeline.side.${side}`);
     const widen = () => run("layout.resize", { id: side === "left" ? "hive" : "dock", px: side === "left" ? 420 : 420 });
     const PAGE_ICON = { needs: "pr-review/icons/status-review", board: "pipeline-board/icons/board", overview: "pr-review/icons/project",
-      agents: "pr-review/icons/service", prs: "pr-review/icons/pr", releases: "pr-review/icons/version", docs: "workspace-chrome/file-text",
-      digest: "pr-review/icons/cycle", bots: "pr-review/icons/service", assistants: "pr-review/icons/estimate", boards: "pr-review/icons/project" };
+      agents: "pipeline-board/icons/bot", prs: "pr-review/icons/pr", releases: "pr-review/icons/version", docs: "workspace-chrome/file-text",
+      digest: "pr-review/icons/cycle", bots: "pipeline-board/icons/bot", assistants: "pr-review/icons/estimate", boards: "pr-review/icons/project" };
     const agents = (shared("pipeline.side")?.agents ?? []).filter((a) => a.role !== "shepherd");
     const live = (addr) => agents.find((x) => x.addr === addr);
     // The held thing.
@@ -2895,7 +2895,7 @@ export default class PipelineBoard extends View {
         .when(scope === "settings", (el) => el.child(svg("mods/workspace-chrome/settings.svg").size(glyph).text_color("#ffffff")))
         .when(scope === "prs", (el) => el.child(svg("mods/pr-review/icons/pr.svg").size(glyph).text_color("#ffffff")))
         .when(scope === "projects", (el) => el.child(svg("mods/pr-review/icons/project.svg").size(glyph).text_color("#ffffff")))
-        .when(scope === "agents", (el) => el.child(svg("mods/pr-review/icons/service.svg").size(glyph).text_color("#ffffff")))
+        .when(scope === "agents", (el) => el.child(svg("mods/pipeline-board/icons/bot.svg").size(glyph).text_color("#ffffff")))
         .when(scope === "all", (el) => el.child(svg("mods/pipeline-board/icons/board.svg").size(glyph).text_color("#ffffff")))
         .when(scope === "unsorted", (el) => el.child(svg("mods/pr-review/icons/status-backlog.svg").size(glyph).text_color("#ffffff")))
         .when(!["settings", "prs", "home", "projects", "agents", "all", "unsorted"].includes(scope), (el) => el.child([...scope][0].toUpperCase())));
