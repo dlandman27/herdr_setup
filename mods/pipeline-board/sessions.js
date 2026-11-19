@@ -196,7 +196,8 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
           .child(`${folder(s.cwd)}${s.branch && s.branch !== "HEAD" ? ` · ${s.branch}` : ""} · ${s.active ? "active now" : `${ago(s.at)} ago`}`)))
       .when(!pane, (el) => el.child(div().id("ss-beside").size(30).flex_none().rounded_full().flex().items_center().justify_center().cursor_pointer()
         .text_color(O.mutedFg).hover((st) => st.bg(O.hover).text_color(O.fg)).tooltip("Open beside (right panel)")
-        .on_click(() => openBeside(s))
+        // Moving it beside: its tab closes here and the main area goes back to All sessions.
+        .on_click(() => { openBeside(s); closeSession(s.id); setShared("pipeline.sessSel", null); })
         .child(svg("mods/workspace-chrome/panel-right.svg").size(14))))
       .child(div().id("ss-pin").size(30).flex_none().rounded_full().flex().items_center().justify_center().cursor_pointer()
         .text_color(pinned().some((x) => x.id === s.id) ? O.gold : O.mutedFg).hover((st) => st.bg(O.hover).text_color(O.fg))
