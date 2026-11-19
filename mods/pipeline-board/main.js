@@ -2548,7 +2548,32 @@ export default class PipelineBoard extends View {
   // gold), the ticket and PRs, then round buttons. Drawn on neutral-900 like the chat under it.
   // A chat's header: the bot's face; its name and ticket over its job and PRs (shrinking, never
   // overlapping); then compact buttons. Switching bots is the right panel's rail, not faces here.
+  // A Claude Code session's header in the centre (resumed in Herdr from Agents): the Agents look, not
+  // a bot's: ‹ back to All sessions, the title with folder · branch, then Terminal and close.
+  sessionBar(a) {
+    const center = (props()?.side ?? "right") === "center";
+    const btn = (id, icon, tip, onClick) => div().id(id).size(30).flex_none().rounded_full().flex().items_center().justify_center()
+      .text_color(O.mutedFg).cursor_pointer().hover((st) => st.bg(O.hover).text_color(O.fg)).tooltip(tip)
+      .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); onClick(); }).child(svg(icon).size(15));
+    const back = () => { setShared("pipeline.sessSel", null); showBoard(); };
+    const folder = String(a.cwd ?? "").split("/").filter(Boolean).pop() ?? "";
+    return h_flex().id("sess-head").relative().size_full().pl(10).pr(8).gap(10).items_center().rounded_t(18).font_family(SANS).text_color(O.fg)
+      .bg(NEUTRAL[900]).border_b(1).border_color(O.border)
+      .when(center, (el) => el.child(btn("sb-back", "mods/workspace-chrome/chevron-left.svg", "All sessions", back)))
+      .child(v_flex().flex_1().min_w(0).gap(1)
+        .child(div().truncate().text_size(T.md).font_semibold().child(a.who ?? "Session"))
+        .child(h_flex().gap(6).items_center().min_w(0).text_size(T.xs).text_color(O.mutedFg)
+          .child(div().size(6).flex_none().rounded_full().bg(O.ready))
+          .child(div().truncate().tooltip(a.cwd ?? "").child(`${folder}${a.branch && a.branch !== "HEAD" ? ` · ${a.branch}` : ""} · live in Herdr`))))
+      .child(props()?.mode === "terminal"
+        ? btn("sb-chat", "mods/claude-chat/chat.svg", "Back to the chat", () => (center ? this.openCenter(a, "chat") : this.openSide(props().side, { kind: "chat", agent: a })))
+        : btn("sb-term", "mods/workspace-chrome/terminal.svg", "Its terminal", () => (center ? this.openCenter(a, "terminal") : this.openSide(props().side, { kind: "terminal", agent: a }))))
+      .child(btn("sb-close", "mods/workspace-chrome/x.svg", center ? "Back to All sessions" : "Close", () => (center ? back() : this.closeSide(props().side))))
+      .children([this.dropMark(), this.landedMark()].filter(Boolean));
+  }
+
   chatBar(a) {
+    if (String(a?.key ?? "").startsWith("sess-")) return this.sessionBar(a);
     const queen = a.role === "queen";
     const tint = queen ? HIVE.honey : JOB_COLOR[a.role] ?? O.fg;
     const btn = (id, icon, tip, onClick) => div().id(id).size(28).flex_none().rounded_full().flex().items_center().justify_center()

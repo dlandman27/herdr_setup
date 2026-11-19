@@ -80,7 +80,7 @@ function continueSession(view, s, cx, prompt = null) {
   const mine = terminals().find((x) => x.state === "live" && x.name === `claude-${s.id.slice(0, 8)}`);
   if (mine) {
     if (prompt) exec("hc", ["send", mine.address, prompt]).catch(() => null);
-    view.openCenter({ key: `sess-${s.id}`, addr: mine.address, role: "assistant", who: s.title, project: null, ticket: null });
+    view.openCenter({ key: `sess-${s.id}`, addr: mine.address, role: "assistant", who: s.title, project: null, ticket: null, session: s.id, cwd: s.cwd, branch: s.branch });
     return;
   }
   view.sessBusy = s.id;
@@ -93,7 +93,7 @@ function continueSession(view, s, cx, prompt = null) {
     let addr = null;
     try { addr = JSON.parse(r.stdout).address; } catch {}
     if (!addr) { view.sessError = (r.stderr || "couldn't start it").trim(); cx.notify(); return; }
-    view.openCenter({ key: `sess-${s.id}`, addr, role: "assistant", who: s.title, project: null, ticket: null });
+    view.openCenter({ key: `sess-${s.id}`, addr, role: "assistant", who: s.title, project: null, ticket: null, session: s.id, cwd: s.cwd, branch: s.branch });
     cx.notify();
   });
 }
