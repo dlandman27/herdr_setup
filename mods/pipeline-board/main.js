@@ -351,10 +351,12 @@ function wavyOutline(w, h, color, opts = {}) {
 
 // A text box that wraps long lines and grows with them (min..max rows); Enter in a box with onSend sends
 // (Shift+Enter is a new line).
-function wrapBox(placeholder, min = 1, max = 8, onSend = null) {
+function wrapBox(placeholder, min = 1, max = 8, onSend = null, onPasteImage = null) {
   const box = TextareaState.new({ placeholder, rows: min });
   box.set_auto_grow(min, max);
   box.set_soft_wrap(true);
+  // A paste with no text (an image on the clipboard).
+  if (onPasteImage) box.on("paste_other", (_e, cx) => onPasteImage(cx));
   if (onSend) box.on("submit", (e, cx) => {
     if (e?.shift) return;
     box.set_value(box.value().replace(/\n$/, ""));
@@ -366,7 +368,7 @@ function wrapBox(placeholder, min = 1, max = 8, onSend = null) {
 export default class PipelineBoard extends View {
   init(_props, cx) {
     // A session beside the page (the right panel): its reply box, before the copies that return early.
-    if (props()?.part === "session") { this.sessReply = wrapBox("Message this session (Enter to send)…", 1, 8, (cx) => this.sessSend?.(cx)); this.trScroll = ScrollHandle.new(); }
+    if (props()?.part === "session") { this.sessReply = wrapBox("Message this session (Enter to send)…", 1, 8, (cx) => this.sessSend?.(cx), (cx) => this.sessPaste?.(cx)); this.trScroll = ScrollHandle.new(); }
     // A bot's side panel (beside its chat tab): its ticket, crew and history, from the ledger.
     if (props()?.agentPanel) {
       this.ap = props().agentPanel;
@@ -468,7 +470,7 @@ export default class PipelineBoard extends View {
     this.impSearch = InputState.new({ placeholder: "Search Linear projects…" });
     this.impSearch.on("change", (_e, cx) => cx.notify());
     this.sessSearch = InputState.new({ placeholder: "Search sessions: title, folder, last message…" });
-    this.sessReply = wrapBox("Message this session (Enter to send)…", 1, 8, (cx) => this.sessSend?.(cx));
+    this.sessReply = wrapBox("Message this session (Enter to send)…", 1, 8, (cx) => this.sessSend?.(cx), (cx) => this.sessPaste?.(cx));
     this.trScroll ??= ScrollHandle.new();
     // Home's inbox: the main board syncs every source once a minute (desk sync), then reads the list.
     if (props()?.part === "main") {

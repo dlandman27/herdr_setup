@@ -469,6 +469,23 @@ def message_images(sid, ts, content):
         out.append(f"mods/pipeline-board/session-images/{name}")
     return out
 
+ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+def command_entry(t):
+    """A slash command line or its output, as the transcript stores them: ("command", "/name args"),
+    ("output", text), ("skip", None) for the caveat Claude Code adds, or None for anything else."""
+    if t.startswith("<local-command-caveat>"): return ("skip", None)
+    if t.startswith("<command-name>") or t.startswith("<command-message>"):
+        name = re.search(r"<command-name>(.*?)</command-name>", t, re.S)
+        cargs = re.search(r"<command-args>(.*?)</command-args>", t, re.S)
+        if not name: return ("skip", None)
+        return ("command", (name.group(1).strip() + " " + (cargs.group(1).strip() if cargs else "")).strip())
+    if t.startswith("<local-command-stdout>") or t.startswith("<local-command-stderr>"):
+        body = re.sub(r"</?local-command-std(out|err)>", "", t)
+        body = ANSI.sub("", body).strip()
+        return ("output", body) if body else ("skip", None)
+    return None
+
 def cmd_transcript(args):
     """One session's last messages (you, Claude, tool calls as one line): desk transcript <id> [max]."""
     import glob
@@ -487,6 +504,14 @@ def cmd_transcript(args):
         if d.get("type") not in ("user", "assistant") or d.get("isMeta"): continue
         m = d.get("message") or {}
         t = _text(m.get("content"))
+        # Slash commands and what they printed show as such (they used to be dropped, so a command
+        # looked like it did nothing).
+        cmd = command_entry(t)
+        if cmd:
+            if cmd[0] != "skip":
+                msgs.append({"role": "user" if cmd[0] == "command" else "assistant", "kind": cmd[0], "text": cmd[1][:6000],
+                             "at": (d.get("timestamp") or "")[:19] + "Z"})
+            continue
         if (not t.strip() and not any(isinstance(b, dict) and b.get("type") == "image" for b in (m.get("content") if isinstance(m.get("content"), list) else []))) or t.startswith("<local-command") or t.startswith("<command-") or t.startswith("<system-reminder>"): continue
         imgs = message_images(sid, d.get("timestamp") or "", m.get("content")) if isinstance(m.get("content"), list) else []
         msgs.append({"role": d["type"], "text": t[:6000], "at": (d.get("timestamp") or "")[:19] + "Z", **({"images": imgs} if imgs else {})})

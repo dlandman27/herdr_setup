@@ -17,6 +17,15 @@ class Core(unittest.TestCase):
     def setUp(self):
         self.root = tempfile.mkdtemp(); self.d = load_desk(self.root)
 
+    def test_slash_commands_show_in_transcripts(self):
+        c = self.d.command_entry
+        self.assertEqual(c("<command-name>/skill-scout</command-name>\n<command-message>skill-scout</command-message>\n<command-args>list</command-args>"), ("command", "/skill-scout list"))
+        self.assertEqual(c("<command-message>compact</command-message>\n<command-name>/compact</command-name>"), ("command", "/compact"))
+        self.assertEqual(c("<local-command-stdout>\x1b[1mDone\x1b[22m</local-command-stdout>"), ("output", "Done"))
+        self.assertEqual(c("<local-command-stdout></local-command-stdout>"), ("skip", None))
+        self.assertEqual(c("<local-command-caveat>Caveat: ...</local-command-caveat>"), ("skip", None))
+        self.assertIsNone(c("hello"))
+
     def test_merge_keeps_last_items_of_a_failing_source(self):
         prev = {"items": [item("slack:1")], "sources": {"slack": {"ok": True, "error": None, "at": "x"}}}
         out = self.d.merge(prev, {"slack": RuntimeError("token expired"), "linear": [item("linear:A", source="linear")]})

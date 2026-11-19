@@ -237,6 +237,52 @@ export function openBeside(s) {
 }
 
 // `pane`: drawn in a side panel (no tabs or header card padding; the panel's header names it).
+// Images for the message box live in the board's own folder (image() only draws from the app's folder).
+const IMG_DIR = () => `${home()}/.config/herdr-app/mods/pipeline-board/session-images`;
+const IMG_REL = "mods/pipeline-board/session-images";
+const imgName = (ext = "png") => `out-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`;
+// The clipboard's image (PNG, or TIFF turned into PNG); pbpaste can't read images.
+const READ_CLIPBOARD = `ObjC.import("AppKit");
+function run(argv) {
+  var board = $.NSPasteboard.generalPasteboard;
+  var data = board.dataForType("public.png");
+  if (data.isNil()) {
+    var tiff = board.dataForType("public.tiff");
+    if (tiff.isNil()) return "none";
+    var rep = $.NSBitmapImageRep.imageRepWithData(tiff);
+    if (rep.isNil()) return "none";
+    data = rep.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $.NSDictionary.dictionary);
+  }
+  return data.writeToFileAtomically(argv[0], true) ? "ok" : "none";
+}`;
+function pasteImage(view, cx) {
+  cx.spawn(async (cx) => {
+    const name = imgName();
+    await exec("mkdir", ["-p", IMG_DIR()]);
+    const r = await exec("osascript", ["-l", "JavaScript", "-e", READ_CLIPBOARD, `${IMG_DIR()}/${name}`]).catch(() => null);
+    if (r?.code === 0 && r.stdout.trim() === "ok") view.sessImages = [...(view.sessImages ?? []), { abs: `${IMG_DIR()}/${name}`, rel: `${IMG_REL}/${name}` }];
+    cx.notify();
+  });
+}
+// Attach: macOS's file picker for images; each is copied into the folder above.
+function pickImages(view, cx) {
+  cx.spawn(async (cx) => {
+    const r = await exec("osascript", ["-e", 'set fs to choose file with prompt "Attach images" of type {"public.image"} with multiple selections allowed',
+      "-e", 'set out to ""', "-e", "repeat with f in fs", "-e", "set out to out & POSIX path of f & linefeed", "-e", "end repeat", "-e", "return out"]).catch(() => null);
+    if (r?.code !== 0) return; // cancelled
+    await exec("mkdir", ["-p", IMG_DIR()]);
+    const added = [];
+    for (const src of r.stdout.split("\n").map((x) => x.trim()).filter(Boolean)) {
+      const ext = (src.split(".").pop() || "png").toLowerCase().replace(/[^a-z0-9]/g, "") || "png";
+      const name = imgName(ext);
+      const c = await exec("cp", [src, `${IMG_DIR()}/${name}`]).catch(() => null);
+      if (c?.code === 0) added.push({ abs: `${IMG_DIR()}/${name}`, rel: `${IMG_REL}/${name}` });
+    }
+    view.sessImages = [...(view.sessImages ?? []), ...added];
+    cx.notify();
+  });
+}
+
 export function transcriptPage(view, cx, id, { pane = false } = {}) {
   const s = (view.sessions ?? []).find((x) => x.id === id) ?? view.tr?.data?.session ?? { id, title: "Session" };
   // Load on open; an active session refreshes every 5 s while it's shown.
@@ -338,6 +384,15 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
           .child(open ? "▾" : "▸").child(`⚙ ${m.tools.length} tool call${m.tools.length === 1 ? "" : "s"}`))
         .when(open, (el) => el.children(m.tools.map((l, j) => div().id(`tml-${i}-${j}`).pl(18).truncate().font_family(MONO).text_size(T.xs).text_color(O.passive).child(l.replace(/^⚙ /, "")))));
     }
+    // A slash command you ran, and what it printed (they don't go to Claude, so no bubble of their own).
+    if (m.kind === "command") return h_flex().id(`tm-${i}`).w_full().justify_end()
+      .child(div().id(`tmc-${i}`).px(10).py(5).rounded_full().bg(NEUTRAL[800]).border(1).border_color(O.cardEdge)
+        .font_family(MONO).text_size(T.sm).text_color(O.fg).tooltip(when(m.at) ? `You · ${when(m.at)}` : "You").child(m.text));
+    if (m.kind === "output") {
+      const o = clip(m.text, key);
+      return v_flex().id(`tm-${i}`).w_full().min_w(0).max_w(760).px(12).py(8).rounded(R.md).bg(NEUTRAL[900]).border(1).border_color(O.border)
+        .child(div().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(o.text)).when(o.more, (el) => el.child(moreBtn(key)));
+    }
     const c = clip(m.text, key);
     const tip = when(m.at);
     // Pasted images, above the message (a click opens the full picture).
@@ -359,21 +414,39 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
   // Here: the session runs in a Herdr terminal (the box talks to it). Elsewhere: active, not ours.
   const term = herdrTerm(id);
   const elsewhere = s.active && !term;
+  // Pasted images wait above the box; they go first, each path alone on its line (Claude Code attaches those).
+  const pending = view.sessImages ?? [];
   const send = (cx) => {
     const text = (view.sessReply?.value?.() ?? "").trim();
-    if (!text || elsewhere) return;
+    if ((!text && !pending.length) || elsewhere) return;
     view.sessReply.set_value?.("");
-    continueSession(view, s, cx, text);
+    view.sessImages = [];
+    continueSession(view, s, cx, [...pending.map((p) => p.abs), text].filter(Boolean).join("\n"));
   };
   view.sessSend = send;
-  const composer = isSub ? null : h_flex().id("ss-compose").flex_none().gap(10).items_end().p(10).rounded(R.lg).bg(NEUTRAL[900] + "f2").border(1).border_color(O.cardEdge)
+  view.sessPaste = (cx) => pasteImage(view, cx);
+  const tray = !pending.length ? null : h_flex().id("ss-imgs").flex_none().gap(8).flex_wrap().px(10).pt(10)
+    .children(pending.map((p, j) => div().id(`ss-img-${j}`).relative().rounded(R.md).overflow_hidden().border(1).border_color(O.cardEdge)
+      .child(image(p.rel).max_w(120).max_h(90))
+      .child(div().id(`ss-img-x-${j}`).absolute().top(4).right(4).size(20).rounded_full().flex().items_center().justify_center().cursor_pointer()
+        .bg("#000000a0").text_color("#ffffff").tooltip("Remove")
+        .on_click((_e, cx) => { view.sessImages = pending.filter((_, k) => k !== j); cx.notify(); })
+        .child(svg("mods/workspace-chrome/x.svg").size(10)))));
+  const composer = isSub ? null : v_flex().id("ss-compose-card").flex_none().rounded(R.lg).bg(NEUTRAL[900] + "f2").border(1).border_color(O.cardEdge)
+    .children([tray].filter(Boolean))
+    .child(h_flex().id("ss-compose").gap(10).items_end().p(10)
+    // Attach: pick images from the Mac (a paste works too).
+    .when(!elsewhere, (el) => el.child(div().id("ss-attach").size(30).flex_none().rounded_full().flex().items_center().justify_center()
+      .cursor_pointer().text_color(O.mutedFg).hover((st) => st.bg(O.hover).text_color(O.fg)).tooltip("Attach images (or paste one)")
+      .on_click((_e, cx) => pickImages(view, cx))
+      .child(svg("mods/pipeline-board/icons/paperclip.svg").size(15))))
     .child(div().flex_1().min_h(36).child(elsewhere
       ? div().py(8).px(4).text_size(T.sm).text_color(O.mutedFg).child("Running in another terminal: /exit it there (or Continue here anyway) to chat here.")
       : Textarea.new(view.sessReply).w_full().text_size(T.base).text_color(O.fg)))
     // Its terminal, for what the conversation can't show (a permission prompt, a menu).
     .when(Boolean(term), (el) => el.child(ui.button("ss-term", "Terminal", { variant: "ghost", size: "xs",
       onClick: () => view.openCenter({ key: `sess-${id}`, addr: term.address, role: "assistant", who: s.title }, "terminal") })))
-    .when(!elsewhere, (el) => el.child(ui.button("ss-send", busy ? "Starting…" : "Send", { variant: "default", size: "xs", onClick: busy ? null : (cx) => send(cx) })));
+    .when(!elsewhere, (el) => el.child(ui.button("ss-send", busy ? "Starting…" : "Send", { variant: "default", size: "xs", onClick: busy ? null : (cx) => send(cx) }))));
   return v_flex().flex_1().min_h(0).when(!pane, (el) => el.px(view.narrow?.() ? 12 : 20).pt(8).pb(16)).when(pane, (el) => el.p(8)).gap(12)
     .when(!pane, (el) => el.child(tabs(view, id)))
     // The rounded frame keeps a 6px inset the scrolling content never enters (Herdr clips to
