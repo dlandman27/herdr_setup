@@ -1250,13 +1250,23 @@ export default class PipelineBoard extends View {
     if (compact) return v_flex().id("nav").size_full().items_center().gap(6).pt(14).overflow_y_scrollbar()
       .children(PLACES.map(([key, label, icon, n, alert, onClick]) => HoverCard.new(`navm-${key}`).anchor("left_center").open_delay(120).close_delay(220)
         .trigger(div().id(`nav-${key}`).size(46).relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
+          // The menu slides out and fades in a frame after it opens; leaving (unless onto the menu),
+          // it slides back and fades while the card waits out its close delay.
+          .on_hover((h, cx) => {
+            this.navUp ??= {};
+            if (h) { this.navTimer = cx.timer.after(140, (cx) => { this.navUp[key] = true; cx.notify(); }); }
+            else this.navTimer = cx.timer.after(60, (cx) => { if (this.navIn !== key) { this.navUp[key] = false; cx.notify(); } });
+          })
           // The place you're in: the selection box with its still wavy outline, as in the open nav.
           .when(place === key, (el) => el.bg(tintOf(key) + "1f").child(wavyOutline(46, 46, tintOf(key) + "d9", { r: 9, inset: 1.5, amp: 1.1, period: 10 })))
           .when(place !== key, (el) => el.hover((st) => st.bg(O.ink + "12")))
           .on_click((_e, cx) => { onClick(); cx.notify(); })
           .child(svg(`mods/${icon}.svg`).size(18).text_color(place === key ? tintOf(key) : O.ink + "b3"))
           .when(n > 0, (el) => el.child(div().absolute().top(3).right(3).child(ui.dot(alert ? O.needs : O.ink + "aa", 7)))))
-        .content(v_flex().id(`navmc-${key}`).ml(8).w(260).max_h(420).p(6).gap(2).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg().overflow_hidden()
+        .content(v_flex().id(`navmc-${key}`).relative().ml(8).w(260)
+          .left((this.navUp ?? {})[key] ? 0 : -10).opacity((this.navUp ?? {})[key] ? 1 : 0)
+          .transition("left", { duration: 200, easing: "ease-out" }).transition("opacity", { duration: 160, easing: "ease-out" })
+          .on_hover((h, cx) => { this.navIn = h ? key : null; if (!h) { this.navUp ??= {}; this.navUp[key] = false; } cx.notify(); }).max_h(420).p(6).gap(2).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg().overflow_hidden()
           .child(h_flex().px(8).pt(4).pb(6).gap(8).items_center()
             .child(div().flex_1().text_size(T.sm).font_semibold().text_color(O.fg).child(label))
             .when(n > 0, (el) => el.child(count(n, alert))))
