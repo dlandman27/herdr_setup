@@ -382,12 +382,12 @@ def _text(content):
 
 _running = None
 def running_sessions():
-    """Session ids a claude process has open right now: `--resume <id>` in its arguments. (A session
+    """Session ids a claude process has open right now: `--resume <id>` or `--session-id <id>` in its arguments. (A session
     started fresh has no id there: those count as active while their transcript moved in the last 30 s.)"""
     global _running
     if _running is None:
         r = subprocess.run(["ps", "-Ao", "command"], capture_output=True, text=True)
-        _running = set(re.findall(r"claude\b[^\n]*--resume[ =]([0-9a-f-]{36})", r.stdout))
+        _running = set(re.findall(r"claude\b[^\n]*--(?:resume|session-id)[ =]([0-9a-f-]{36})", r.stdout))
     return _running
 
 def session_info(path):

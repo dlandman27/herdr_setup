@@ -101,6 +101,30 @@ function continueSession(view, s, cx, prompt = null) {
   });
 }
 
+// New chat: a fresh Claude Code session in a Herdr terminal (named like a continued one, so this page
+// talks to it), started in `cwd` with an id we pick, and opened as a tab straight away.
+function newChat(view, cx, cwd) {
+  view.newMenu = false;
+  view.sessBusy = "new";
+  view.sessError = null;
+  cx.notify();
+  cx.spawn(async (cx) => {
+    const id = ((await exec("uuidgen", []).catch(() => null))?.stdout ?? "").trim().toLowerCase();
+    if (!id) { view.sessBusy = null; view.sessError = "couldn't make a session id"; cx.notify(); return; }
+    const shell = ["zsh", "-lic", 'exec "$@"', "zsh"];
+    const r = await exec("hc", ["run", "--bg", "--json", "--outlive-parent", "--name", `claude-${id.slice(0, 8)}`, "--cwd", cwd, ...shell, "claude", "--session-id", id]).catch((e) => ({ code: 1, stderr: String(e) }));
+    view.sessBusy = null;
+    let addr = null;
+    try { addr = JSON.parse(r.stdout).address; } catch {}
+    if (!addr) { view.sessError = (r.stderr || "couldn't start it").trim(); cx.notify(); return; }
+    (view.newChats ??= new Set()).add(id);
+    view.trFast = Date.now();
+    view.sessAt = 0;
+    openSession({ id, title: `New chat · ${folder(cwd)}`, active: true });
+    cx.notify();
+  });
+}
+
 export function sessionsPage(view, cx) {
   if (cx) loadSessions(view, cx);
   const sel = shared("pipeline.sessSel");
@@ -114,6 +138,7 @@ export function sessionsPage(view, cx) {
     return days <= 0 ? "Today" : days === 1 ? "Yesterday" : days < 7 ? "This week" : "Earlier";
   };
   const pins = new Set(pinned().map((x) => x.id));
+  const folders = [...new Set(all.map((x) => x.cwd).filter(Boolean))].slice(0, 8);
   const groups = ["Today", "Yesterday", "This week", "Earlier"].map((g) => [g, list.filter((s) => day(s.at) === g)]).filter(([, l]) => l.length);
   const row = (s) => h_flex().id(`ss-${s.id}`).gap(12).items_center().px(10).py(9).rounded(R.md).cursor_pointer().hover((st) => st.bg(NEUTRAL[800]))
     .on_click(() => openSession(s))
@@ -134,7 +159,8 @@ export function sessionsPage(view, cx) {
   return v_flex().flex_1().min_h(0).px(view.narrow?.() ? 12 : 20).pt(8).pb(16).gap(10)
     .child(tabs(view, null))
     // (Keys reach the box around the input: each one redraws the list with the new search.)
-    .child(h_flex().id("ss-search").w_full().max_w(860).h(40).flex_none().px(12).gap(10).items_center().rounded(R.lg)
+    .child(h_flex().w_full().max_w(860).flex_none().gap(10).items_center().relative()
+    .child(h_flex().id("ss-search").flex_1().h(40).px(12).gap(10).items_center().rounded(R.lg)
       .bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).shadow_sm()
       .on_key_up((_e, cx) => cx.notify())
       .child(svg("mods/workspace-chrome/search.svg").size(15).flex_none().text_color(O.mutedFg))
@@ -143,6 +169,19 @@ export function sessionsPage(view, cx) {
         .cursor_pointer().text_color(O.mutedFg).hover((st) => st.bg(O.hover).text_color(O.fg))
         .on_click((_e, cx) => { view.sessSearch.set_value?.(""); cx.notify(); })
         .child(svg("mods/workspace-chrome/x.svg").size(12)))))
+      .child(ui.button("ss-new", view.sessBusy === "new" ? "Starting…" : "＋ New chat", { variant: "default", size: "sm",
+        onClick: view.sessBusy === "new" ? null : (cx) => { view.newMenu = !view.newMenu; cx.notify(); } }))
+      // Where it runs: the folders of your recent sessions.
+      .when(Boolean(view.newMenu), (el) => el.child(v_flex().id("ss-new-menu").absolute().top(46).right(0).w(320).p(6).gap(2)
+        .rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg()
+        .child(div().px(8).pt(6).pb(4).child(ui.label("START IN")))
+        .children(folders.map((cwd, i) => h_flex().id(`ss-nf-${i}`).h(36).px(8).gap(10).items_center().rounded(R.md).cursor_pointer()
+          .hover((st) => st.bg(O.hover)).on_click((_e, cx) => newChat(view, cx, cwd))
+          .child(svg("mods/workspace-chrome/folder.svg").size(14).flex_none().text_color(O.mutedFg))
+          .child(v_flex().flex_1().min_w(0)
+            .child(div().truncate().text_size(T.base).text_color(O.fg).child(folder(cwd) || "~"))
+            .child(div().truncate().text_size(T.xs).text_color(O.passive).child(cwd.replace(/^\/Users\/[^/]+/, "~")))))))))
+    .when(Boolean(view.sessError), (el) => el.child(div().text_size(T.sm).text_color(O.failed).child(view.sessError)))
     .child(v_flex().id("ss-list-frame").flex_1().min_h(0).w_full().max_w(860).p(6).rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge)
       .child(v_flex().id("ss-list").flex_1().min_h(0).gap(2).overflow_y_scrollbar()
       .when(!all.length, (el) => el.child(div().p(20).text_size(T.base).text_color(O.mutedFg).child(view.sessLoading ? "Reading your sessions…" : "No sessions yet.")))
@@ -345,7 +384,8 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
           if (was !== view.trUp > 400) cx.notify();
         })
       .when(view.tr?.loading, (el) => el.child(div().text_size(T.base).text_color(O.mutedFg).child("Reading the conversation…")))
-      .when(Boolean(view.tr?.error), (el) => el.child(div().text_size(T.base).text_color(O.failed).child(view.tr.error)))
+      .when(Boolean(view.tr?.error) && !view.newChats?.has(id), (el) => el.child(div().text_size(T.base).text_color(O.failed).child(view.tr.error)))
+      .when(Boolean(view.tr?.error) && Boolean(view.newChats?.has(id)), (el) => el.child(div().text_size(T.base).text_color(O.mutedFg).child("A new chat. Say something below to start.")))
       .when(all.length > shown, (el) => el.child(div().id("tm-earlier").self_center().px(12).py(4).rounded_full().bg(NEUTRAL[800]).cursor_pointer()
         .text_size(T.sm).text_color(O.mutedFg).hover((st) => st.text_color(O.fg))
         .on_click((_e, cx) => { view.trShow[id] = shown + 80; cx.notify(); }).child(`Load earlier (${all.length - shown} more)`)))
