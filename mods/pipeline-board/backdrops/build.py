@@ -47,7 +47,14 @@ def dot(name, size=88):
     im.putalpha(big.resize((size, size), Image.LANCZOS))
     im.save(f"{name}-dot.png")
 
+def light(name, wash=0.78):
+    """The light-mode copy: the gradient washed toward white (dark text reads on it)."""
+    from PIL import Image
+    im = Image.open(f"{name}.png").convert("RGB")
+    Image.blend(im, Image.new("RGB", im.size, (250, 250, 252)), wash).save(f"{name}-light.png")
+
 for name, stops in GRADIENTS.items():
     png(f"{name}.png", stops)
     dot(name)
+    light(name)
 print(len(GRADIENTS), "backdrops")

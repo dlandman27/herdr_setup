@@ -5,12 +5,11 @@
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Input } from "gpui-base";
 import { exec, shared, setShared } from "herdr";
-import { O, T, R, MONO } from "./look.js";
+import { O, T, R, MONO, N as NEUTRAL } from "./look.js";
 import * as ui from "./ui.js";
 import { DESK, loadDesk } from "./home.js";
 import { markdown } from "./md.js";
 
-const NEUTRAL = { 950: "#0a0a0a", 900: "#171717", 800: "#262626", 700: "#404040" };
 const ADD = "#16a34a", DEL = "#dc2626";
 const MAX_LINES = 1200;
 
@@ -144,7 +143,7 @@ export function prPage(view, cx) {
     .child(h_flex().gap(12).items_start()
       .child(avatarOf(item, 40))
       .child(v_flex().flex_1().min_w(0).gap(4)
-        .child(div().text_size(T.xl).font_semibold().line_height(1.3).text_color("#ffffff").child(d?.title ?? item.title))
+        .child(div().text_size(T.xl).font_semibold().line_height(1.3).text_color(O.ink).child(d?.title ?? item.title))
         .child(h_flex().gap(8).flex_wrap().items_center().text_size(T.sm).text_color(O.mutedFg)
           .when(Boolean(state), (el) => el.child(h_flex().h(22).px(8).rounded_full().items_center().bg(state[1] + "26").text_color(state[1]).font_semibold().child(state[0])))
           .child(div().child(`${d?.author?.login ?? item.meta?.author ?? item.who}`))

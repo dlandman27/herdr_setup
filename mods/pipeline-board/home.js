@@ -5,12 +5,11 @@
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Input } from "gpui-base";
 import { exec, home, setShared, shared } from "herdr";
-import { O, T, R, MONO, JOB_COLOR } from "./look.js";
+import { O, T, R, MONO, JOB_COLOR, N as NEUTRAL } from "./look.js";
 import * as ui from "./ui.js";
 import { markdown } from "./md.js";
 
 export const DESK = `${home()}/.claude/pipeline/bin/desk`;
-const NEUTRAL = { 950: "#0a0a0a", 900: "#171717", 800: "#262626", 700: "#404040" };
 const HONEY = O.gold;
 
 const SOURCES = [["", "All"], ["slack", "Slack"], ["prs", "PRs"], ["linear", "Linear"], ["bots", "Bots"]];

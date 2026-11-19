@@ -7,7 +7,7 @@
 // "Review alpha PR" opens a review window: the builder's session beside the PR diff, with the
 // merge (or markets-engine alpha deploy) button. Release comes with the release leads.
 import { View, div, svg, image, PathBuilder } from "gpui-kit";
-import { O, T, R, SANS, MONO, COLUMN_COLOR, JOB_COLOR, statusColor } from "./look.js";
+import { O, T, R, SANS, MONO, COLUMN_COLOR, JOB_COLOR, statusColor, N as NEUTRAL, applyMode, themeIsLight, isLight } from "./look.js";
 import { v_flex, h_flex, Scrollbar, HoverCard, TextareaState, Textarea, TextView, InputState, Input } from "gpui-base";
 import { nextCommand, exec, home, agents, terminals, panes, spaces, focused, layout as herdrLayout, window as herdrWindow, run, theme, props, openOverlay, closeOverlay, watchFolder, shared, setShared, notify, playSound } from "herdr";
 import * as fs from "fs/promises";
@@ -33,8 +33,8 @@ const PROJECT_CARD_H = 262;
 const STACK = "work-stack";
 const COLUMN_W = 340;
 // Tailwind's neutral greys for the board: lists on neutral-950, cards neutral-800 (700 hovered).
-const NEUTRAL = { 950: "#0a0a0a", 900: "#171717", 800: "#262626", 700: "#404040" };
-const LIST_BG = NEUTRAL[950];
+// Light mode's solid backdrops: each solid washed toward white.
+const mixWhite = (hex, k = 0.78) => "#" + [1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - k) + 250 * k).toString(16).padStart(2, "0")).join("");
 // Board backdrops: gradients behind the lists, picked from the switcher.
 // Gradients are PNGs from backdrops/build.py; solids are plain colors, like Trello's.
 const GRADIENTS = ["volcano", "ocean", "dusk", "forest", "sunset", "aurora", "midnight", "rose", "lagoon", "ember", "plum", "sky"];
@@ -890,6 +890,7 @@ export default class PipelineBoard extends View {
   }
 
   render(cx) {
+    applyMode(themeIsLight(theme()));
     // Side panel headers and menus: an error is written out in full (their strip is too short to show it).
     if (props()?.chatBar || props()?.paneBar || props()?.docked || props()?.panelMenu) {
       try { return this.renderView(cx); } catch (e) {
@@ -1197,28 +1198,28 @@ export default class PipelineBoard extends View {
       ["agents", "Agents", "pr-review/icons/service", agents.length, waitingAgents > 0, () => go("agents", "running")],
     ];
     const count = (n, alert) => (n ? div().flex_none().min_w(18).h(18).px(5).rounded_full().flex().items_center().justify_center()
-      .bg(alert ? O.needs : "#ffffff14").text_size(T.xs).font_semibold().text_color(alert ? "#ffffff" : O.mutedFg).child(String(n)) : null);
+      .bg(alert ? O.needs : O.ink + "14").text_size(T.xs).font_semibold().text_color(alert ? "#ffffff" : O.mutedFg).child(String(n)) : null);
 
     // A row under the open place.
     // The selected row: a soft box with a still wavy outline (the app's selection), sized to the row.
     const sz = this.navSelSz;
-    const sub = (id, label, on, onClick, right = null, lead = null, tint = this.navTint ?? "#ffffff") => h_flex().id(`nav-${id}`).relative().h(30).pl(lead ? 30 : 36).pr(8).gap(8).items_center().rounded(R.md)
+    const sub = (id, label, on, onClick, right = null, lead = null, tint = this.navTint ?? O.ink) => h_flex().id(`nav-${id}`).relative().h(30).pl(lead ? 30 : 36).pr(8).gap(8).items_center().rounded(R.md)
       .cursor_pointer().min_w(0)
       .when(on, (el) => el.bg(tint + "1f").on_size_change((size, cx) => {
         const o = this.navSelSz;
         if (!o || Math.abs(o.w - size.width) > 0.5 || Math.abs(o.h - size.height) > 0.5) { this.navSelSz = { w: size.width, h: size.height }; cx.notify(); }
       }))
       .when(on && Boolean(sz), (el) => el.child(wavyOutline(sz.w, sz.h, tint + "d9", { r: 8, inset: 1.5, amp: 1.1, period: 10 })))
-      .when(!on, (el) => el.hover((st) => st.bg("#ffffff0f")))
+      .when(!on, (el) => el.hover((st) => st.bg(O.ink + "0f")))
       .on_click((_e, cx) => { onClick(); cx.notify(); })
       .when(Boolean(lead), (el) => el.child(lead))
-      .child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(on ? "#ffffff" : "#ffffffcc").child(label))
+      .child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(on ? O.ink : O.ink + "cc").child(label))
       .when(Boolean(right), (el) => el.child(right));
     // Each place's colour: its background's tint (Tickets → the All-tickets board, Projects → the open
     // project's). Its selection squiggles and icons take it.
     const tintOf = (key) => BACKDROP_TINT[this.backdropOf(key === "tickets" ? "board" : key === "home" ? "home"
-      : key === "projects" ? (names.includes(scope) ? scope : "projects") : key)] ?? "#ffffff";
-    const ico = (path) => svg(`mods/${path}.svg`).size(15).flex_none().text_color((this.navTint ?? "#ffffff") + "cc");
+      : key === "projects" ? (names.includes(scope) ? scope : "projects") : key)] ?? O.ink;
+    const ico = (path) => svg(`mods/${path}.svg`).size(15).flex_none().text_color((this.navTint ?? O.ink) + "cc");
     const INBOX_ICON = { "": "pipeline-board/icons/inbox", slack: "pipeline-board/icons/slack", prs: "pr-review/icons/pr", linear: "pr-review/icons/linear", bots: "pr-review/icons/service" };
     const inside = {
       home: () => [["", "All"], ["slack", "Slack"], ["prs", "PRs"], ["linear", "Linear"], ["bots", "Bots"]].map(([k, l]) =>
@@ -1234,7 +1235,7 @@ export default class PipelineBoard extends View {
         const open = scope === n;
         const p = (sd.projects ?? []).find((x) => x.name === n);
         const row = sub(`p-${projectSlug(n)}`, this.scopeName(n), open && (page === "overview" || n === "unsorted"), () => go(n, n === "unsorted" ? "board" : "overview"),
-          count(p?.needs ?? 0, (p?.needs ?? 0) > 0), this.scopeCircle(16, n), BACKDROP_TINT[this.backdropOf(n)] ?? "#ffffff");
+          count(p?.needs ?? 0, (p?.needs ?? 0) > 0), this.scopeCircle(16, n), BACKDROP_TINT[this.backdropOf(n)] ?? O.ink);
         if (!open || n === "unsorted") return [row];
         return [row, ...[["board", "Board"], ...PROJECT_PAGES.filter(([k]) => k !== "overview")].map(([k, l]) =>
           sub(`pp-${projectSlug(n)}-${k}`, l, page === k, () => go(n, k), null, ico(PAGE_ICONS[k] ?? "pr-review/icons/project")).pl(48))];
@@ -1251,15 +1252,18 @@ export default class PipelineBoard extends View {
         .trigger(div().id(`nav-${key}`).size(46).relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
           // The place you're in: the selection box with its still wavy outline, as in the open nav.
           .when(place === key, (el) => el.bg(tintOf(key) + "1f").child(wavyOutline(46, 46, tintOf(key) + "d9", { r: 9, inset: 1.5, amp: 1.1, period: 10 })))
-          .when(place !== key, (el) => el.hover((st) => st.bg("#ffffff12")))
+          .when(place !== key, (el) => el.hover((st) => st.bg(O.ink + "12")))
           .on_click((_e, cx) => { onClick(); cx.notify(); })
-          .child(svg(`mods/${icon}.svg`).size(18).text_color(place === key ? tintOf(key) : "#ffffffb3"))
-          .when(n > 0, (el) => el.child(div().absolute().top(3).right(3).child(ui.dot(alert ? O.needs : "#ffffffaa", 7)))))
-        .content(v_flex().id(`navmc-${key}`).ml(8).w(260).max_h(420).p(6).gap(2).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg().overflow_y_scrollbar()
+          .child(svg(`mods/${icon}.svg`).size(18).text_color(place === key ? tintOf(key) : O.ink + "b3"))
+          .when(n > 0, (el) => el.child(div().absolute().top(3).right(3).child(ui.dot(alert ? O.needs : O.ink + "aa", 7)))))
+        .content(v_flex().id(`navmc-${key}`).ml(8).w(260).max_h(420).p(6).gap(2).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg().overflow_hidden()
           .child(h_flex().px(8).pt(4).pb(6).gap(8).items_center()
             .child(div().flex_1().text_size(T.sm).font_semibold().text_color(O.fg).child(label))
             .when(n > 0, (el) => el.child(count(n, alert))))
-          .children((this.navTint = tintOf(key), inside[key]().map((r) => r.pl(10)))))));
+          // (A long list stops at 12 rows: the menu clips to its rounded shape instead of scrolling.)
+          .children((this.navTint = tintOf(key), inside[key]().slice(0, 12).map((r) => r.pl(10))))
+          .when(inside[key]().length > 12, (el) => el.child(div().px(10).py(4).text_size(T.xs).text_color(O.mutedFg)
+            .child(`and ${inside[key]().length - 12} more: open the panel`))))));
 
     return v_flex().id("nav").size_full().px(8).pt(10).pb(10).gap(2).overflow_y_scrollbar().text_color(O.fg)
       .child(this.spaceMark(false))
@@ -1271,16 +1275,19 @@ export default class PipelineBoard extends View {
         if (this.navPlace !== place) { this.navPlace = place; this.navOpen.add(place); }
         const open = this.navOpen.has(key);
         const row = h_flex().id(`nav-${key}`).h(34).px(10).gap(10).items_center().rounded(R.md).cursor_pointer()
-          .hover((st) => st.bg("#ffffff0f"))
+          .hover((st) => st.bg(O.ink + "0f"))
           .on_click((_e, cx) => { if (open) this.navOpen.delete(key); else this.navOpen.add(key); cx.notify(); })
           .child(svg(`mods/${icon}.svg`).size(16).flex_none().text_color(tintOf(key)))
-          .child(div().flex_1().text_size(T.base).font_semibold().text_color("#ffffffe6").child(label))
+          .child(div().flex_1().text_size(T.base).font_semibold().text_color(O.ink + "e6").child(label))
           .when(n > 0, (el) => el.child(count(n, alert)))
-          .child(div().w(12).flex_none().text_size(T.xs).text_color("#ffffff80").child(open ? "▾" : "▸"));
+          .child(div().w(12).flex_none().text_size(T.xs).text_color(O.ink + "80").child(open ? "▾" : "▸"));
         this.navTint = tintOf(key);
         return open ? [row, ...inside[key](), div().h(6)] : [row];
       }))
-      .child(div().flex_1().min_h(16));
+      .child(div().flex_1().min_h(16))
+      // Settings, pinned at the bottom: appearance and each place's background.
+      .child((this.navTint = O.ink, sub("settings", "Settings", scope === "settings", () => go("settings", "settings"), null,
+        svg("mods/workspace-chrome/settings.svg").size(15).flex_none().text_color(O.ink + "cc"))).pl(10));
   }
 
   // What the left panel can show (right-click it): the boards, or a page or chat of the current board.
@@ -1411,6 +1418,7 @@ export default class PipelineBoard extends View {
   scopeOf() {
     const v = this.currentView(), names = this.hiveNames();
     if (v === "home") return "home";
+    if (v === "settings") return "settings";
     if (v === "projects") return "projects";
     if (v === "reviews") return "prs";
     if (v === "bots") return "agents";
@@ -1422,6 +1430,7 @@ export default class PipelineBoard extends View {
   pageOf() {
     const v = this.currentView();
     if (v === "home") return "inbox";
+    if (v === "settings") return "settings";
     if (v === "projects") return "projects";
     if (v === "reviews") return "review";
     if (v === "bots") return "running";
@@ -1435,6 +1444,7 @@ export default class PipelineBoard extends View {
   go(scope, page) {
     // Home: Dylan's own inbox (desk), outside the boards.
     if (scope === "home") { this.islandMenu = null; return this.pickTab("home"); }
+    if (scope === "settings") { this.islandMenu = null; return this.pickTab("settings"); }
     // Projects: the list of projects (pick one to open its pages).
     if (scope === "projects") { this.islandMenu = null; return this.pickTab("projects"); }
     // PRs: the review list in the left panel, the whole PR in the centre.
@@ -1559,7 +1569,7 @@ export default class PipelineBoard extends View {
           .border(2).border_color(on ? O.fg : O.cardEdge).tooltip(bd === "none" ? "grey" : bd)
           .on_click((_e, cx) => { cx.stop_propagation(); this.setBackdrop(current, bd); cx.notify(); }));
       }))) : null;
-    const panel = v_flex().id("boards-list").w(340).max_h(460).p(6).gap(2).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg().overflow_y_scrollbar()
+    const panel = v_flex().id("boards-list").w(340).max_h(460).p(6).gap(2).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg().overflow_hidden()
       .on_click((_e, cx) => cx.stop_propagation())
       .child(div().px(8).pt(6).pb(4).child(ui.label("GO TO")))
       .children(boards.map(row))
@@ -1578,7 +1588,7 @@ export default class PipelineBoard extends View {
       .when(Boolean(icon), (el) => el.child(svg(`mods/${icon}.svg`).size(14).flex_none()))
       .child(div().text_size(T.base).font_medium().child(label))
       .child(div().text_size(T.xs).child(this.islandMenu === key ? "▴" : "▾"));
-    const menu = (title, items, selected, pick) => v_flex().id(`isl-menu-${title}`).w(220).max_h(360).p(6).gap(2).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg().overflow_y_scrollbar()
+    const menu = (title, items, selected, pick) => v_flex().id(`isl-menu-${title}`).w(220).max_h(360).p(6).gap(2).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg().overflow_hidden()
       .on_click((_e, cx) => cx.stop_propagation())
       .child(div().px(8).pt(6).pb(4).child(ui.label(title)))
       .children(items.map(([k, label, n]) => h_flex().id(`isl-opt-${title}-${projectSlug(k || "all")}`).h(32).px(8).gap(8).items_center().rounded(R.md).cursor_pointer()
@@ -1616,7 +1626,7 @@ export default class PipelineBoard extends View {
       .when(onProject, (el) => el.tooltip(`Chat with ${this.plans[scope]?.queen ?? "the queen"}`))
       .child(svg("mods/claude-chat/chat.svg").size(16).flex_none())
       .child(div().text_size(T.base).font_medium().child("Chat"));
-    const chatMenu = v_flex().id("isl-menu-chat").w(260).max_h(360).p(6).gap(2).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg().overflow_y_scrollbar()
+    const chatMenu = v_flex().id("isl-menu-chat").w(260).max_h(360).p(6).gap(2).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg().overflow_hidden()
       .on_click((_e, cx) => cx.stop_propagation())
       .child(div().px(8).pt(6).pb(4).child(ui.label("CHAT WITH A QUEEN")))
       .when(!names.length, (el) => el.child(div().px(8).py(6).text_size(T.sm).text_color(O.mutedFg).child("No projects yet.")))
@@ -1642,7 +1652,7 @@ export default class PipelineBoard extends View {
         .bg(O.muted).text_size(T.xs).font_medium().text_color(O.mutedFg).hover((st) => st.text_color(O.fg)).tooltip("Every running agent")
         .on_click((_e, cx) => { cx.stop_propagation(); this.islandMenu = this.islandMenu === "agents" ? null : "agents"; cx.notify(); })
         .child(`+${bots.length - MAX_FACES}`))) : null;
-    const agentsMenu = v_flex().id("isl-menu-agents").w(320).max_h(420).p(6).gap(2).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg().overflow_y_scrollbar()
+    const agentsMenu = v_flex().id("isl-menu-agents").w(320).max_h(420).p(6).gap(2).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg().overflow_hidden()
       .on_click((_e, cx) => cx.stop_propagation())
       .child(div().px(8).pt(6).pb(4).child(ui.label(onProject ? `AGENTS · ${scope.split(":")[0].toUpperCase()}` : "AGENTS")))
       .children(bots.map((a) => h_flex().id(`isl-ag-${a.key}`).h(44).px(8).gap(10).items_center().rounded(R.md).cursor_pointer().hover((st) => st.bg(O.hover))
@@ -2289,6 +2299,7 @@ export default class PipelineBoard extends View {
 
   dockBackground() {
     const name = this.backdropName();
+    if (isLight()) return SOLIDS[name] ? mixWhite(SOLIDS[name]) : { image: `mods/pipeline-board/backdrops/${name}-light.png`, fit: "cover" };
     return SOLIDS[name] ?? { image: `mods/pipeline-board/backdrops/${name}.png`, fit: "cover" };
   }
 
@@ -2310,8 +2321,8 @@ export default class PipelineBoard extends View {
     const iw = Math.max(w, h * 1.6), ih = iw / 1.6; // the pictures are 320×200: cover the area
     return div().absolute().top(0).left(0).size_full().overflow_hidden()
       .opacity(f.go ? 0 : 1).transition("opacity", { duration: 520, delay: 140, easing: "ease-out" })
-      .when(Boolean(SOLIDS[f.from]), (el) => el.bg(SOLIDS[f.from]))
-      .when(!SOLIDS[f.from] && w > 0, (el) => el.child(image(`mods/pipeline-board/backdrops/${f.from}.png`).absolute().w(iw).h(ih).left((w - iw) / 2).top((h - ih) / 2)));
+      .when(Boolean(SOLIDS[f.from]), (el) => el.bg(isLight() ? mixWhite(SOLIDS[f.from]) : SOLIDS[f.from]))
+      .when(!SOLIDS[f.from] && w > 0, (el) => el.child(image(`mods/pipeline-board/backdrops/${f.from}${isLight() ? "-light" : ""}.png`).absolute().w(iw).h(ih).left((w - iw) / 2).top((h - ih) / 2)));
   }
 
   // One backdrop for the whole window, on the layout's root; the sidebar, the dock and the gaps between
@@ -2667,7 +2678,7 @@ export default class PipelineBoard extends View {
     const v = this.tab;
     // A pane's own project view counts before the projects have loaded (it would read as Needs you).
     if (props()?.part === "pane" && v === this.paneScope && v !== "all" && v !== "unsorted") return v;
-    if (["home", "projects", "reviews", "inbox", "digest", "board", "bots", "assistants", "unsorted"].includes(v) || (names ?? this.hiveNames()).includes(v)) return v;
+    if (["home", "settings", "projects", "reviews", "inbox", "digest", "board", "bots", "assistants", "unsorted"].includes(v) || (names ?? this.hiveNames()).includes(v)) return v;
     return "inbox";
   }
 
@@ -2689,7 +2700,7 @@ export default class PipelineBoard extends View {
     // On Agents: which type of agent, a third dropdown after the page.
     const typed = page === "agents" || page === "bots", typesOpen = this.islandMenu === "atypes";
     const bview = this.boardViewOf(scope);
-    const pageName = page === "inbox" ? ({ slack: "Slack", prs: "PRs", linear: "Linear", bots: "Bots" }[shared("pipeline.deskFilter") ?? ""] ?? "All")
+    const pageName = page === "settings" ? "Appearance" : page === "inbox" ? ({ slack: "Slack", prs: "PRs", linear: "Linear", bots: "Bots" }[shared("pipeline.deskFilter") ?? ""] ?? "All")
       : page === "review" ? "To review" : page === "projects" ? "All projects" : page === "running" ? "Running & history" : page === "inbox" ? "Inbox" : page === "needs" ? "Needs you" : page === "board" ? "Board"
       : (PROJECT_PAGES.concat(ALL_PAGES).find(([k]) => k === page) ?? [null, title])[1];
     const switcher = h_flex().id("vh-scope").flex_none().gap(10).items_center().pl(4).pr(10).py(4).rounded_full().cursor_pointer()
@@ -2699,57 +2710,57 @@ export default class PipelineBoard extends View {
       .on_click((_e, cx) => { cx.stop_propagation(); this.islandMenu = open ? null : "boards"; cx.notify(); })
       .on_size_change((size, cx) => { if (Math.abs((this.switcherW ?? 0) - size.width) > 0.5) { this.switcherW = size.width; cx.notify(); } })
       .child(proj ? this.scopeCircle(32, "projects") : this.scopeCircle(32))
-      .child(div().text_size(T.xl).font_semibold().text_color("#ffffff").child(proj ? "Projects" : this.scopeName(scope)))
-      .child(div().text_size(T.sm).text_color("#ffffff").child(open ? "▴" : "▾"));
+      .child(div().text_size(T.xl).font_semibold().text_color(O.ink).child(proj ? "Projects" : this.scopeName(scope)))
+      .child(div().text_size(T.sm).text_color(O.ink).child(open ? "▴" : "▾"));
     return h_flex().id("view-head").flex_none().gap(10).items_center().flex_wrap().px(16).py(10)
       .when(props()?.part === "main", (el) => el.cursor_grab()
         .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.startDrag(cx, `${pageName} · ${this.scopeName(scope)}`); }))
       .child(switcher)
       .when(proj, (el) => el
-        .child(div().text_size(T.xl).text_color("#ffffffb3").child("/"))
+        .child(div().text_size(T.xl).text_color(O.ink + "b3").child("/"))
         .child(h_flex().id("vh-proj").flex_none().gap(8).items_center().pl(4).pr(10).py(4).rounded_full().cursor_pointer()
           .when(projOpen, (e2) => e2.bg(O.muted)).when(!projOpen, (e2) => e2.hover((st) => st.bg(O.hover)))
           .on_size_change((size, cx) => { if (Math.abs((this.projPillW ?? 0) - size.width) > 0.5) { this.projPillW = size.width; cx.notify(); } })
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
           .on_click((_e, cx) => { cx.stop_propagation(); this.islandMenu = projOpen ? null : "projlist"; cx.notify(); })
           .child(this.scopeCircle(26, scope))
-          .child(div().text_size(T.xl).font_semibold().text_color("#ffffff").child(this.scopeName(scope)))
-          .child(div().text_size(T.sm).text_color("#ffffff").child(projOpen ? "▴" : "▾"))))
-      .child(div().text_size(T.xl).text_color("#ffffffb3").child("/"))
+          .child(div().text_size(T.xl).font_semibold().text_color(O.ink).child(this.scopeName(scope)))
+          .child(div().text_size(T.sm).text_color(O.ink).child(projOpen ? "▴" : "▾"))))
+      .child(div().text_size(T.xl).text_color(O.ink + "b3").child("/"))
       .child(h_flex().id("vh-page").flex_none().gap(8).items_center().px(10).py(4).rounded_full().cursor_pointer()
         .on_size_change((size, cx) => { if (Math.abs((this.pagePillW ?? 0) - size.width) > 0.5) { this.pagePillW = size.width; cx.notify(); } })
         .when(pagesOpen, (el) => el.bg(O.muted)).when(!pagesOpen, (el) => el.hover((st) => st.bg(O.hover)))
         .when(Boolean(description), (el) => el.tooltip(description))
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .on_click((_e, cx) => { cx.stop_propagation(); this.islandMenu = pagesOpen ? null : "pages"; cx.notify(); })
-        .when(Boolean(PAGE_ICONS[page]), (el) => el.child(svg(`mods/${PAGE_ICONS[page]}.svg`).size(18).flex_none().text_color("#ffffff")))
-        .child(div().text_size(T.xl).font_semibold().text_color("#ffffff").child(pageName))
-        .child(div().text_size(T.sm).text_color("#ffffff").child(pagesOpen ? "▴" : "▾")))
+        .when(Boolean(PAGE_ICONS[page]), (el) => el.child(svg(`mods/${PAGE_ICONS[page]}.svg`).size(18).flex_none().text_color(O.ink)))
+        .child(div().text_size(T.xl).font_semibold().text_color(O.ink).child(pageName))
+        .child(div().text_size(T.sm).text_color(O.ink).child(pagesOpen ? "▴" : "▾")))
       .when(views.length > 1, (el) => el
-        .child(div().text_size(T.xl).text_color("#ffffffb3").child("/"))
+        .child(div().text_size(T.xl).text_color(O.ink + "b3").child("/"))
         .child(h_flex().id("vh-view").flex_none().gap(8).items_center().px(10).py(4).rounded_full().cursor_pointer()
           .when(viewsOpen, (e2) => e2.bg(O.muted)).when(!viewsOpen, (e2) => e2.hover((st) => st.bg(O.hover)))
           .tooltip("How this board shows")
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
           .on_click((_e, cx) => { cx.stop_propagation(); this.islandMenu = viewsOpen ? null : "views"; cx.notify(); })
-          .child(svg(`mods/${BOARD_VIEWS[bview][1]}.svg`).size(18).flex_none().text_color("#ffffff"))
-          .child(div().text_size(T.xl).font_semibold().text_color("#ffffff").child(BOARD_VIEWS[bview][0]))
-          .child(div().text_size(T.sm).text_color("#ffffff").child(viewsOpen ? "▴" : "▾"))))
+          .child(svg(`mods/${BOARD_VIEWS[bview][1]}.svg`).size(18).flex_none().text_color(O.ink))
+          .child(div().text_size(T.xl).font_semibold().text_color(O.ink).child(BOARD_VIEWS[bview][0]))
+          .child(div().text_size(T.sm).text_color(O.ink).child(viewsOpen ? "▴" : "▾"))))
       .when(typed, (el) => el
-        .child(div().text_size(T.xl).text_color("#ffffffb3").child("/"))
+        .child(div().text_size(T.xl).text_color(O.ink + "b3").child("/"))
         .child(h_flex().id("vh-type").flex_none().gap(8).items_center().px(10).py(4).rounded_full().cursor_pointer()
           .when(typesOpen, (e2) => e2.bg(O.muted)).when(!typesOpen, (e2) => e2.hover((st) => st.bg(O.hover)))
           .tooltip("Which agents to show")
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
           .on_click((_e, cx) => { cx.stop_propagation(); this.islandMenu = typesOpen ? null : "atypes"; cx.notify(); })
-          .child(div().text_size(T.xl).font_semibold().text_color("#ffffff").child(this.agentTypeName()))
-          .child(div().text_size(T.sm).text_color("#ffffff").child(typesOpen ? "▴" : "▾"))))
+          .child(div().text_size(T.xl).font_semibold().text_color(O.ink).child(this.agentTypeName()))
+          .child(div().text_size(T.sm).text_color(O.ink).child(typesOpen ? "▴" : "▾"))))
       .when(Boolean(badge), (el) => el.child(badge))
       .child(div().flex_1())
       .when(Boolean(right), (el) => el.child(right));
   }
 
-  scopeName(scope) { return scope === "prs" ? "PRs" : scope === "home" ? "Inbox" : scope === "projects" ? "Projects" : scope === "agents" ? "Agents" : scope === "all" ? "Tickets" : scope === "unsorted" ? "No project" : scope.split(":")[0]; }
+  scopeName(scope) { return scope === "settings" ? "Settings" : scope === "prs" ? "PRs" : scope === "home" ? "Inbox" : scope === "projects" ? "Projects" : scope === "agents" ? "Agents" : scope === "all" ? "Tickets" : scope === "unsorted" ? "No project" : scope.split(":")[0]; }
 
   // The board you're in, as a circle: its backdrop (the round -dot picture: Herdr clips to rectangles)
   // with its initial; All boards shows layers, No project the backlog circle.
@@ -2762,12 +2773,13 @@ export default class PipelineBoard extends View {
       .child(div().absolute().top(0).left(0).size_full().flex().items_center().justify_center()
         .text_size(size >= 40 ? T.lg : T.base).font_bold().text_color("#ffffff")
         .when(scope === "home", (el) => el.child(svg("mods/pipeline-board/icons/inbox.svg").size(glyph).text_color("#ffffff")))
+        .when(scope === "settings", (el) => el.child(svg("mods/workspace-chrome/settings.svg").size(glyph).text_color("#ffffff")))
         .when(scope === "prs", (el) => el.child(svg("mods/pr-review/icons/pr.svg").size(glyph).text_color("#ffffff")))
         .when(scope === "projects", (el) => el.child(svg("mods/pr-review/icons/project.svg").size(glyph).text_color("#ffffff")))
         .when(scope === "agents", (el) => el.child(svg("mods/pr-review/icons/service.svg").size(glyph).text_color("#ffffff")))
         .when(scope === "all", (el) => el.child(svg("mods/pipeline-board/icons/board.svg").size(glyph).text_color("#ffffff")))
         .when(scope === "unsorted", (el) => el.child(svg("mods/pr-review/icons/status-backlog.svg").size(glyph).text_color("#ffffff")))
-        .when(!["prs", "home", "projects", "agents", "all", "unsorted"].includes(scope), (el) => el.child([...scope][0].toUpperCase())));
+        .when(!["settings", "prs", "home", "projects", "agents", "all", "unsorted"].includes(scope), (el) => el.child([...scope][0].toUpperCase())));
   }
 
   // This board's pages, for the header's page dropdown: Needs you and Board, then the board's own.
@@ -2793,7 +2805,7 @@ export default class PipelineBoard extends View {
   projectsPanel() {
     const names = this.hiveNames(), cur = this.scopeOf(), page = this.pageOf();
     const cards = this.cards();
-    return v_flex().id("proj-list").w(300).max_h(460).p(6).gap(2).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg().overflow_y_scrollbar()
+    return v_flex().id("proj-list").w(300).max_h(460).p(6).gap(2).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg().overflow_hidden()
       .on_click((_e, cx) => cx.stop_propagation())
       .child(div().px(8).pt(6).pb(4).child(ui.label("PROJECTS")))
       .children([...names, "unsorted"].map((n) => h_flex().id(`pl-${projectSlug(n)}`).h(40).px(8).gap(10).items_center().rounded(R.md).cursor_pointer()
@@ -2803,6 +2815,47 @@ export default class PipelineBoard extends View {
         .child(div().flex_1().min_w(0).truncate().text_size(T.base).text_color(O.fg).child(this.scopeName(n)))
         .child(div().font_family(MONO).text_size(T.xs).text_color(O.passive)
           .child(String(cards.filter((c) => (n === "unsorted" ? !c.project : c.project === n) && c.phase !== "shipped").length)))));
+  }
+
+  // Settings: Appearance (System follows macOS; Light; Dark: Herdr's own setting, which the board
+  // follows) and each place's background.
+  settingsView() {
+    if (this.appearance === undefined && this.renderCx) {
+      this.appearance = null;
+      this.renderCx.spawn(async (cx) => {
+        try { this.appearance = JSON.parse(await fs.readFile(`${home()}/.config/herdr-app/settings.json`, "utf8")).appearance ?? "system"; } catch { this.appearance = "system"; }
+        cx.notify();
+      });
+    }
+    const setAppearance = (mode, cx) => {
+      this.appearance = mode;
+      cx.notify();
+      const py = `import json,os;p=os.path.expanduser("~/.config/herdr-app/settings.json");d=json.load(open(p));d["appearance"]=${JSON.stringify(mode)};t=p+".tmp";json.dump(d,open(t,"w"),indent=2);os.replace(t,p)`;
+      exec("python3", ["-c", py]).catch(() => null);
+    };
+    const seg = h_flex().gap(4).p(4).rounded(R.lg).bg(NEUTRAL[800]).self_start()
+      .children([["system", "System"], ["light", "Light"], ["dark", "Dark"]].map(([k, l]) => h_flex().id(`ap-${k}`).h(32).px(14).items_center().rounded(R.md).cursor_pointer()
+        .text_size(T.base).font_medium()
+        .when(this.appearance === k, (el) => el.bg(O.card).text_color(O.fg).shadow_sm()).when(this.appearance !== k, (el) => el.text_color(O.mutedFg).hover((st) => st.text_color(O.fg)))
+        .on_click((_e, cx) => setAppearance(k, cx)).child(l)));
+    const places = [["home", "Inbox"], ["board", "Tickets"], ["prs", "PRs"], ["projects", "Projects"], ["agents", "Agents"],
+      ...this.hiveNames().map((n) => [n, n.split(":")[0]])];
+    const swatchRow = ([key, label]) => h_flex().id(`bgr-${projectSlug(key)}`).gap(14).items_center().py(8).border_t(1).border_color(O.border)
+      .child(div().w(120).flex_none().truncate().text_size(T.base).text_color(O.fg).child(label))
+      .child(h_flex().flex_wrap().gap(6).children(BACKDROPS.map((bd) => {
+        const on = this.backdropOf(key) === bd;
+        return this.backdropFill(bd, div().id(`bg-${projectSlug(key)}-${bd}`).w(34).h(22).rounded(R.sm).overflow_hidden().cursor_pointer()
+          .border(2).border_color(on ? O.fg : O.cardEdge).tooltip(bd === "none" ? "grey" : bd)
+          .on_click((_e, cx) => { this.setBackdrop(key, bd); cx.notify(); }));
+      })));
+    const card = (title, body) => v_flex().gap(12).p(18).rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge)
+      .child(div().text_size(T.xs).font_semibold().text_color(O.mutedFg).child(title.toUpperCase())).child(body);
+    return v_flex().flex_1().min_h(0).child(this.viewHead("Settings", "Appearance and backgrounds"))
+      .child(div().flex_1().min_h(0).px(this.narrow() ? 12 : 20).pt(8).pb(132).overflow_y_scrollbar()
+        .child(v_flex().w_full().max_w(760).gap(16)
+          .child(card("Appearance", v_flex().gap(8).child(seg)
+            .child(div().text_size(T.sm).text_color(O.mutedFg).child("System follows your Mac's Light or Dark appearance."))))
+          .child(card("Backgrounds", v_flex().children(places.map(swatchRow))))));
   }
 
   // Projects: a card per project (its backdrop, progress, queen, what's waiting); a click opens it.
@@ -2986,6 +3039,7 @@ export default class PipelineBoard extends View {
   mainView(t, cards, mine, hiveNeeds, phases) {
     const view = this.currentView();
     if (view === "projects") return this.projectsView();
+    if (view === "settings") return this.settingsView();
     if (view === "reviews") return v_flex().flex_1().min_h(0).child(this.viewHead("PRs", "PRs waiting on your review")).child(prPage(this, this.renderCx));
     if (view === "home") return v_flex().flex_1().min_h(0).child(this.viewHead("Inbox", "Everything waiting on you")).child(homeInbox(this, this.renderCx));
     if (view === "board") return this.columns(t, cards, phases, this.viewHead("Board", "Every ticket in flight, by stage", null, null, true));
@@ -3081,7 +3135,7 @@ export default class PipelineBoard extends View {
     const tile = (id, n, label, color, key) => {
       const on = status === key;
       return v_flex().id(id).flex_1().min_w(this.narrow() ? 120 : 0).p(14).gap(2).rounded(R.lg).cursor_pointer()
-        .bg(on ? (color ?? O.fg) + "1f" : LIST_BG).border(1).border_color(on ? (color ?? O.fg) + "aa" : O.cardEdge).shadow_sm()
+        .bg(on ? (color ?? O.fg) + "1f" : NEUTRAL[950]).border(1).border_color(on ? (color ?? O.fg) + "aa" : O.cardEdge).shadow_sm()
         .when(!on, (el) => el.hover((st) => st.bg(NEUTRAL[800])))
         .tooltip(key ? (on ? "Show all" : `Only ${label}`) : "Show all")
         .on_click((_e, cx) => { this.agentStatus = on || !key ? "" : key; cx.notify(); })
@@ -3901,7 +3955,7 @@ export default class PipelineBoard extends View {
     // Drawn like Kanban: on the board's backdrop, each milestone a list panel, the toolbar a small pill;
     // clear of the bottom bars.
     return v_flex().id(`graph-page-${projectSlug(key)}`).flex_1().min_w(0).min_h(0).gap(12).px(this.narrow() ? 10 : 20).pt(12).pb(132).overflow_y_scrollbar()
-      .child(h_flex().self_start().max_w_full().gap(10).items_center().flex_wrap().px(10).py(6).rounded(R.lg).bg(LIST_BG).shadow_sm()
+      .child(h_flex().self_start().max_w_full().gap(10).items_center().flex_wrap().px(10).py(6).rounded(R.lg).bg(NEUTRAL[950]).shadow_sm()
         .child(ui.tabs(`show-${projectSlug(key)}`, [[false, "Open work"], [true, "Include shipped"]], withDone,
           (v, cx) => { this.showDone ??= {}; this.showDone[key] = v; cx.notify(); }, { size: "xs" }))
         .child(div().flex_1())
@@ -4009,7 +4063,7 @@ export default class PipelineBoard extends View {
     const box = div().id(`graph-${projectSlug(key)}`).relative().w(G.width).h(G.height).flex_none();
     const lanes = G.lanes.map((l, i) => {
       const m = msOf.get(l.name);
-      return div().id(`lane-${i}`).absolute().left(0).top(l.top + 4).w(G.width).h(l.h - 8).rounded(R.lg).bg(LIST_BG).shadow_sm()
+      return div().id(`lane-${i}`).absolute().left(0).top(l.top + 4).w(G.width).h(l.h - 8).rounded(R.lg).bg(NEUTRAL[950]).shadow_sm()
         .child(v_flex().absolute().left(14).top(6).w(150).gap(4)
           .child(div().text_size(T.base).font_semibold().text_color(O.fg).child(l.name ? milestoneShort(l.name) : "No milestone"))
           .when(Boolean(l.name) && milestoneShort(l.name) !== l.name, (el) => el.child(div().text_size(T.xs).text_color(O.mutedFg).child(l.name.replace(/^M\d+:\s*/, ""))))
@@ -4434,7 +4488,7 @@ export default class PipelineBoard extends View {
     // area can't size to what it holds, so the cards' height is measured (colH) and the list set to it.
     const room = Math.max(120, (this.rowH ?? 0) - 16 - 84); // the lists' row, less its padding
     const fit = this.colH?.[key] != null ? Math.min(room, 40 + this.colH[key] + 8) : null;
-    return v_flex().w(COLUMN_W + 16).flex_none().min_h(0).rounded(R.lg).bg(LIST_BG).shadow_sm()
+    return v_flex().w(COLUMN_W + 16).flex_none().min_h(0).rounded(R.lg).bg(NEUTRAL[950]).shadow_sm()
       .when(list.length > 0, (el) => (fit != null ? el.h(fit) : el.h_full()))
       .child(h_flex().h(40).gap(8).items_center().px(14).flex_none()
         .child(div().size(8).rounded_full().bg(color))

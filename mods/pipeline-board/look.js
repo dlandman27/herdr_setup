@@ -62,3 +62,49 @@ export function statusColor(c) {
   if (READY.has(c.stage)) return O.ready;
   return O.working;
 }
+
+// ── Light and dark ──────────────────────────────────────────────────────────────────────────────
+// O, N and COLUMN_COLOR are filled in place, so everything that reads them at draw time follows.
+// `ink` is text drawn straight on a page's backdrop (white on the dark gradients, near-black on the
+// light wash). Herdr's theme says which: its background is light or dark (it follows macOS when the
+// appearance setting is System).
+export const N = { 950: "#0a0a0a", 900: "#171717", 800: "#262626", 700: "#404040" };
+const DARK = { ...O, ink: "#ffffff" };
+const DARK_N = { ...N };
+const LIGHT = {
+  ...DARK,
+  bg: "#ffffff", sidebar: "#fafafa", card: "#ffffff", cardHover: "#f4f4f5", cardEdge: "#00000012", pill: "#f4f4f5",
+  muted: "#ececee", popover: "#ffffff", border: "#0000001a", input: "#00000026", hover: "#0000000a",
+  fg: "#18181b", mutedFg: "#52525b", passive: "#8a8a92", primary: "#18181b", primaryFg: "#fafafa",
+  rail: "#f7f7f8", borderStrong: "#00000040",
+  working: "#2563eb", needs: "#e5533c", validating: "#b98a00", review: "#d97706", ready: "#16a34a", failed: "#dc2626", violet: "#7c3aed",
+  gold: "#d99a1e", goldDeep: "#b07812",
+  ink: "#18181b",
+};
+const LIGHT_N = { 950: "#ffffff", 900: "#ffffff", 800: "#f1f1f3", 700: "#e2e2e6" };
+let lightNow = null;
+
+const hexLum = (hex) => {
+  const m = /^#?([0-9a-f]{6})/i.exec(String(hex ?? ""));
+  if (!m) return 0;
+  const n = parseInt(m[1], 16);
+  return (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+};
+
+// Whether Herdr's current theme is light (its terminal background).
+export function themeIsLight(theme) { return hexLum(theme?.background ?? theme?.canvas) > 0.5; }
+
+// Switches the palette (cheap when nothing changed). Returns whether it's light.
+export function applyMode(light) {
+  if (light === lightNow) return light;
+  lightNow = light;
+  Object.assign(O, light ? LIGHT : DARK);
+  Object.assign(N, light ? LIGHT_N : DARK_N);
+  Object.assign(COLUMN_COLOR, {
+    todo: O.passive, build: O.working, alpha: O.violet, approval: O.review, beta: O.validating, ready: O.ready,
+    preparing: O.review, ship: O.needs, releasing: O.working, shipped: O.passive,
+  });
+  return light;
+}
+export const isLight = () => Boolean(lightNow);
+applyMode(false);

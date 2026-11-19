@@ -10,7 +10,7 @@ import * as fs from "fs/promises";
 import { threads, historyLine, relationRows, resourceRows } from "./issue-view.js";
 // The board's look (a copy of pipeline-board/look.js; tests/look-sync.test.mjs keeps them the same):
 // the ticket window draws with the board's colours and type scale, not Herdr's theme.
-import { O, T, R, JOB_COLOR, COLUMN_COLOR } from "./look.js";
+import { O, T, R, JOB_COLOR, COLUMN_COLOR, N, applyMode, themeIsLight } from "./look.js";
 // Tailwind's neutrals, as the board's lists and cards use them: the window on 900, chips and buttons 800.
 // A modal's entrance: drawn transparent and a little low, then (once it's on screen) faded in as it
 // rises. GPUI animates the change; shown flips one frame after the modal opens.
@@ -19,9 +19,9 @@ const fadeUp = (el, shown) => el.relative().opacity(shown ? 1 : 0).top(shown ? 0
 // Closes this window and drops it from the board's list of open modals (Back closes the newest).
 const closeModal = (id) => { setShared("pipeline.modals", (shared("pipeline.modals") ?? []).filter((x) => x !== id)); closeOverlay(id); };
 const RADIUS = 18; // the ticket window's corners (pipeline-board's openTicket uses the same)
-const N = { 950: "#0a0a0a", 900: "#171717", 800: "#262626", 700: "#404040" };
-const BOARD = { dim: O.passive, muted: O.mutedFg, foreground: O.fg, border: O.border, blocked: O.needs, hover: O.hover,
-  surface: N[800], accent: O.gold, background: N[900], input: O.input };
+// The board's colours for this view, read when it draws (light or dark).
+const BOARD = () => ({ dim: O.passive, muted: O.mutedFg, foreground: O.fg, border: O.border, blocked: O.needs, hover: O.hover,
+  surface: N[800], accent: O.gold, background: N[900], input: O.input });
 
 const ROOT = `${home()}/.claude/pipeline`;
 const LINEAR_KEYCHAIN = "herdr-linear";
@@ -571,7 +571,7 @@ export class Overview {
         .child(h_flex().gap(14).items_start()
           .child(face)
           .child(v_flex().flex_1().min_w(0).gap(8)
-            .child(div().text_size(T.xl).font_semibold().line_height(1.3).text_color("#ffffff").child(issue?.title ?? k?.title ?? p.title ?? ""))
+            .child(div().text_size(T.xl).font_semibold().line_height(1.3).text_color(O.fg).child(issue?.title ?? k?.title ?? p.title ?? ""))
             .child(h_flex().gap(8).flex_wrap().items_center().text_size(T.sm).text_color(t.muted)
               .child(h_flex().h(22).px(9).gap(6).items_center().rounded_full().bg(color + "26")
                 .child(div().size(6).rounded_full().bg(color))
@@ -692,7 +692,8 @@ export class Overview {
   }
 
   render(t) {
-    t = { ...t, ...BOARD };
+    applyMode(themeIsLight(t));
+    t = { ...t, ...BOARD() };
     const narrow = this.width < NARROW;
     const root = fadeUp(v_flex().id("ticket").size_full().min_h(0), this.shown).bg(N[950])
       .when(this.alone(), (el) => el.rounded(RADIUS)).when(!this.alone(), (el) => el.rounded_l(RADIUS)).text_size(T.base).text_color(t.foreground)
