@@ -26,6 +26,24 @@ const when = (iso) => {
   const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString([], { month: "short", day: "numeric" })}, ${time}`;
 };
+// Open sessions: the tabs (shared, so the nav lists them too). Opening one adds it and shows it;
+// closing its tab shows the next one, or the list when none is left.
+export function openSession(s) {
+  const open = (shared("pipeline.sessOpen") ?? []).filter((x) => x.id !== s.id);
+  setShared("pipeline.sessOpen", [...open, { id: s.id, title: s.title, active: Boolean(s.active) }].slice(-12));
+  setShared("pipeline.sessSel", s.id);
+}
+// Pinned sessions: kept at the top of the list, the tabs and the nav (shared state is saved).
+export const pinned = () => shared("pipeline.sessPinned") ?? [];
+export function togglePin(s) {
+  const p = pinned();
+  setShared("pipeline.sessPinned", p.some((x) => x.id === s.id) ? p.filter((x) => x.id !== s.id) : [...p, { id: s.id, title: s.title }]);
+}
+export function closeSession(id) {
+  const open = (shared("pipeline.sessOpen") ?? []).filter((x) => x.id !== id);
+  setShared("pipeline.sessOpen", open);
+  if (shared("pipeline.sessSel") === id) setShared("pipeline.sessSel", open[open.length - 1]?.id ?? null);
+}
 const folder = (cwd) => String(cwd ?? "").split("/").filter(Boolean).slice(-1)[0] ?? "";
 
 // The list, refreshed when it's 30 s old; shared (slim) for the nav.
@@ -84,16 +102,23 @@ export function sessionsPage(view, cx) {
     const days = Math.floor((new Date(now.toDateString()) - new Date(d.toDateString())) / 86400000);
     return days <= 0 ? "Today" : days === 1 ? "Yesterday" : days < 7 ? "This week" : "Earlier";
   };
-  const groups = ["Today", "Yesterday", "This week", "Earlier"].map((g) => [g, list.filter((s) => day(s.at) === g)]).filter(([, l]) => l.length);
+  const pins = new Set(pinned().map((x) => x.id));
+  const groups = [["Pinned", list.filter((s) => pins.has(s.id))],
+    ...["Today", "Yesterday", "This week", "Earlier"].map((g) => [g, list.filter((s) => !pins.has(s.id) && day(s.at) === g)])].filter(([, l]) => l.length);
   const row = (s) => h_flex().id(`ss-${s.id}`).gap(12).items_center().px(10).py(9).rounded(R.md).cursor_pointer().hover((st) => st.bg(NEUTRAL[800]))
-    .on_click(() => setShared("pipeline.sessSel", s.id))
+    .on_click(() => openSession(s))
     .child(div().size(8).flex_none().rounded_full().bg(s.active ? O.ready : NEUTRAL[700]))
     .child(v_flex().flex_1().min_w(0)
       .child(div().truncate().text_size(T.base).font_medium().text_color(O.fg).child(s.title))
       .child(div().truncate().text_size(T.xs).text_color(O.mutedFg).child(`${folder(s.cwd)}${s.branch && s.branch !== "HEAD" ? ` · ${s.branch}` : ""}${s.last ? ` · “${s.last}”` : ""}`)))
-    .child(div().flex_none().text_size(T.xs).text_color(O.passive).child(s.active ? "active" : ago(s.at)));
+    .child(div().flex_none().text_size(T.xs).text_color(O.passive).child(s.active ? "active" : ago(s.at)))
+    .child(div().id(`ssp-${s.id}`).size(24).flex_none().rounded_full().flex().items_center().justify_center().cursor_pointer()
+      .text_color(pins.has(s.id) ? O.gold : O.passive).hover((st) => st.bg(O.hover).text_color(O.fg)).tooltip(pins.has(s.id) ? "Unpin" : "Pin")
+      .on_click((_e, cx) => { cx.stop_propagation(); togglePin(s); cx.notify(); })
+      .child(svg(`mods/workspace-chrome/${pins.has(s.id) ? "pin-off" : "pin"}.svg`).size(13)));
   // (No bottom bar on Agents: the list runs to the bottom.)
   return v_flex().flex_1().min_h(0).px(view.narrow?.() ? 12 : 20).pt(8).pb(16).gap(10)
+    .child(tabs(view, null))
     // (Keys reach the box around the input: each one redraws the list with the new search.)
     .child(h_flex().id("ss-search").w_full().max_w(860).h(40).flex_none().px(12).gap(10).items_center().rounded(R.lg)
       .bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).shadow_sm()
@@ -109,6 +134,24 @@ export function sessionsPage(view, cx) {
       .when(!all.length, (el) => el.child(div().p(20).text_size(T.base).text_color(O.mutedFg).child(view.sessLoading ? "Reading your sessions…" : "No sessions yet.")))
       .children(groups.flatMap(([g, l]) => [h_flex().px(8).pt(10).pb(4).gap(8).child(ui.label(g.toUpperCase()))
         .child(div().font_family(MONO).text_size(T.xs).text_color(O.passive).child(String(l.length))), ...l.map(row)]))));
+}
+
+// The open sessions as tabs: All, then each open one (× closes it).
+function tabs(view, id) {
+  const open = shared("pipeline.sessOpen") ?? [];
+  const tab = (key, label, on, onClick, close, live) => h_flex().id(`st-${key}`).h(32).max_w(220).pl(12).pr(close ? 6 : 12).gap(6).items_center().rounded(R.md).cursor_pointer()
+    .when(on, (el) => el.bg(NEUTRAL[900] + "f2").border(1).border_color(O.cardEdge)).when(!on, (el) => el.text_color(O.ink + "b3").hover((st) => st.bg(O.ink + "14")))
+    .on_click(() => onClick())
+    .when(Boolean(live), (el) => el.child(div().size(6).flex_none().rounded_full().bg(O.ready)))
+    .child(div().min_w(0).truncate().text_size(T.sm).font_medium().text_color(on ? O.fg : O.ink + "cc").child(label))
+    .when(Boolean(close), (el) => el.child(div().id(`stx-${key}`).size(18).flex_none().rounded_full().flex().items_center().justify_center()
+      .text_color(on ? O.mutedFg : O.ink + "99").hover((st) => st.bg(O.hover).text_color(O.fg))
+      .on_click((_e, cx) => { cx.stop_propagation(); close(); cx.notify(); })
+      .child(svg("mods/workspace-chrome/x.svg").size(10))));
+  return h_flex().id("st-strip").flex_none().gap(4).items_center().overflow_x_scroll()
+    .child(tab("all", "All sessions", !id, () => setShared("pipeline.sessSel", null), null, false))
+    .children(pinned().map((x) => tab(`p-${x.id}`, `📌 ${x.title}`, id === x.id, () => setShared("pipeline.sessSel", x.id), null, (open.find((o) => o.id === x.id) ?? {}).active)))
+    .children(open.filter((x) => !pinned().some((p) => p.id === x.id)).map((x) => tab(x.id, x.title, id === x.id, () => setShared("pipeline.sessSel", x.id), () => closeSession(x.id), x.active)));
 }
 
 function transcriptPage(view, cx, id) {
@@ -142,6 +185,11 @@ function transcriptPage(view, cx, id) {
         .child(div().truncate().text_size(T.md).font_semibold().text_color(O.fg).child(s.title))
         .child(div().id("ss-where").truncate().text_size(T.xs).text_color(O.mutedFg).tooltip(s.cwd ?? "")
           .child(`${folder(s.cwd)}${s.branch && s.branch !== "HEAD" ? ` · ${s.branch}` : ""} · ${s.active ? "active now" : `${ago(s.at)} ago`}`)))
+      .child(div().id("ss-pin").size(30).flex_none().rounded_full().flex().items_center().justify_center().cursor_pointer()
+        .text_color(pinned().some((x) => x.id === s.id) ? O.gold : O.mutedFg).hover((st) => st.bg(O.hover).text_color(O.fg))
+        .tooltip(pinned().some((x) => x.id === s.id) ? "Unpin" : "Pin")
+        .on_click((_e, cx) => { togglePin(s); cx.notify(); })
+        .child(svg("mods/workspace-chrome/pin.svg").size(14)))
       .when(!s.active, (el) => el.child(ui.button("ss-continue", busy ? "Starting…" : "Continue in Herdr", { variant: "default", size: "xs", onClick: busy ? null : (cx) => continueSession(view, s, cx) })))
       .when(Boolean(s.active), (el) => el.child(h_flex().h(24).px(9).gap(6).flex_none().items_center().rounded_full().bg(O.ready + "26")
         .child(div().size(6).rounded_full().bg(O.ready)).child(div().text_size(T.sm).font_semibold().text_color(O.ready).child("Active · read-only")))))
@@ -188,6 +236,7 @@ function transcriptPage(view, cx, id) {
       : Input.new(view.sessReply).w_full()))
     .when(!s.active, (el) => el.child(ui.button("ss-send", busy ? "Starting…" : "Send", { variant: "default", size: "xs", onClick: busy ? null : (cx) => send(cx) })));
   return v_flex().flex_1().min_h(0).px(view.narrow?.() ? 12 : 20).pt(8).pb(16).gap(12)
+    .child(tabs(view, id))
     // The rounded frame keeps a 6px inset the scrolling content never enters (Herdr clips to
     // rectangles, so content scrolled into the corners would square them off).
     .child(v_flex().id("ss-tr-frame").flex_1().min_h(0).p(6).rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge)

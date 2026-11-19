@@ -18,7 +18,7 @@ import { blob, statusOf as blobStatus } from "./blob.js";
 import { homeInbox, loadDesk } from "./home.js";
 import { prList, prPage, prItems } from "./prs.js";
 import { markdown } from "./md.js";
-import { sessionsPage, loadSessions } from "./sessions.js";
+import { sessionsPage, loadSessions, openSession } from "./sessions.js";
 
 const ROOT = `${home()}/.claude/pipeline`;
 const TICKETS = `${ROOT}/tickets`;
@@ -1274,8 +1274,17 @@ export default class PipelineBoard extends View {
       agents: () => [
         sub("se-all", "All sessions", scope === "agents" && !shared("pipeline.sessSel"), () => { setShared("pipeline.sessSel", null); go("agents", "running"); },
           null, ico("workspace-chrome/layers")),
-        ...(shared("pipeline.sessions") ?? []).slice(0, 10).map((x) => sub(`se-${x.id}`, x.title, shared("pipeline.sessSel") === x.id,
-          () => { setShared("pipeline.sessSel", x.id); go("agents", "running"); }, x.active ? ui.dot(O.ready, 7) : null, ico("workspace-chrome/terminal"))),
+        // Pinned, then the open tabs, then the most recent others.
+        ...(() => {
+          const pins = shared("pipeline.sessPinned") ?? [], open = shared("pipeline.sessOpen") ?? [], recent = shared("pipeline.sessions") ?? [];
+          const seen = new Set();
+          const rows = [...pins.map((x) => ({ ...x, icon: "workspace-chrome/pin" })), ...open.map((x) => ({ ...x, icon: "workspace-chrome/terminal" })),
+            ...recent.slice(0, 8).map((x) => ({ ...x, icon: "workspace-chrome/terminal" }))]
+            .filter((x) => !seen.has(x.id) && seen.add(x.id));
+          const live = new Set(recent.filter((x) => x.active).map((x) => x.id));
+          return rows.slice(0, 14).map((x) => sub(`se-${x.id}`, x.title, shared("pipeline.sessSel") === x.id,
+            () => { openSession(x); go("agents", "running"); }, live.has(x.id) ? ui.dot(O.ready, 7) : null, ico(x.icon)));
+        })(),
         ...(agents.length ? [h_flex().id("nav-bots-h").px(36).pt(8).pb(2).child(div().text_size(T.xs).font_semibold().text_color(O.mutedFg).child("RUNNING BOTS"))] : []),
         ...[...agents].sort((a, b) => (a.status === "blocked" ? 0 : a.status === "working" ? 1 : 2) - (b.status === "blocked" ? 0 : b.status === "working" ? 1 : 2))
         .map((a) => sub(`ag-${a.key}`, NAME(a), false, () => setShared("pipeline.sideOp", { op: "center", view: { agent: a }, at: Date.now() }),
