@@ -172,8 +172,107 @@ def src_slack():
                     "meta": {"channel": cid, "ts": m["ts"], "thread_ts": thread_ts}})
     return out
 
-SOURCES["prs"] = src_pr_thread
-SOURCES["slack"] = src_slack
+# ── Without a Slack token: Claude's Slack connector ─────────────────────────────────────────────
+# Chalkboard's Slack needs admin approval for apps, so until the token exists a short headless Claude
+# run (claude.ai's Slack connector) reads the PR thread and Dylan's mentions/DMs into desk-slack.json,
+# in the background, at most every 5 minutes. Both Slack sources read that file.
+VIA_CLAUDE = os.path.join(ROOT, "desk-slack.json")
+VIA_LOCK = os.path.join(ROOT, "desk-slack.lock")
+SLACK_TOOLS = "mcp__claude_ai_Slack__slack_search_public_and_private mcp__claude_ai_Slack__slack_read_thread mcp__claude_ai_Slack__slack_read_channel"
+
+def has_token():
+    try: secret("herdr-slack"); return True
+    except RuntimeError: return False
+
+def claude_bin():
+    import glob, shutil
+    found = shutil.which("claude") or next(iter(sorted(glob.glob(os.path.expanduser("~/.nvm/versions/node/*/bin/claude")), reverse=True)), None)
+    if not found: raise RuntimeError("claude CLI not found")
+    return found
+
+def claude_run(prompt, tools, timeout=240):
+    cl = claude_bin()
+    env = {**os.environ, "PATH": os.path.dirname(cl) + ":" + os.environ.get("PATH", "/usr/bin:/bin")}
+    r = subprocess.run([cl, "-p", prompt, "--model", "claude-haiku-4-5-20251001", "--allowedTools", *tools.split(), "--output-format", "text"],
+                       capture_output=True, text=True, timeout=timeout, env=env, cwd=os.path.expanduser("~"))
+    if r.returncode != 0: raise RuntimeError((r.stderr or r.stdout or "claude failed").strip()[-200:])
+    return r.stdout
+
+SLACK_PROMPT = f"""Use the Slack tools only. Output ONLY one JSON object, no prose, no code fences.
+1. Find the newest message containing "PR review thread" in channel {PR_CHANNEL} (search, newest first). Read its whole thread.
+   For every reply, list each GitHub pull request link in it with: url, who (poster's display name), poster_id, reply_ts, title (first line of the link's unfurl, or "").
+2. Search messages that mention <@{ME_SLACK}> and DMs to {ME_SLACK} from the last 24 hours that were not sent by {ME_SLACK}.
+   Leave out any where {ME_SLACK} already replied later in the same thread or DM. For each: channel (id), channel_name, is_dm, ts, thread_ts (or null), who, poster_id, text, permalink.
+Shape: {{"thread": {{"channel": "...", "ts": "..."}}, "prs": [...], "messages": [...]}}"""
+
+def via_claude_refresh():
+    """Starts a background refresh of desk-slack.json when it's older than 5 minutes and none is running."""
+    import time
+    fresh = os.path.exists(VIA_CLAUDE) and time.time() - os.path.getmtime(VIA_CLAUDE) < 300
+    running = os.path.exists(VIA_LOCK) and time.time() - os.path.getmtime(VIA_LOCK) < 400
+    if fresh or running: return
+    open(VIA_LOCK, "w").write(str(os.getpid()))
+    subprocess.Popen([sys.executable, os.path.realpath(__file__), "slack-via-claude"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     start_new_session=True)
+
+def cmd_slack_via_claude(_args=None):
+    try:
+        out = claude_run(SLACK_PROMPT, SLACK_TOOLS)
+        m = re.search(r"\{.*\}", out, re.S)
+        data = json.loads(m.group(0)) if m else {"error": out.strip()[:200]}
+        data["at"] = now_iso()
+        write_json(VIA_CLAUDE, data)
+    except Exception as e:
+        prev = read_json(VIA_CLAUDE, {})
+        write_json(VIA_CLAUDE, {**prev, "error": str(e)[:200], "at": prev.get("at")})
+    finally:
+        if os.path.exists(VIA_LOCK): os.unlink(VIA_LOCK)
+
+def via_claude():
+    via_claude_refresh()
+    data = read_json(VIA_CLAUDE, None)
+    if data is None: raise RuntimeError("connecting through Claude's Slack connector… (first read takes a minute or two)")
+    if data.get("error") and not data.get("prs") and not data.get("messages"): raise RuntimeError(f"Slack via Claude: {data['error']}")
+    return data
+
+def prs_via_claude():
+    data = via_claude()
+    th = data.get("thread") or {}
+    replies = [{"ts": p.get("reply_ts") or th.get("ts") or "0", "user": p.get("poster_id"), "text": p.get("url") or "",
+                "attachments": [{"title": p.get("title") or ""}]} for p in data.get("prs") or []]
+    names = {p.get("poster_id"): p.get("who") for p in data.get("prs") or []}
+    return pr_items({"ts": th.get("ts")}, replies, names)
+
+def slack_via_claude():
+    data, out = via_claude(), []
+    for m in data.get("messages") or []:
+        if m.get("poster_id") == ME_SLACK: continue
+        dm = bool(m.get("is_dm"))
+        out.append({"id": f"slack:{m.get('channel')}/{m.get('ts')}", "source": "slack", "group": "reply", "who": m.get("who") or "someone",
+                    "where": "DM" if dm else f"#{m.get('channel_name') or m.get('channel')}", "title": "", "preview": (m.get("text") or "")[:300],
+                    "at": ts_iso(m.get("ts") or 0), "url": m.get("permalink") or "", "urgent": dm,
+                    "meta": {"channel": m.get("channel"), "ts": m.get("ts"), "thread_ts": m.get("thread_ts"), "via": "claude"}})
+    return out
+
+# A PR in the thread leaves the inbox once Dylan has reviewed it on GitHub, or it's merged or closed.
+def still_needs_review(it):
+    m = it["meta"]
+    r = subprocess.run(["gh", "pr", "view", str(m["number"]), "--repo", m["repo"], "--json", "state,author,reviews"], capture_output=True, text=True, timeout=30)
+    if r.returncode != 0: return True
+    pr = json.loads(r.stdout)
+    if pr.get("state") != "OPEN" or (pr.get("author") or {}).get("login") == ME_GH: return False
+    return not any((rv.get("author") or {}).get("login") == ME_GH for rv in pr.get("reviews") or [])
+
+def src_prs():
+    items = src_pr_thread() if has_token() else prs_via_claude()
+    return [it for it in items if still_needs_review(it)]
+
+def src_slack_any():
+    return src_slack() if has_token() else slack_via_claude()
+
+COMMANDS_EXTRA = {"slack-via-claude": cmd_slack_via_claude}
+SOURCES["prs"] = src_prs
+SOURCES["slack"] = src_slack_any
 
 LINEAR_TYPES = {"issueMention": "mentioned you", "issueCommentMention": "mentioned you in a comment", "issueNewComment": "commented",
                 "issueAssignedToYou": "assigned you", "issueStatusChanged": "changed the status"}
@@ -213,7 +312,7 @@ def src_bots():
 SOURCES["linear"] = src_linear
 SOURCES["bots"] = src_bots
 
-COMMANDS = {"sync": cmd_sync, "list": cmd_list, "act": cmd_act}
+COMMANDS = {"sync": cmd_sync, "list": cmd_list, "act": cmd_act, **COMMANDS_EXTRA}
 
 def find(iid):
     it = next((i for i in read_json(DESK, {}).get("items", []) if i["id"] == iid), None)
@@ -225,6 +324,10 @@ def mark_done(it):
 
 def act_reviewed(iid, _rest):
     it = find(iid); m = it["meta"]
+    if not has_token():
+        claude_run(f"Add the white_check_mark reaction to the message with ts {m['reply_ts']} in channel {m['channel']}. Then say done.",
+                   "mcp__claude_ai_Slack__slack_add_reaction", timeout=120)
+        mark_done(it); print(json.dumps({"ok": True})); return
     try: slack("reactions.add", post=True, channel=m["channel"], timestamp=m["reply_ts"], name="white_check_mark")
     except RuntimeError as e:
         if "already_reacted" not in str(e): raise
@@ -239,6 +342,10 @@ def act_approve(iid, rest):
 
 def act_reply(iid, rest):
     it = find(iid); m = it["meta"]
+    if not has_token():
+        claude_run(f"Send this exact message, as a reply in the thread with thread_ts {m.get('thread_ts') or m['ts']} in channel {m['channel']}, and nothing else:\n{rest[0]}",
+                   "mcp__claude_ai_Slack__slack_send_message", timeout=120)
+        mark_done(it); print(json.dumps({"ok": True})); return
     slack("chat.postMessage", post=True, channel=m["channel"], thread_ts=m.get("thread_ts") or m["ts"], text=rest[0])
     mark_done(it); print(json.dumps({"ok": True}))
 
