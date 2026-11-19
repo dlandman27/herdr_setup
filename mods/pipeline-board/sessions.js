@@ -237,9 +237,10 @@ export function openBeside(s) {
 }
 
 // `pane`: drawn in a side panel (no tabs or header card padding; the panel's header names it).
-// Images for the message box live in the board's own folder (image() only draws from the app's folder).
-const IMG_DIR = () => `${home()}/.config/herdr-app/mods/pipeline-board/session-images`;
-const IMG_REL = "mods/pipeline-board/session-images";
+// Images for the message box live in the app's folder (image() only draws from there), but outside
+// the mod's own folder: a new file there makes Herdr reload the mod, which dropped the waiting images.
+const IMG_DIR = () => `${home()}/.config/herdr-app/hive-images`;
+const IMG_REL = "hive-images";
 const imgName = (ext = "png") => `out-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`;
 // The clipboard's image (PNG, or TIFF turned into PNG); pbpaste can't read images.
 const READ_CLIPBOARD = `ObjC.import("AppKit");
@@ -281,6 +282,30 @@ function pickImages(view, cx) {
     view.sessImages = [...(view.sessImages ?? []), ...added];
     cx.notify();
   });
+}
+
+// The / commands a folder's sessions can use (desk commands: Claude Code's own list, cached per folder).
+function loadCommands(view, cwd, cx) {
+  view.cmds ??= {};
+  if (!cwd || view.cmds[cwd]) return;
+  view.cmds[cwd] = { list: [], loading: true };
+  cx.spawn(async (cx) => {
+    const r = await exec(DESK, ["commands", cwd], { timeout: 40000 }).catch(() => null);
+    let list = [];
+    try { list = JSON.parse(r?.stdout || "[]"); } catch {}
+    view.cmds[cwd] = { list, loading: false };
+    cx.notify();
+  });
+}
+// What's typed is a bare /command being written: the menu's matches, best first (starts with, then contains).
+function commandMatches(view, cwd, text) {
+  const m = /^\/(\S*)$/.exec(text);
+  if (!m) return null;
+  const q = m[1].toLowerCase();
+  const list = view.cmds?.[cwd]?.list ?? [];
+  const hits = list.map((c) => ({ c, at: c.name.slice(1).toLowerCase().indexOf(q) })).filter((x) => x.at >= 0);
+  hits.sort((a, b) => (a.at === 0 ? 0 : 1) - (b.at === 0 ? 0 : 1) || a.c.name.length - b.c.name.length || a.c.name.localeCompare(b.c.name));
+  return hits.map((x) => x.c).slice(0, 8);
 }
 
 export function transcriptPage(view, cx, id, { pane = false } = {}) {
@@ -416,8 +441,15 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
   const elsewhere = s.active && !term;
   // Pasted images wait above the box; they go first, each path alone on its line (Claude Code attaches those).
   const pending = view.sessImages ?? [];
+  if (cx && s.cwd && !view.cmds?.[s.cwd]) view.cmdTimer = cx.timer.after(0, (cx) => loadCommands(view, s.cwd, cx));
+  const typed = view.sessReply?.value?.() ?? "";
+  const matches = commandMatches(view, s.cwd, typed);
+  const complete = (c) => { view.sessReply.set_value?.(`${c.name} `); view.sessReply.focus?.(); };
   const send = (cx) => {
     const text = (view.sessReply?.value?.() ?? "").trim();
+    // Enter on a half-typed /command picks the top match instead of sending it.
+    const m = commandMatches(view, s.cwd, text);
+    if (m?.length && !m.some((c) => c.name === text)) { complete(m[0]); cx.notify(); return; }
     if ((!text && !pending.length) || elsewhere) return;
     view.sessReply.set_value?.("");
     view.sessImages = [];
@@ -432,8 +464,18 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
         .bg("#000000a0").text_color("#ffffff").tooltip("Remove")
         .on_click((_e, cx) => { view.sessImages = pending.filter((_, k) => k !== j); cx.notify(); })
         .child(svg("mods/workspace-chrome/x.svg").size(10)))));
+  // The / menu, above the box while a command is being typed.
+  const cmdMenu = !matches || elsewhere ? null : v_flex().id("ss-cmds").p(6).gap(1).border_b(1).border_color(O.border)
+    .when(!matches.length, (el) => el.child(div().px(8).py(6).text_size(T.sm).text_color(O.mutedFg)
+      .child(view.cmds?.[s.cwd]?.loading ? "Reading this folder's commands…" : "No command matches")))
+    .children(matches.map((c, j) => h_flex().id(`ss-cmd-${j}`).h(34).px(8).gap(10).items_center().rounded(R.md).cursor_pointer()
+      .when(j === 0, (el) => el.bg(O.muted)).hover((st) => st.bg(O.hover))
+      .on_click((_e, cx) => { complete(c); cx.notify(); })
+      .child(div().flex_none().font_family(MONO).text_size(T.sm).text_color(O.fg).child(c.name))
+      .when(Boolean(c.hint), (el) => el.child(div().flex_none().font_family(MONO).text_size(T.xs).text_color(O.passive).child(c.hint)))
+      .child(div().flex_1().min_w(0).truncate().text_size(T.xs).text_color(O.mutedFg).child(c.desc ?? ""))));
   const composer = isSub ? null : v_flex().id("ss-compose-card").flex_none().rounded(R.lg).bg(NEUTRAL[900] + "f2").border(1).border_color(O.cardEdge)
-    .children([tray].filter(Boolean))
+    .children([cmdMenu, tray].filter(Boolean))
     .child(h_flex().id("ss-compose").gap(10).items_end().p(10)
     // Attach: pick images from the Mac (a paste works too).
     .when(!elsewhere, (el) => el.child(div().id("ss-attach").size(30).flex_none().rounded_full().flex().items_center().justify_center()

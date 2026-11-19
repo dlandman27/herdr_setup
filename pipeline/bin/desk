@@ -450,7 +450,7 @@ def cmd_sessions(args=None):
         out.append(info)
     print(json.dumps(out))
 
-SESSION_IMAGES = os.path.expanduser("~/.config/herdr-app/mods/pipeline-board/session-images")
+SESSION_IMAGES = os.path.expanduser("~/.config/herdr-app/hive-images")  # outside the mod: new files there reload it
 
 def message_images(sid, ts, content):
     """A message's pasted images as files the board can draw (image() reads only the app's own folder),
@@ -466,7 +466,7 @@ def message_images(sid, ts, content):
         if not os.path.exists(path):
             os.makedirs(SESSION_IMAGES, exist_ok=True)
             with open(path, "wb") as f: f.write(base64.b64decode(src["data"]))
-        out.append(f"mods/pipeline-board/session-images/{name}")
+        out.append(f"hive-images/{name}")
     return out
 
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
@@ -521,7 +521,56 @@ def cmd_transcript(args):
         info.update({"id": sid, "title": meta.get("description") or info["title"], "parent": sid.split("/")[0], "type": meta.get("agentType")})
     print(json.dumps({"session": info, "messages": msgs[-most:]}))
 
-COMMANDS_EXTRA = {"slack-via-claude": cmd_slack_via_claude, "sessions": cmd_sessions, "transcript": cmd_transcript, "subagents": cmd_subagents}
+def parse_commands(text):
+    """The / commands from a headless start's stream-json: the init message names them, and
+    commands_changed (after plugins load) adds names with descriptions and argument hints."""
+    names, info = [], {}
+    for line in str(text or "").splitlines():
+        if not line.startswith("{"): continue
+        try: d = json.loads(line)
+        except ValueError: continue
+        if d.get("type") != "system": continue
+        if d.get("subtype") == "init":
+            names += [n for n in (d.get("slash_commands") or []) if isinstance(n, str)]
+        elif d.get("subtype") == "commands_changed":
+            for c in d.get("commands") or []:
+                if isinstance(c, dict) and isinstance(c.get("name"), str):
+                    info[c["name"]] = {"desc": re.sub(r"\s*\((user|project|claude\.ai sync|managed)\)\s*$", "", str(c.get("description") or "")).strip(),
+                                       "hint": str(c.get("argumentHint") or "")}
+    out, seen = [], set()
+    for n in names + list(info):
+        if n in seen or n.startswith("__") or re.search(r"\s", n): continue
+        seen.add(n)
+        out.append({"name": "/" + n, **info.get(n, {"desc": "", "hint": ""})})
+    return sorted(out, key=lambda c: c["name"])
+
+def cmd_commands(args):
+    """The / commands a session in a folder can use: desk commands <cwd>. Read from a headless start
+    (a local /usage, so no model turn) and cached per folder for 6 hours. Untrusted folders get []."""
+    import time
+    if not args: sys.exit("desk commands <cwd>")
+    cwd = os.path.realpath(os.path.expanduser(args[0]))
+    cache_path = os.path.join(ROOT, "desk-commands.json")
+    cache = read_json(cache_path, {})
+    hit = cache.get(cwd)
+    if hit and time.time() - hit.get("at", 0) < 6 * 3600:
+        print(json.dumps(hit["list"])); return
+    trusted = (read_json(os.path.expanduser("~/.claude.json"), {}).get("projects") or {}).get(cwd, {}).get("hasTrustDialogAccepted") is True
+    found = []
+    if trusted and os.path.isdir(cwd):
+        line = json.dumps({"type": "user", "message": {"role": "user", "content": "/usage"}})
+        try:
+            r = subprocess.run(["zsh", "-lic", 'exec claude "$@"', "zsh", "-p", "--no-session-persistence", "--input-format", "stream-json",
+                                "--output-format", "stream-json", "--verbose"], input=line + "\n", capture_output=True, text=True, timeout=25, cwd=cwd)
+            found = parse_commands(r.stdout)
+        except (subprocess.TimeoutExpired, OSError):
+            found = []
+    if found:
+        cache[cwd] = {"at": time.time(), "list": found}
+        write_json(cache_path, cache)
+    print(json.dumps(found))
+
+COMMANDS_EXTRA = {"slack-via-claude": cmd_slack_via_claude, "sessions": cmd_sessions, "transcript": cmd_transcript, "subagents": cmd_subagents, "commands": cmd_commands}
 SOURCES["prs"] = src_prs
 SOURCES["slack"] = src_slack_any
 

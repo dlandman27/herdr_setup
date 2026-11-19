@@ -355,6 +355,8 @@ function wrapBox(placeholder, min = 1, max = 8, onSend = null, onPasteImage = nu
   const box = TextareaState.new({ placeholder, rows: min });
   box.set_auto_grow(min, max);
   box.set_soft_wrap(true);
+  // Redraw as it changes (the / menu follows what's typed).
+  box.on("change", (_e, cx) => cx.notify());
   // A paste with no text (an image on the clipboard).
   if (onPasteImage) box.on("paste_other", (_e, cx) => onPasteImage(cx));
   if (onSend) box.on("submit", (e, cx) => {
