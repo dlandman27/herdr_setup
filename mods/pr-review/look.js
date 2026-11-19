@@ -65,8 +65,7 @@ export function statusColor(c) {
 
 // ── Light and dark ──────────────────────────────────────────────────────────────────────────────
 // O, N and COLUMN_COLOR are filled in place, so everything that reads them at draw time follows.
-// `ink` is text drawn straight on a page's backdrop (white on the dark gradients, near-black on the
-// light wash). Herdr's theme says which: its background is light or dark (it follows macOS when the
+// `ink` is text drawn straight on a page's backdrop: white in both modes (the backdrops don't change). Herdr's theme says which: its background is light or dark (it follows macOS when the
 // appearance setting is System).
 export const N = { 950: "#0a0a0a", 900: "#171717", 800: "#262626", 700: "#404040" };
 const DARK = { ...O, ink: "#ffffff" };
@@ -79,7 +78,9 @@ const LIGHT = {
   rail: "#f7f7f8", borderStrong: "#00000040",
   working: "#2563eb", needs: "#e5533c", validating: "#b98a00", review: "#d97706", ready: "#16a34a", failed: "#dc2626", violet: "#7c3aed",
   gold: "#d99a1e", goldDeep: "#b07812",
-  ink: "#18181b",
+  // Backdrops keep their colours in light mode (only cards and panels go light), so text straight on
+  // the backdrop stays white.
+  ink: "#ffffff",
 };
 const LIGHT_N = { 950: "#ffffff", 900: "#ffffff", 800: "#f1f1f3", 700: "#e2e2e6" };
 let lightNow = null;

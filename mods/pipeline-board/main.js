@@ -33,8 +33,6 @@ const PROJECT_CARD_H = 262;
 const STACK = "work-stack";
 const COLUMN_W = 340;
 // Tailwind's neutral greys for the board: lists on neutral-950, cards neutral-800 (700 hovered).
-// Light mode's solid backdrops: each solid washed toward white.
-const mixWhite = (hex, k = 0.78) => "#" + [1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - k) + 250 * k).toString(16).padStart(2, "0")).join("");
 // Board backdrops: gradients behind the lists, picked from the switcher.
 // Gradients are PNGs from backdrops/build.py; solids are plain colors, like Trello's.
 const GRADIENTS = ["volcano", "ocean", "dusk", "forest", "sunset", "aurora", "midnight", "rose", "lagoon", "ember", "plum", "sky"];
@@ -1214,28 +1212,28 @@ export default class PipelineBoard extends View {
       ["agents", "Agents", "pr-review/icons/service", agents.length, waitingAgents > 0, () => go("agents", "running")],
     ];
     const count = (n, alert) => (n ? div().flex_none().min_w(18).h(18).px(5).rounded_full().flex().items_center().justify_center()
-      .bg(alert ? O.needs : O.ink + "14").text_size(T.xs).font_semibold().text_color(alert ? "#ffffff" : O.mutedFg).child(String(n)) : null);
+      .bg(alert ? O.needs : O.fg + "14").text_size(T.xs).font_semibold().text_color(alert ? "#ffffff" : O.mutedFg).child(String(n)) : null);
 
     // A row under the open place.
     // The selected row: a soft box with a still wavy outline (the app's selection), sized to the row.
     const sz = this.navSelSz;
-    const sub = (id, label, on, onClick, right = null, lead = null, tint = this.navTint ?? O.ink) => h_flex().id(`nav-${id}`).relative().h(30).pl(lead ? 30 : 36).pr(8).gap(8).items_center().rounded(R.md)
+    const sub = (id, label, on, onClick, right = null, lead = null, tint = this.navTint ?? O.fg) => h_flex().id(`nav-${id}`).relative().h(30).pl(lead ? 30 : 36).pr(8).gap(8).items_center().rounded(R.md)
       .cursor_pointer().min_w(0)
       .when(on, (el) => el.bg(tint + "1f").on_size_change((size, cx) => {
         const o = this.navSelSz;
         if (!o || Math.abs(o.w - size.width) > 0.5 || Math.abs(o.h - size.height) > 0.5) { this.navSelSz = { w: size.width, h: size.height }; cx.notify(); }
       }))
       .when(on && Boolean(sz), (el) => el.child(wavyOutline(sz.w, sz.h, tint + "d9", { r: 8, inset: 1.5, amp: 1.1, period: 10 })))
-      .when(!on, (el) => el.hover((st) => st.bg(O.ink + "0f")))
+      .when(!on, (el) => el.hover((st) => st.bg(O.fg + "0f")))
       .on_click((_e, cx) => { onClick(); cx.notify(); })
       .when(Boolean(lead), (el) => el.child(lead))
-      .child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(on ? O.ink : O.ink + "cc").child(label))
+      .child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(on ? O.fg : O.fg + "cc").child(label))
       .when(Boolean(right), (el) => el.child(right));
     // Each place's colour: its background's tint (Tickets → the All-tickets board, Projects → the open
     // project's). Its selection squiggles and icons take it.
     const tintOf = (key) => BACKDROP_TINT[this.backdropOf(key === "tickets" ? "board" : key === "home" ? "home"
-      : key === "projects" ? (names.includes(scope) ? scope : "projects") : key)] ?? O.ink;
-    const ico = (path) => svg(`mods/${path}.svg`).size(15).flex_none().text_color((this.navTint ?? O.ink) + "cc");
+      : key === "projects" ? (names.includes(scope) ? scope : "projects") : key)] ?? O.fg;
+    const ico = (path) => svg(`mods/${path}.svg`).size(15).flex_none().text_color((this.navTint ?? O.fg) + "cc");
     const INBOX_ICON = { "": "pipeline-board/icons/inbox", slack: "pipeline-board/icons/slack", prs: "pr-review/icons/pr", linear: "pr-review/icons/linear", bots: "pr-review/icons/service" };
     const inside = {
       home: () => [["", "All"], ["slack", "Slack"], ["prs", "PRs"], ["linear", "Linear"], ["bots", "Bots"]].map(([k, l]) =>
@@ -1251,7 +1249,7 @@ export default class PipelineBoard extends View {
         const open = scope === n;
         const p = (sd.projects ?? []).find((x) => x.name === n);
         const row = sub(`p-${projectSlug(n)}`, this.scopeName(n), open && (page === "overview" || n === "unsorted"), () => go(n, n === "unsorted" ? "board" : "overview"),
-          count(p?.needs ?? 0, (p?.needs ?? 0) > 0), this.scopeCircle(16, n), BACKDROP_TINT[this.backdropOf(n)] ?? O.ink);
+          count(p?.needs ?? 0, (p?.needs ?? 0) > 0), this.scopeCircle(16, n), BACKDROP_TINT[this.backdropOf(n)] ?? O.fg);
         if (!open || n === "unsorted") return [row];
         return [row, ...[["board", "Board"], ...PROJECT_PAGES.filter(([k]) => k !== "overview")].map(([k, l]) =>
           sub(`pp-${projectSlug(n)}-${k}`, l, page === k, () => go(n, k), null, ico(PAGE_ICONS[k] ?? "pr-review/icons/project")).pl(48))];
@@ -1275,10 +1273,10 @@ export default class PipelineBoard extends View {
           })
           // The place you're in: the selection box with its still wavy outline, as in the open nav.
           .when(place === key, (el) => el.bg(tintOf(key) + "1f").child(wavyOutline(46, 46, tintOf(key) + "d9", { r: 9, inset: 1.5, amp: 1.1, period: 10 })))
-          .when(place !== key, (el) => el.hover((st) => st.bg(O.ink + "12")))
+          .when(place !== key, (el) => el.hover((st) => st.bg(O.fg + "12")))
           .on_click((_e, cx) => { onClick(); cx.notify(); })
-          .child(svg(`mods/${icon}.svg`).size(18).text_color(place === key ? tintOf(key) : O.ink + "b3"))
-          .when(n > 0, (el) => el.child(div().absolute().top(3).right(3).child(ui.dot(alert ? O.needs : O.ink + "aa", 7)))))
+          .child(svg(`mods/${icon}.svg`).size(18).text_color(place === key ? tintOf(key) : O.fg + "b3"))
+          .when(n > 0, (el) => el.child(div().absolute().top(3).right(3).child(ui.dot(alert ? O.needs : O.fg + "aa", 7)))))
         .content(v_flex().id(`navmc-${key}`).relative().ml(8).w(260)
           .left((this.navUp ?? {})[key] ? 0 : -10).opacity((this.navUp ?? {})[key] ? 1 : 0)
           .transition("left", { duration: 200, easing: "ease-out" }).transition("opacity", { duration: 160, easing: "ease-out" })
@@ -1293,10 +1291,10 @@ export default class PipelineBoard extends View {
       // Settings, at the bottom of the rail too.
       .child(div().flex_1().min_h(12))
       .child(this.railHover("left", "nav-settings", "Settings", div().id("nav-settings").size(46).relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
-        .when(scope === "settings", (el) => el.bg(O.ink + "14").child(wavyOutline(46, 46, O.ink + "d9", { r: 9, inset: 1.5, amp: 1.1, period: 10 })))
-        .when(scope !== "settings", (el) => el.hover((st) => st.bg(O.ink + "12")))
+        .when(scope === "settings", (el) => el.bg(O.fg + "14").child(wavyOutline(46, 46, O.fg + "d9", { r: 9, inset: 1.5, amp: 1.1, period: 10 })))
+        .when(scope !== "settings", (el) => el.hover((st) => st.bg(O.fg + "12")))
         .on_click((_e, cx) => { go("settings", "settings"); cx.notify(); })
-        .child(svg("mods/workspace-chrome/settings.svg").size(18).text_color(scope === "settings" ? O.ink : O.ink + "b3"))))
+        .child(svg("mods/workspace-chrome/settings.svg").size(18).text_color(scope === "settings" ? O.fg : O.fg + "b3"))))
       .child(div().h(10));
 
     return v_flex().id("nav").size_full().px(8).pt(10).pb(10).gap(2).overflow_y_scrollbar().text_color(O.fg)
@@ -1309,19 +1307,19 @@ export default class PipelineBoard extends View {
         if (this.navPlace !== place) { this.navPlace = place; this.navOpen.add(place); }
         const open = this.navOpen.has(key);
         const row = h_flex().id(`nav-${key}`).h(34).px(10).gap(10).items_center().rounded(R.md).cursor_pointer()
-          .hover((st) => st.bg(O.ink + "0f"))
+          .hover((st) => st.bg(O.fg + "0f"))
           .on_click((_e, cx) => { if (open) this.navOpen.delete(key); else this.navOpen.add(key); cx.notify(); })
           .child(svg(`mods/${icon}.svg`).size(16).flex_none().text_color(tintOf(key)))
-          .child(div().flex_1().text_size(T.base).font_semibold().text_color(O.ink + "e6").child(label))
+          .child(div().flex_1().text_size(T.base).font_semibold().text_color(O.fg + "e6").child(label))
           .when(n > 0, (el) => el.child(count(n, alert)))
-          .child(div().w(12).flex_none().text_size(T.xs).text_color(O.ink + "80").child(open ? "▾" : "▸"));
+          .child(div().w(12).flex_none().text_size(T.xs).text_color(O.fg + "80").child(open ? "▾" : "▸"));
         this.navTint = tintOf(key);
         return open ? [row, ...inside[key](), div().h(6)] : [row];
       }))
       .child(div().flex_1().min_h(16))
       // Settings, pinned at the bottom: appearance and each place's background.
-      .child((this.navTint = O.ink, sub("settings", "Settings", scope === "settings", () => go("settings", "settings"), null,
-        svg("mods/workspace-chrome/settings.svg").size(15).flex_none().text_color(O.ink + "cc"))).pl(10));
+      .child((this.navTint = O.fg, sub("settings", "Settings", scope === "settings", () => go("settings", "settings"), null,
+        svg("mods/workspace-chrome/settings.svg").size(15).flex_none().text_color(O.fg + "cc"))).pl(10));
   }
 
   // What the left panel can show (right-click it): the boards, or a page or chat of the current board.
@@ -2300,7 +2298,7 @@ export default class PipelineBoard extends View {
       .child(v_flex().relative().items_center().justify_center().gap(8).w(this.narrow() ? 300 : 420).h(this.narrow() ? 320 : 370).flex_none().px(28)
         .rounded(R.card).bg(NEUTRAL[900]).shadow_lg()
         .child(svg(`mods/pipeline-board/hive/wavy-card-${this.narrow() ? "narrow" : "wide"}.svg`).absolute().top(0).left(0)
-          .w(this.narrow() ? 300 : 420).h(this.narrow() ? 320 : 370).text_color(O.ink + "4d"))
+          .w(this.narrow() ? 300 : 420).h(this.narrow() ? 320 : 370).text_color(O.fg + "4d"))
         .child(image("mods/pipeline-board/hive/all-clear.png").w(this.narrow() ? 220 : 300).h(this.narrow() ? 133 : 182))
         .child(div().text_size(T.xl).font_semibold().text_color(O.fg).child("All clear"))
         .child(div().text_size(T.base).text_color(O.mutedFg).child("Nothing needs you right now."))
@@ -2333,7 +2331,6 @@ export default class PipelineBoard extends View {
 
   dockBackground() {
     const name = this.backdropName();
-    if (isLight()) return SOLIDS[name] ? mixWhite(SOLIDS[name]) : { image: `mods/pipeline-board/backdrops/${name}-light.png`, fit: "cover" };
     return SOLIDS[name] ?? { image: `mods/pipeline-board/backdrops/${name}.png`, fit: "cover" };
   }
 
@@ -2355,8 +2352,8 @@ export default class PipelineBoard extends View {
     const iw = Math.max(w, h * 1.6), ih = iw / 1.6; // the pictures are 320×200: cover the area
     return div().absolute().top(0).left(0).size_full().overflow_hidden()
       .opacity(f.go ? 0 : 1).transition("opacity", { duration: 520, delay: 140, easing: "ease-out" })
-      .when(Boolean(SOLIDS[f.from]), (el) => el.bg(isLight() ? mixWhite(SOLIDS[f.from]) : SOLIDS[f.from]))
-      .when(!SOLIDS[f.from] && w > 0, (el) => el.child(image(`mods/pipeline-board/backdrops/${f.from}${isLight() ? "-light" : ""}.png`).absolute().w(iw).h(ih).left((w - iw) / 2).top((h - ih) / 2)));
+      .when(Boolean(SOLIDS[f.from]), (el) => el.bg(SOLIDS[f.from]))
+      .when(!SOLIDS[f.from] && w > 0, (el) => el.child(image(`mods/pipeline-board/backdrops/${f.from}.png`).absolute().w(iw).h(ih).left((w - iw) / 2).top((h - ih) / 2)));
   }
 
   // One backdrop for the whole window, on the layout's root; the sidebar, the dock and the gaps between
@@ -2386,7 +2383,7 @@ export default class PipelineBoard extends View {
           this.emptySz ??= {};
           if (Math.abs((this.emptySz[id] ?? -1) - size.width) > 0.5) { this.emptySz[id] = size.width; cx.notify(); }
         }))
-      .when(mw != null, (el) => el.child(wavyOutline(mw, h, O.ink + "33", { r: 14, inset: 3, amp: 1.6, period: 13 })))
+      .when(mw != null, (el) => el.child(wavyOutline(mw, h, O.fg + "33", { r: 14, inset: 3, amp: 1.6, period: 13 })))
       .child(content);
   }
 
