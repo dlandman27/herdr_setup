@@ -535,8 +535,8 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
     else if (k === "escape") view.cmdHide = true;
     cx.notify();
   };
-  // The message box: a squiggle card. Typing in it (focused) turns it ember with a soft ember wash;
-  // otherwise its outline is the faded colour. Round icon buttons: attach, the session's terminal;
+  // The message box: a squiggle card. Typing in it (focused) turns its outline a soft ember (no wash:
+  // a full ember box was too much); otherwise the outline is the faded colour. Round icon buttons: attach, the session's terminal;
   // Send is an ember squiggle chip with an arrow.
   const focused = Boolean(view.sessFocus) && !elsewhere;
   const iconBtn = (bid, icon, tip, onClick) => div().id(bid).size(32).flex_none().rounded_full().flex().items_center().justify_center()
@@ -544,13 +544,13 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
     .on_click((_e, cx) => onClick(cx)).child(svg(icon).size(15));
   const canSend = !busy && !elsewhere;
   const sendBtn = squiggled(h_flex().id("ss-send").h(32).px(14).gap(6).items_center().rounded_full().flex_none()
-    .bg(EMBER + (focused ? "33" : "1f")).text_size(T.sm).font_semibold().text_color(isLight() ? "#92400e" : "#fcd34d")
+    .bg(EMBER + (focused ? "26" : "1a")).text_size(T.sm).font_semibold().text_color(isLight() ? "#92400e" : "#fcd34d")
     .when(canSend, (el) => el.cursor_pointer().hover((st) => st.bg(EMBER + "4d")).on_click((_e, cx) => send(cx)))
     .when(!canSend, (el) => el.opacity(0.6))
     .child(div().child(busy ? "Starting…" : "Send"))
     .child(svg("mods/pipeline-board/icons/arrow-up.svg").size(13)), "send", view.bubSz, EMBER + "d9", { r: 16, amp: 1, period: 14 });
   const card = v_flex().id("ss-compose-card").flex_none().rounded(R.lg)
-    .bg(focused ? EMBER + "0f" : NEUTRAL[900] + "f2")
+    .bg(NEUTRAL[900] + "f2")
     .key_context(matches?.length ? "HiveCmdList" : "HiveCompose")
     .children([cmdMenu, tray].filter(Boolean))
     .child(h_flex().id("ss-compose").gap(8).items_end().p(10)
@@ -563,8 +563,8 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
         () => view.openCenter({ key: `sess-${id}`, addr: term.address, role: "assistant", who: s.title }, "terminal"))))
       .when(!elsewhere, (el) => el.child(sendBtn)));
   const composer = isSub ? null : ["up", "down", "tab", "escape"].reduce((el, k) => el.on_action(`hive_cmd_${k}`, (_e, cx) => cmdKey(k, cx)),
-    squiggled(card, "compose", view.bubSz, focused ? EMBER + "e6" : TOOLS + "80",
-      { r: 14, amp: focused ? 1.3 : 1, period: 16, width: focused ? 1.8 : 1.5 }));
+    squiggled(card, "compose", view.bubSz, focused ? EMBER + "8c" : TOOLS + "66",
+      { r: 14, amp: 1, period: 16, width: 1.5 }));
   return v_flex().flex_1().min_h(0).when(!pane, (el) => el.px(view.narrow?.() ? 12 : 20).pt(8).pb(16)).when(pane, (el) => el.p(8)).gap(12)
     .when(!pane, (el) => el.child(tabs(view, id)))
     // The rounded frame keeps a 6px inset the scrolling content never enters (Herdr clips to
