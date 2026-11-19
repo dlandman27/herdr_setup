@@ -1,0 +1,260 @@
+#!/usr/bin/env python3
+"""desk: Dylan's command center. Collects what's waiting on him (the Slack PR review thread, Slack
+mentions and DMs, Linear notifications, bot questions) into desk.json for the board, and runs actions.
+  desk sync                       refresh every source into desk.json (one failing source keeps its last items)
+  desk list                       the visible items (done and snoozed left out), as JSON
+  desk act done|undone <id>       hide an item until something newer happens on it, or bring it back
+  desk act snooze <id> <iso>      hide an item until a time
+  desk setup                      store the Slack token in the keychain"""
+import json, os, re, subprocess, sys, urllib.parse, urllib.request
+from datetime import datetime, timezone
+
+ROOT = os.environ.get("PIPELINE_ROOT") or os.path.expanduser("~/.claude/pipeline")
+DESK = os.path.join(ROOT, "desk.json")
+STATE = os.path.join(ROOT, "desk-state.json")
+ME_SLACK, ME_GH = "U093DFW90SZ", "dylan-chalkboard"
+PR_CHANNEL = "C0BM1L5F284"
+
+def now_iso():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+def read_json(path, default):
+    try:
+        with open(path) as f: return json.load(f)
+    except (OSError, json.JSONDecodeError): return default
+
+def write_json(path, data):
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f: json.dump(data, f, indent=1)
+    os.replace(tmp, path)
+
+def load_state():
+    st = read_json(STATE, {}); st.setdefault("done", {}); st.setdefault("snooze", {}); return st
+
+def save_state(st): write_json(STATE, st)
+
+def visible(items, st, now):
+    out = []
+    for it in items:
+        done = st["done"].get(it["id"])
+        if done and it["at"] <= done: continue
+        until = st["snooze"].get(it["id"])
+        if until and now < until: continue
+        out.append(it)
+    return sorted(out, key=lambda x: x["at"], reverse=True)
+
+def merge(prev, results):
+    old = {}
+    for it in prev.get("items", []): old.setdefault(it["source"], []).append(it)
+    items, sources = [], {}
+    for name, res in results.items():
+        if isinstance(res, Exception):
+            items += old.get(name, [])
+            sources[name] = {"ok": False, "error": str(res), "at": (prev.get("sources", {}).get(name) or {}).get("at")}
+        else:
+            items += res
+            sources[name] = {"ok": True, "error": None, "at": now_iso()}
+    return {"items": items, "sources": sources}
+
+SOURCES = {}  # name -> function() -> list[item]; filled by the source tasks
+
+def cmd_sync(_args=None):
+    results = {}
+    for name, fn in SOURCES.items():
+        try: results[name] = fn()
+        except Exception as e: results[name] = e  # one source failing never fails the sync
+    data = merge(read_json(DESK, {}), results)
+    data["at"] = now_iso()
+    write_json(DESK, data)
+    print(json.dumps({"items": len(data["items"]), "sources": data["sources"]}))
+
+def cmd_list(_args=None):
+    data = read_json(DESK, {"items": [], "sources": {}})
+    print(json.dumps({**data, "items": visible(data["items"], load_state(), now_iso())}, indent=1))
+
+def cmd_act(args):
+    if len(args) < 2: sys.exit("desk act <action> <id> …")
+    act, iid, rest = args[0], args[1], args[2:]
+    st = load_state()
+    if act == "done":
+        item = next((i for i in read_json(DESK, {}).get("items", []) if i["id"] == iid), None)
+        st["done"][iid] = item["at"] if item else now_iso(); st["snooze"].pop(iid, None)
+    elif act == "undone":
+        st["done"].pop(iid, None); st["snooze"].pop(iid, None)
+    elif act == "snooze":
+        st["snooze"][iid] = rest[0] if rest else now_iso()
+    elif act in ACTIONS:
+        ACTIONS[act](iid, rest); return
+    else: sys.exit(f"unknown action {act}")
+    save_state(st); print(json.dumps({"ok": True}))
+
+ACTIONS = {}  # filled by the action task
+
+PR_RE = re.compile(r"https://github\.com/([\w.-]+)/([\w.-]+)/pull/(\d+)")
+
+def secret(name):
+    r = subprocess.run(["security", "find-generic-password", "-s", name, "-w"], capture_output=True, text=True)
+    if r.returncode != 0 or not r.stdout.strip(): raise RuntimeError(f"not connected: run `desk setup` ({name})")
+    return r.stdout.strip()
+
+def slack(method, post=False, **params):
+    tok = secret("herdr-slack")
+    data = urllib.parse.urlencode(params).encode() if post else None
+    url = f"https://slack.com/api/{method}" + ("" if post else "?" + urllib.parse.urlencode(params))
+    req = urllib.request.Request(url, data=data, headers={"Authorization": f"Bearer {tok}"})
+    with urllib.request.urlopen(req, timeout=20) as r: body = json.load(r)
+    if not body.get("ok"): raise RuntimeError(f"slack {method}: {body.get('error')}")
+    return body
+
+def ts_iso(ts): return datetime.fromtimestamp(float(ts), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+def pr_items(parent, replies, names):
+    out = []
+    for m in replies:
+        if m.get("ts") == parent.get("ts") or m.get("user") == ME_SLACK: continue
+        if any(r.get("name") == "white_check_mark" and ME_SLACK in (r.get("users") or []) for r in m.get("reactions") or []): continue
+        title = ((m.get("attachments") or [{}])[0].get("title") or "").strip()
+        for owner, repo, num in dict.fromkeys(PR_RE.findall(m.get("text") or "")):
+            out.append({"id": f"pr:{owner}/{repo}#{num}", "source": "prs", "group": "review", "who": names.get(m.get("user"), "someone"),
+                        "where": f"{repo} #{num}", "title": title or f"{repo} #{num}", "preview": title, "at": ts_iso(m["ts"]),
+                        "url": f"https://github.com/{owner}/{repo}/pull/{num}", "urgent": True,
+                        "meta": {"channel": PR_CHANNEL, "thread_ts": parent["ts"], "reply_ts": m["ts"], "repo": f"{owner}/{repo}", "number": int(num)}})
+    return out
+
+def user_names(ids):
+    names = {}
+    for u in set(filter(None, ids)):
+        try: p = slack("users.info", user=u)["user"]; names[u] = p.get("real_name") or p.get("name") or u
+        except Exception: names[u] = u
+    return names
+
+def src_pr_thread():
+    oldest = str(datetime.now(timezone.utc).timestamp() - 4 * 86400)
+    hist = slack("conversations.history", channel=PR_CHANNEL, oldest=oldest, limit=200)["messages"]
+    parent = next((m for m in hist if "PR review thread" in (m.get("text") or "")), None)  # history is newest first
+    if not parent: return []
+    replies = slack("conversations.replies", channel=PR_CHANNEL, ts=parent["ts"], limit=200)["messages"]
+    return pr_items(parent, replies, user_names(m.get("user") for m in replies))
+
+def replied_after(channel, ts, thread_ts):
+    msgs = (slack("conversations.replies", channel=channel, ts=thread_ts, oldest=ts, limit=100)["messages"] if thread_ts
+            else slack("conversations.history", channel=channel, oldest=ts, limit=100)["messages"])
+    return any(m.get("user") == ME_SLACK and float(m["ts"]) > float(ts) for m in msgs)
+
+def src_slack():
+    day = datetime.fromtimestamp(datetime.now(timezone.utc).timestamp() - 86400, timezone.utc).strftime("%Y-%m-%d")
+    hits = []
+    for q, dm in ((f"<@{ME_SLACK}> after:{day}", False), (f"is:dm -from:<@{ME_SLACK}> after:{day}", True)):
+        hits += [(m, dm) for m in slack("search.messages", query=q, count=50, sort="timestamp")["messages"]["matches"]]
+    names, out, seen = user_names(m.get("user") for m, _ in hits), [], set()
+    for m, dm in hits:
+        ch = (m.get("channel") or {}); cid = ch.get("id"); key = f"slack:{cid}/{m['ts']}"
+        if key in seen or m.get("user") == ME_SLACK: continue
+        seen.add(key)
+        thread = re.search(r"thread_ts=([\d.]+)", m.get("permalink") or "")
+        thread_ts = thread.group(1) if thread else None
+        if replied_after(cid, m["ts"], thread_ts or (m["ts"] if not dm else None)): continue
+        out.append({"id": key, "source": "slack", "group": "reply", "who": names.get(m.get("user"), m.get("username") or "someone"),
+                    "where": "DM" if dm or ch.get("is_im") else f"#{ch.get('name')}", "title": "", "preview": (m.get("text") or "")[:300],
+                    "at": ts_iso(m["ts"]), "url": m.get("permalink") or "", "urgent": bool(dm or ch.get("is_im")),
+                    "meta": {"channel": cid, "ts": m["ts"], "thread_ts": thread_ts}})
+    return out
+
+SOURCES["prs"] = src_pr_thread
+SOURCES["slack"] = src_slack
+
+LINEAR_TYPES = {"issueMention": "mentioned you", "issueCommentMention": "mentioned you in a comment", "issueNewComment": "commented",
+                "issueAssignedToYou": "assigned you", "issueStatusChanged": "changed the status"}
+
+def linear_items(nodes):
+    out = []
+    for n in nodes:
+        if n.get("readAt") or n.get("archivedAt") or not n.get("issue"): continue
+        iss, t = n["issue"], n.get("type", "")
+        out.append({"id": f"linear:{n['id']}", "source": "linear", "group": "reply" if t in ("issueMention", "issueCommentMention", "issueNewComment") else "fyi",
+                    "who": (n.get("actor") or {}).get("name") or "Linear", "where": iss["identifier"], "title": iss.get("title", ""),
+                    "preview": ((n.get("comment") or {}).get("body") or LINEAR_TYPES.get(t, t))[:300],
+                    "at": n["createdAt"][:19] + "Z", "url": iss.get("url", ""), "urgent": False, "meta": {"notification": n["id"], "issue": iss["identifier"]}})
+    return out
+
+def linear(query, variables=None):
+    req = urllib.request.Request("https://api.linear.app/graphql", data=json.dumps({"query": query, "variables": variables or {}}).encode(),
+                                 headers={"Content-Type": "application/json", "Authorization": secret("herdr-linear")})
+    with urllib.request.urlopen(req, timeout=20) as r: body = json.load(r)
+    if body.get("errors"): raise RuntimeError(f"linear: {body['errors'][0].get('message')}")
+    return body["data"]
+
+def src_linear():
+    q = """{ notifications(first: 50) { nodes { id type createdAt readAt archivedAt actor { name }
+            ... on IssueNotification { issue { identifier title url } comment { body } } } } }"""
+    return linear_items(linear(q)["notifications"]["nodes"])
+
+def src_bots():
+    r = subprocess.run([os.path.join(os.path.dirname(os.path.realpath(__file__)), "pipe"), "inbox"], capture_output=True, text=True, timeout=60)
+    if r.returncode != 0: raise RuntimeError((r.stderr or "pipe inbox failed").strip()[:200])
+    return [{"id": f"bot:{b['key']}", "source": "bots", "group": "reply", "who": b.get("name") or "Bot", "where": b.get("id") or "",
+             "title": b.get("title") or "", "preview": b.get("text") or "", "at": (b.get("at") or now_iso())[:19] + "Z", "url": "",
+             "urgent": True, "meta": {"options": b.get("options") or [], "kind": b.get("kind"), "ticket": b.get("id"), "from": b.get("from")}}
+            for b in json.loads(r.stdout or "[]")]
+
+SOURCES["linear"] = src_linear
+SOURCES["bots"] = src_bots
+
+COMMANDS = {"sync": cmd_sync, "list": cmd_list, "act": cmd_act}
+
+def find(iid):
+    it = next((i for i in read_json(DESK, {}).get("items", []) if i["id"] == iid), None)
+    if not it: sys.exit(f"no item {iid}")
+    return it
+
+def mark_done(it):
+    st = load_state(); st["done"][it["id"]] = it["at"]; save_state(st)
+
+def act_reviewed(iid, _rest):
+    it = find(iid); m = it["meta"]
+    try: slack("reactions.add", post=True, channel=m["channel"], timestamp=m["reply_ts"], name="white_check_mark")
+    except RuntimeError as e:
+        if "already_reacted" not in str(e): raise
+    mark_done(it); print(json.dumps({"ok": True}))
+
+def act_approve(iid, rest):
+    it = find(iid); m = it["meta"]
+    r = subprocess.run(["gh", "pr", "review", str(m["number"]), "--repo", m["repo"], "--approve"] + (["--body", rest[0]] if rest else []),
+                       capture_output=True, text=True)
+    if r.returncode != 0: sys.exit((r.stderr or "gh pr review failed").strip())
+    act_reviewed(iid, [])
+
+def act_reply(iid, rest):
+    it = find(iid); m = it["meta"]
+    slack("chat.postMessage", post=True, channel=m["channel"], thread_ts=m.get("thread_ts") or m["ts"], text=rest[0])
+    mark_done(it); print(json.dumps({"ok": True}))
+
+def act_react(iid, rest):
+    it = find(iid); m = it["meta"]
+    slack("reactions.add", post=True, channel=m["channel"], timestamp=m.get("reply_ts") or m["ts"], name=rest[0] if rest else "eyes")
+    print(json.dumps({"ok": True}))
+
+def act_read(iid, _rest):
+    it = find(iid)
+    linear("mutation($id: String!, $at: DateTime!) { notificationUpdate(id: $id, input: { readAt: $at }) { success } }",
+           {"id": it["meta"]["notification"], "at": now_iso()})
+    mark_done(it); print(json.dumps({"ok": True}))
+
+ACTIONS.update({"approve": act_approve, "reviewed": act_reviewed, "reply": act_reply, "react": act_react, "read": act_read})
+
+def cmd_setup(_args=None):
+    print("Slack: create an app at https://api.slack.com/apps (From scratch, Chalkboard workspace).\n"
+          "OAuth & Permissions → User Token Scopes: channels:history groups:history im:history mpim:history\n"
+          "  search:read users:read reactions:read reactions:write chat:write\n"
+          "Install to Workspace, copy the User OAuth Token (xoxp-…), and paste it here:")
+    tok = sys.stdin.readline().strip()
+    if not tok.startswith("xoxp-"): sys.exit("that isn't a user token (xoxp-…)")
+    subprocess.run(["security", "add-generic-password", "-U", "-s", "herdr-slack", "-a", "desk", "-w", tok], check=True)
+    print("Saved. Run `desk sync`.")
+
+COMMANDS["setup"] = cmd_setup
+
+if __name__ == "__main__":
+    a = sys.argv[1:]
+    if not a or a[0] not in COMMANDS: print(__doc__); sys.exit(0 if not a else 1)
+    COMMANDS[a[0]](a[1:])
