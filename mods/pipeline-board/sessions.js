@@ -401,7 +401,9 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
   const moreBtn = (key) => div().id(`tmm-${key}`).pt(4).text_size(T.sm).text_color(O.working).cursor_pointer().hover((st) => st.text_color(O.fg))
     .on_click((_e, cx) => { view.trOpen.add(key); cx.notify(); }).child("Show more");
   view.bubSz ??= {};
-  const tint = view.placeTint?.("agents") ?? O.working;
+  // Your messages are always ember (the live chat's squiggle too), whatever backdrop Agents wears: a
+  // pale backdrop like slate made them read as white.
+  const tint = "#f59e0b";
   const bubble = (m, i) => {
     const key = `${id}-${i}`;
     if (m.tools) {
