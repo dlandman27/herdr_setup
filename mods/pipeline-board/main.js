@@ -1229,7 +1229,7 @@ export default class PipelineBoard extends View {
     const waitingAgents = agents.filter((a) => a.status === "blocked").length;
     const PLACES = [
       ["home", "Inbox", "pipeline-board/icons/inbox", shared("pipeline.deskCount") ?? 0, false, () => go("home", "inbox")],
-      ["tickets", "Tickets", "pipeline-board/icons/board", sd.needCount ?? 0, (sd.needCount ?? 0) > 0, () => go("all", "board")],
+      ["tickets", "Tickets", "pipeline-board/icons/ticket", sd.needCount ?? 0, (sd.needCount ?? 0) > 0, () => go("all", "board")],
       ["prs", "PRs", "pr-review/icons/pr", prs.length, false, () => go("prs", "review")],
       ["projects", "Projects", "pr-review/icons/project", names.length, false, () => go("projects", "projects")],
       ["agents", "Agents", "pipeline-board/icons/bot", agents.length, waitingAgents > 0, () => go("agents", "running")],
@@ -1621,7 +1621,7 @@ export default class PipelineBoard extends View {
         .child(div().text_size(T.sm).font_medium().child(label))
         .when(key === "needs" && scopedNeeds > 0, (el) => el.tooltip(`${scopedNeeds} waiting on you`));
     };
-    const PLACE_ICON = { prs: "pr-review/icons/pr", home: "pipeline-board/icons/inbox", board: "pipeline-board/icons/board", projects: "pr-review/icons/project", agents: "pipeline-board/icons/bot" };
+    const PLACE_ICON = { prs: "pr-review/icons/pr", home: "pipeline-board/icons/inbox", board: "pipeline-board/icons/ticket", projects: "pr-review/icons/project", agents: "pipeline-board/icons/bot" };
     const thumb = (board, w = 44, h = 28) => {
       const bd = this.backdropOf(board);
       return this.backdropFill(bd, div().relative().w(w).h(h).flex_none().rounded(R.sm).overflow_hidden())
@@ -2896,7 +2896,7 @@ export default class PipelineBoard extends View {
         .when(scope === "prs", (el) => el.child(svg("mods/pr-review/icons/pr.svg").size(glyph).text_color("#ffffff")))
         .when(scope === "projects", (el) => el.child(svg("mods/pr-review/icons/project.svg").size(glyph).text_color("#ffffff")))
         .when(scope === "agents", (el) => el.child(svg("mods/pipeline-board/icons/bot.svg").size(glyph).text_color("#ffffff")))
-        .when(scope === "all", (el) => el.child(svg("mods/pipeline-board/icons/board.svg").size(glyph).text_color("#ffffff")))
+        .when(scope === "all", (el) => el.child(svg("mods/pipeline-board/icons/ticket.svg").size(glyph).text_color("#ffffff")))
         .when(scope === "unsorted", (el) => el.child(svg("mods/pr-review/icons/status-backlog.svg").size(glyph).text_color("#ffffff")))
         .when(!["settings", "prs", "home", "projects", "agents", "all", "unsorted"].includes(scope), (el) => el.child([...scope][0].toUpperCase())));
   }
