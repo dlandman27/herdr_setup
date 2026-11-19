@@ -91,20 +91,22 @@ const editLayoutNow = async (edit) => {
   sync(tree);
   if (edit(tree) === false) return;
   // layout.set starts every click over: the widths dragged or snapped to (the nav at its rail, the
-  // right panel) would jump back to the file's. Herdr keeps them in layouts/.state/<name>.json; read
-  // them first and put them back after.
+  // right panel) would jump back to the file's for a frame. Herdr keeps them in layouts/.state/
+  // <name>.json: write them into the tree first (unless the edit itself set that node's size), so the
+  // new layout comes up at the widths on screen, with nothing to put back after.
   const name = shared("layout") || "pipeline";
   let clicks = {};
   try { clicks = JSON.parse(await fs.readFile(`${home()}/.config/herdr-app/layouts/.state/${name}.json`, "utf8")).nodes ?? {}; } catch {}
+  const before = JSON.parse(original);
+  for (const [id, n] of Object.entries(clicks)) {
+    const node = findNode(tree, id);
+    if (!node || !n?.size) continue;
+    if (JSON.stringify(node.size) !== JSON.stringify(findNode(before, id)?.size)) continue; // the edit's own size wins
+    node.size = n.size;
+  }
   // Through the CLI: run() refuses arguments nested over 16 deep, and a layout tree is deeper.
   const r = await exec(HERDR_CLI, ["do", "layout.set", "--layout", JSON.stringify(tree)]);
   if (r?.code !== 0) throw new Error((r?.stderr || r?.stdout || "layout.set failed").trim().split("\n")[0]);
-  for (const [id, n] of Object.entries(clicks)) {
-    // A size the edit itself set wins (it changed the file's); otherwise the dragged one comes back.
-    const set = findNode(tree, id)?.size;
-    if (!n?.size || (set && JSON.stringify(set) !== JSON.stringify(findNode(JSON.parse(original), id)?.size))) continue;
-    run("layout.resize", n.size.px != null ? { id, px: n.size.px } : { id, weight: n.size.weight });
-  }
 };
 
 const dockOpen = () => { const n = findNode(herdrLayout(), "dock"); return Boolean(n) && !n.hidden; };
