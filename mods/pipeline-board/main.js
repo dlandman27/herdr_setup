@@ -8,6 +8,7 @@
 // merge (or markets-engine alpha deploy) button. Release comes with the release leads.
 import { View, div, svg, image, PathBuilder } from "gpui-kit";
 import { O, T, R, SANS, MONO, COLUMN_COLOR, JOB_COLOR, statusColor, N as NEUTRAL, applyMode, themeIsLight, isLight } from "./look.js";
+import { ScrollHandle } from "gpui-base";
 import { v_flex, h_flex, Scrollbar, HoverCard, TextareaState, Textarea, TextView, InputState, Input } from "gpui-base";
 import { nextCommand, exec, home, agents, terminals, panes, spaces, focused, layout as herdrLayout, window as herdrWindow, run, theme, props, openOverlay, closeOverlay, watchFolder, shared, setShared, notify, playSound } from "herdr";
 import * as fs from "fs/promises";
@@ -348,7 +349,7 @@ function wavyOutline(w, h, color, opts = {}) {
 export default class PipelineBoard extends View {
   init(_props, cx) {
     // A session beside the page (the right panel): its reply box, before the copies that return early.
-    if (props()?.part === "session") this.sessReply = InputState.new({ placeholder: "Message this session (Enter to send)…" });
+    if (props()?.part === "session") { this.sessReply = InputState.new({ placeholder: "Message this session (Enter to send)…" }); this.trScroll = ScrollHandle.new(); }
     // A bot's side panel (beside its chat tab): its ticket, crew and history, from the ledger.
     if (props()?.agentPanel) {
       this.ap = props().agentPanel;
@@ -449,6 +450,7 @@ export default class PipelineBoard extends View {
     this.prLineBody = InputState.new({ placeholder: "Comment on this line…" });
     this.sessSearch = InputState.new({ placeholder: "Search sessions: title, folder, last message…" });
     this.sessReply = InputState.new({ placeholder: "Message this session (Enter to send)…" });
+    this.trScroll ??= ScrollHandle.new();
     // Home's inbox: the main board syncs every source once a minute (desk sync), then reads the list.
     if (props()?.part === "main") {
       cx.spawn(async (cx) => { await loadDesk(this); cx.notify(); await loadDesk(this, true); cx.notify(); });

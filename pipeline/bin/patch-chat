@@ -47,19 +47,24 @@ export const wakesTranscript = (paths, transcript) => {
       for (;;) {
         const command = await nextCommand();"""), (
         'import { testScript, testTranscript, testing } from "./test-hook.js";',
-        'import { testScript, testTranscript, testing } from "./test-hook.js";\nimport { hiveSkin, hiveEdge } from "./hive-skin.js";'), (
+        'import { testScript, testTranscript, testing } from "./test-hook.js";\nimport { hiveSkin, hiveEdge, jumpToBottom } from "./hive-skin.js";'), (
         'const view = v_flex().id("chat").relative().size_full()',
         'const view = hiveEdge(v_flex().id("chat").relative().size_full(), props())'), (
         """    const begun = Date.now();
     const t = theme();""",
         """    const begun = Date.now();
-    const t = hiveSkin(theme(), props());""")],
+    const t = hiveSkin(theme(), props());"""), (
+        ".children([panelSlot(this, t, this.cx), this.footView(t, live?.status), swapCover(this.motion, t)].filter(Boolean));",
+        ".children([panelSlot(this, t, this.cx), this.footView(t, live?.status), swapCover(this.motion, t), jumpToBottom(this, t)].filter(Boolean));"), (
+        "      onWheel: (e, cx) => { if (e.delta?.y > 0) this.pinned = false; this.settleScroll(cx); },",
+        "      onWheel: (e, cx) => { const was = this.pinned; if (e.delta?.y > 0) this.pinned = false; this.settleScroll(cx); if (was !== this.pinned) cx.notify(); },")],
 }
 
 # Earlier versions of these patches, brought up to date in place (silently: absent is fine).
 UPGRADES = {
     "main.js": [
         ('import { hiveSkin } from "./hive-skin.js";', 'import { hiveSkin, hiveEdge } from "./hive-skin.js";'),
+        ('import { hiveSkin, hiveEdge } from "./hive-skin.js";', 'import { hiveSkin, hiveEdge, jumpToBottom } from "./hive-skin.js";'),
     ],
 }
 
@@ -79,6 +84,7 @@ export const hiveSkin = (t, p) => (p?.skin === "hive" ? { ...t, ...SKIN } : t);
 // corners, since a block's content isn't clipped to the card's radius. It's also a drop target for the
 // board's drag-to-swap: a release over it, while a view from another slot is being dragged, asks the
 // board to swap that view into this chat's slot (props.side: left, center or right).
+import { div, svg } from "gpui-kit";
 import { setShared, shared } from "herdr";
 export const hiveEdge = (el, p) => (!p?.docked ? el : el.rounded_b(18).on_mouse_up("left", () => {
   const drag = shared("pipeline.drag");
@@ -87,6 +93,16 @@ export const hiveEdge = (el, p) => (!p?.docked ? el : el.rounded_b(18).on_mouse_
   setShared("herdr.dragGhost", null);
   if (p.side && drag.from !== p.side && Date.now() - drag.at < 15000) setShared("pipeline.swap", { from: drag.from, to: p.side, at: Date.now() });
 }));
+
+// "↓ Latest": shown once the thread is scrolled up off its newest message; a press goes back down
+// and follows new replies again (the chat's own pinned/follow).
+export const jumpToBottom = (chat, t) => (!chat.landed || chat.pinned ? null
+  : div().absolute().left(0).right(0).bottom((chat.foot ?? 0) + 14).flex().justify_center()
+    .child(div().id("jump-latest").h(30).px(14).gap(6).flex().items_center().rounded_full().cursor_pointer()
+      .bg(t.raised ?? t.surface).border_1().border_color(t.border).text_size(12.5).text_color(t.foreground).shadow_lg()
+      .hover((st) => st.bg(t.surface))
+      .on_click((_e, cx) => { chat.pinned = true; chat.follow = true; cx.notify(); })
+      .child(div().child("↓")).child(div().child("Latest"))));
 """,
 }
 
