@@ -2,9 +2,9 @@
 // page lists them by day with a search; opening one shows its conversation (desk transcript, the last
 // few hundred messages; a session active right now refreshes as it goes). Continue in Herdr resumes a
 // quiet session (claude --resume) in a Herdr terminal and opens it in the centre chat view.
-import { div, svg } from "gpui-kit";
+import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Input } from "gpui-base";
-import { exec, shared, setShared, terminals } from "herdr";
+import { exec, shared, setShared, terminals, home } from "herdr";
 import { O, T, R, MONO, N as NEUTRAL } from "./look.js";
 import * as ui from "./ui.js";
 import { DESK } from "./home.js";
@@ -243,11 +243,19 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
     }
     const c = clip(m.text, key);
     const tip = when(m.at);
-    return m.role === "user"
+    // Pasted images, above the message (a click opens the full picture).
+    const pics = (m.images ?? []).length ? h_flex().id(`tmi-${i}`).w_full().gap(6).flex_wrap().when(m.role === "user", (el) => el.justify_end())
+      .children(m.images.map((src, j) => div().id(`tmi-${i}-${j}`).rounded(R.md).overflow_hidden().border(1).border_color(O.cardEdge).cursor_pointer()
+        .tooltip("Open the full picture")
+        .on_click(() => exec("open", [`${home()}/.config/herdr-app/${src}`]))
+        .child(image(src).max_w(pane ? 260 : 420).max_h(pane ? 200 : 300)))) : null;
+    const msg = m.role === "user"
       // (min_w 0: a bubble narrower than its text wraps it instead of running off the panel.)
       ? h_flex().id(`tm-${i}`).w_full().min_w(0).justify_end().child(v_flex().id(`tmb-${i}`).min_w(0).max_w(pane ? 340 : 640).flex_shrink(1).px(14).py(10).rounded(R.lg).bg(O.working + "26")
         .when(Boolean(tip), (el) => el.tooltip(`You · ${tip}`)).child(markdown(c.text, `tm-${i}-md`)).when(c.more, (el) => el.child(moreBtn(key))))
       : v_flex().id(`tm-${i}`).w_full().min_w(0).max_w(760).when(Boolean(tip), (el) => el.tooltip(`Claude · ${tip}`)).child(markdown(c.text, `tm-${i}-md`)).when(c.more, (el) => el.child(moreBtn(key)));
+    if (!pics) return msg;
+    return v_flex().id(`tmw-${i}`).w_full().gap(6).child(pics).when(Boolean(String(m.text ?? "").trim()), (el) => el.child(msg));
   };
   // Reply: a quiet session resumes in Herdr with this as its next message (then the live chat takes
   // over); one active elsewhere can't be typed into from here.

@@ -428,6 +428,25 @@ def cmd_sessions(args=None):
         out.append(info)
     print(json.dumps(out))
 
+SESSION_IMAGES = os.path.expanduser("~/.config/herdr-app/mods/pipeline-board/session-images")
+
+def message_images(sid, ts, content):
+    """A message's pasted images as files the board can draw (image() reads only the app's own folder),
+    written once and named by session, time and position: mod-relative paths."""
+    import base64, hashlib
+    out = []
+    for i, b in enumerate(b for b in content or [] if isinstance(b, dict) and b.get("type") == "image"):
+        src = b.get("source") or {}
+        if src.get("type") != "base64" or not src.get("data"): continue
+        ext = {"image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp"}.get(src.get("media_type"), "png")
+        name = f"{sid[:8]}-{hashlib.sha1((ts + str(i)).encode()).hexdigest()[:12]}.{ext}"
+        path = os.path.join(SESSION_IMAGES, name)
+        if not os.path.exists(path):
+            os.makedirs(SESSION_IMAGES, exist_ok=True)
+            with open(path, "wb") as f: f.write(base64.b64decode(src["data"]))
+        out.append(f"mods/pipeline-board/session-images/{name}")
+    return out
+
 def cmd_transcript(args):
     """One session's last messages (you, Claude, tool calls as one line): desk transcript <id> [max]."""
     import glob
@@ -442,8 +461,9 @@ def cmd_transcript(args):
         if d.get("type") not in ("user", "assistant") or d.get("isMeta"): continue
         m = d.get("message") or {}
         t = _text(m.get("content"))
-        if not t.strip() or t.startswith("<local-command") or t.startswith("<command-") or t.startswith("<system-reminder>"): continue
-        msgs.append({"role": d["type"], "text": t[:6000], "at": (d.get("timestamp") or "")[:19] + "Z"})
+        if (not t.strip() and not any(isinstance(b, dict) and b.get("type") == "image" for b in (m.get("content") if isinstance(m.get("content"), list) else []))) or t.startswith("<local-command") or t.startswith("<command-") or t.startswith("<system-reminder>"): continue
+        imgs = message_images(sid, d.get("timestamp") or "", m.get("content")) if isinstance(m.get("content"), list) else []
+        msgs.append({"role": d["type"], "text": t[:6000], "at": (d.get("timestamp") or "")[:19] + "Z", **({"images": imgs} if imgs else {})})
     print(json.dumps({"session": session_info(path), "messages": msgs[-most:]}))
 
 COMMANDS_EXTRA = {"slack-via-claude": cmd_slack_via_claude, "sessions": cmd_sessions, "transcript": cmd_transcript}
