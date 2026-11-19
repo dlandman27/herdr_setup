@@ -244,14 +244,14 @@ export class Overview {
 
 
   heading(t, text) {
-    return div().text_size(T.xs).font_semibold().text_color(t.muted).child(text);
+    return div().text_size(T.xs).font_semibold().text_color(t.dim).child(String(text).toUpperCase());
   }
 
   // A section of the main column: its title (and anything on its right) over its content.
   section(t, id, _icon, title, right, body) {
-    return v_flex().id(id).gap(12)
-      .child(h_flex().gap(10).items_center().min_h(24)
-        .child(div().flex_1().text_size(T.md).font_semibold().child(title))
+    return v_flex().id(id).gap(12).p(16).rounded(R.lg).bg(N[900]).border(1).border_color(O.cardEdge)
+      .child(h_flex().gap(10).items_center().min_h(20)
+        .child(div().flex_1().text_size(T.xs).font_semibold().text_color(t.dim).child(String(title).toUpperCase()))
         .when(Boolean(right), (el) => el.child(right)))
       .child(body);
   }
@@ -558,20 +558,46 @@ export class Overview {
     const st = k ? this.stages[k.stage === "paused" ? k.paused_from : k.stage] ?? {} : {};
     const color = COLUMN_COLOR[st.phase] ?? t.muted;
     const where = [issue?.team?.name, issue?.cycle ? `Cycle ${issue.cycle.number}` : null].filter(Boolean).join(" · ");
+    // The bot on its current stage (its face), else the Linear status circle.
+    const role = Object.entries(k?.agents ?? {}).find(([, a]) => a === p.agent)?.[0];
+    const robot = role ? k.robots?.[role] : Object.values(k?.robots ?? {})[0];
+    const face = robot ? image(mochi(robot, "working")).w(40).h(40).flex_none()
+      : div().size(40).flex_none().rounded(R.md).bg(N[800]).flex().items_center().justify_center()
+        .child(svg(`mods/pr-review/icons/${this.statusIcon(issue?.state)}.svg`).size(20).text_color(issue?.state?.color ?? t.muted));
+    const tab = this.tab ?? "overview";
+    const meta = [issue?.project?.name?.split(":")[0], issue?.projectMilestone?.name?.split(":")[0], where].filter(Boolean);
     return [
-      v_flex().id("head").flex_none().px(28).pt(18).pb(20).gap(14).border_b(1).border_color(t.border)
-        .child(h_flex().gap(10).items_center()
-          .child(h_flex().h(24).px(10).gap(6).items_center().rounded_full().bg(color + "26")
-            .child(div().size(7).rounded_full().bg(color))
-            .child(div().text_size(T.sm).font_medium().text_color(color).child(k ? (st.label ?? k.stage) : "Not tracked")))
-          .child(div().text_size(T.sm).font_family("JetBrains Mono").text_color(t.muted).child(p.ticket ?? ""))
-          .when(Boolean(where), (el) => el.child(div().text_size(T.sm).text_color(t.dim).child(where)))
-          .child(div().flex_1())
-          .when(Boolean(p.overlay), (el) => el.child(div().id("close").size(30).rounded_full().flex().items_center().justify_center().cursor_pointer()
+      v_flex().id("head").flex_none().px(24).pt(20).pb(12).gap(14)
+        .child(h_flex().gap(14).items_start()
+          .child(face)
+          .child(v_flex().flex_1().min_w(0).gap(8)
+            .child(div().text_size(T.xl).font_semibold().line_height(1.3).text_color("#ffffff").child(issue?.title ?? k?.title ?? p.title ?? ""))
+            .child(h_flex().gap(8).flex_wrap().items_center().text_size(T.sm).text_color(t.muted)
+              .child(h_flex().h(22).px(9).gap(6).items_center().rounded_full().bg(color + "26")
+                .child(div().size(6).rounded_full().bg(color))
+                .child(div().font_semibold().text_color(color).child(k ? (st.label ?? k.stage) : "Not tracked")))
+              .child(div().font_family("JetBrains Mono").child(p.ticket ?? ""))
+              .when(Boolean(issue?.state?.name), (el) => el.child(h_flex().gap(5).items_center()
+                .child(svg(`mods/pr-review/icons/${this.statusIcon(issue.state)}.svg`).size(12).text_color(issue.state.color ?? t.muted))
+                .child(div().child(issue.state.name))))
+              .children(meta.map((m, i) => div().id(`hm-${i}`).text_color(t.dim).child(m)))))
+          .when(Boolean(p.overlay), (el) => el.child(div().id("close").size(30).flex_none().rounded_full().flex().items_center().justify_center().cursor_pointer()
             .text_color(t.muted).hover((s) => s.bg(N[800]).text_color(t.foreground)).tooltip("Close (Esc)")
             .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); closeModal(p.overlay); })
             .child(svg("mods/workspace-chrome/x.svg").size(15)))))
-        .child(div().text_size(T.xl).font_semibold().line_height(1.35).child(issue?.title ?? k?.title ?? p.title ?? "")),
+        .child(h_flex().gap(2).children([["overview", "Overview"], ["activity", "Activity"]].map(([key, label]) =>
+          h_flex().id(`tt-${key}`).h(32).px(12).items_center().rounded(R.md).cursor_pointer().text_size(T.base).font_medium()
+            .when(tab === key, (el) => el.bg(N[800]).text_color(t.foreground)).when(tab !== key, (el) => el.text_color(t.muted).hover((st) => st.bg(t.hover)))
+            .on_click((_e, cx) => { this.tab = key; cx.notify(); }).child(label)))
+          .child(div().flex_1())
+          .when(Boolean(p.hasDiff), (el) => el.child(h_flex().id("tt-changes").h(32).px(12).gap(6).items_center().rounded(R.md).cursor_pointer().text_size(T.base)
+            .font_medium().text_color(p.diff ? t.foreground : t.muted).when(Boolean(p.diff), (e2) => e2.bg(N[800])).hover((st) => st.bg(t.hover))
+            .on_click(() => this.panes(p.session, !p.diff))
+            .child(svg("mods/workspace-chrome/git-compare.svg").size(13)).child(p.diff ? "Hide changes" : "Changes")))
+          .when(Boolean(p.hasSession), (el) => el.child(h_flex().id("tt-session").h(32).px(12).gap(6).items_center().rounded(R.md).cursor_pointer().text_size(T.base)
+            .font_medium().text_color(p.session ? t.foreground : t.muted).when(Boolean(p.session), (e2) => e2.bg(N[800])).hover((st) => st.bg(t.hover))
+            .on_click(() => this.panes(!p.session, p.diff))
+            .child(svg("mods/workspace-chrome/terminal.svg").size(13)).child(p.session ? "Hide session" : "Session")))),
     ];
   }
 
@@ -633,6 +659,16 @@ export class Overview {
         .child(h_flex().gap(6).text_size(T.sm).child(div().font_semibold().child(c.who)).child(div().text_color(t.dim).child(ago(c.at)))
           .when(Boolean(c.via), (el) => el.child(div().text_color(t.dim).child(`via ${c.via}`))))
         .child(div().px(12).py(9).rounded(R.lg).bg("#ffffff0a").child(TextView.markdown(key, c.body).selectable(true).text_size(T.base))));
+    const activity = this.section(t, "activity", "mods/workspace-chrome/layers.svg", "Activity", null, v_flex().gap(12).children(items.map((a, i) => a.thread
+        ? v_flex().gap(8)
+          .child(bubble(a.thread, `c-${p.ticket}-${i}`))
+          .when(a.thread.replies.length > 0, (el) => el.child(v_flex().pl(38).gap(8)
+            .children(a.thread.replies.map((r, j) => bubble(r, `c-${p.ticket}-${i}-${j}`)))))
+        : h_flex().gap(10).items_start().text_size(T.sm).text_color(t.muted)
+          .child(div().w(28).flex_none().flex().justify_center().child(div().size(6).mt(6).rounded_full().bg(t.dim)))
+          .child(div().flex_1().min_w(0).child(a.line))
+          .child(div().flex_none().text_color(t.dim).child(ago(a.at))))));
+    if ((this.tab ?? "overview") === "activity") return [activity];
     return [
       ...(k ? [this.pipeline(t, k)] : []),
       ...((k?.prs ?? []).length ? [this.section(t, "what-changed", "mods/workspace-chrome/git-compare.svg", "What changed", null, this.changed(t, k))] : []),
@@ -652,22 +688,13 @@ export class Overview {
             .child(svg(`mods/pr-review/icons/${this.statusIcon(x.state)}.svg`).size(14).flex_none().text_color(x.state?.color ?? t.dim))
             .child(div().flex_none().text_size(T.sm).text_color(t.muted).child(x.identifier))
             .child(div().flex_1().min_w(0).truncate().child(x.title)))))] : []),
-      this.section(t, "activity", "mods/workspace-chrome/layers.svg", "Activity", null, v_flex().gap(12).children(items.map((a, i) => a.thread
-        ? v_flex().gap(8)
-          .child(bubble(a.thread, `c-${p.ticket}-${i}`))
-          .when(a.thread.replies.length > 0, (el) => el.child(v_flex().pl(38).gap(8)
-            .children(a.thread.replies.map((r, j) => bubble(r, `c-${p.ticket}-${i}-${j}`)))))
-        : h_flex().gap(10).items_start().text_size(T.sm).text_color(t.muted)
-          .child(div().w(28).flex_none().flex().justify_center().child(div().size(6).mt(6).rounded_full().bg(t.dim)))
-          .child(div().flex_1().min_w(0).child(a.line))
-          .child(div().flex_none().text_color(t.dim).child(ago(a.at)))))),
     ];
   }
 
   render(t) {
     t = { ...t, ...BOARD };
     const narrow = this.width < NARROW;
-    const root = fadeUp(v_flex().id("ticket").size_full().min_h(0), this.shown).bg(t.background)
+    const root = fadeUp(v_flex().id("ticket").size_full().min_h(0), this.shown).bg(N[950])
       .when(this.alone(), (el) => el.rounded(RADIUS)).when(!this.alone(), (el) => el.rounded_l(RADIUS)).text_size(T.base).text_color(t.foreground)
       .track_focus(this.keys)
       .on_mouse_down("left", () => this.keys.focus())
@@ -683,15 +710,16 @@ export class Overview {
       const n = (this.ticket ? 1 : 0) + ((this.ticket?.prs ?? []).length ? 1 : 0);
       return root.overflow_y_scrollbar().child(v_flex().w_full()
         .children(this.header(t))
-        .child(v_flex().px(24).py(18).gap(22).children([...main.slice(0, n), ...this.sidebar(t), ...main.slice(n)])));
+        .child(v_flex().px(16).py(12).gap(14).children([...main.slice(0, n),
+          v_flex().p(16).gap(20).rounded(R.lg).bg(N[900]).border(1).border_color(O.cardEdge).children(this.sidebar(t)), ...main.slice(n)])));
     }
     return root
       .children(this.header(t))
       .child(h_flex().flex_1().min_h(0)
-        .child(v_flex().id("ticket-main").flex_1().min_w(0).h_full().overflow_y_scrollbar().px(28).py(24).gap(32).children(this.main(t)))
-        // The sidebar a step darker, its bottom-right corner the window's.
-        .child(v_flex().id("ticket-side").w(300).flex_none().h_full().overflow_y_scrollbar().px(20).py(22).gap(24)
-          .bg(N[950] + "99").border_l(1).border_color(t.border).when(this.alone(), (el) => el.rounded_br(RADIUS))
-          .children(this.sidebar(t))));
+        .child(v_flex().id("ticket-main").flex_1().min_w(0).h_full().overflow_y_scrollbar().pl(20).pr(10).pt(4).pb(20).gap(14).children(this.main(t)))
+        // The sidebar: one rounded card beside the main column, as the PR page and Overview draw theirs.
+        .child(v_flex().id("ticket-side").w(320).flex_none().h_full().pl(10).pr(20).pt(4).pb(20)
+          .child(v_flex().id("ticket-side-card").flex_1().min_h(0).overflow_y_scrollbar().p(16).gap(22).rounded(R.lg).bg(N[900]).border(1).border_color(O.cardEdge)
+            .children(this.sidebar(t)))));
   }
 }
