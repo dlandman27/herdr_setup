@@ -17,6 +17,7 @@ import * as ui from "./ui.js";
 import { blob, statusOf as blobStatus } from "./blob.js";
 import { homeInbox, loadDesk } from "./home.js";
 import { prList, prPage, prItems } from "./prs.js";
+import { markdown } from "./md.js";
 
 const ROOT = `${home()}/.claude/pipeline`;
 const TICKETS = `${ROOT}/tickets`;
@@ -3239,21 +3240,6 @@ export default class PipelineBoard extends View {
     return have?.data ?? null;
   }
 
-  // Linear's description (markdown), drawn simply: headings, bullets and paragraphs; links show as their text.
-  markdownBlocks(md, id) {
-    const plain = (t) => t.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/\*\*([^*]+)\*\*/g, "$1").replace(/`([^`]+)`/g, "$1");
-    return String(md ?? "").split("\n").map((l) => l.trimEnd()).filter((l, i, all) => l || (all[i - 1] ?? "")).map((l, i) => {
-      if (!l) return div().id(`${id}-sp-${i}`).h(6);
-      const h = l.match(/^(#{1,3})\s+(.*)$/);
-      if (h) return div().id(`${id}-h-${i}`).pt(10).pb(2).text_size(h[1].length === 1 ? T.xl : T.lg).font_semibold().text_color(O.fg).child(plain(h[2]));
-      const li = l.match(/^\s*[-*]\s+(.*)$/);
-      if (li) return h_flex().id(`${id}-li-${i}`).gap(8).items_start().pl(4)
-        .child(div().flex_none().text_color(O.mutedFg).child("•"))
-        .child(div().flex_1().min_w(0).text_size(T.base).line_height(1.55).text_color(O.fg).child(plain(li[1])));
-      return div().id(`${id}-p-${i}`).text_size(T.base).line_height(1.55).text_color(O.fg).child(plain(l));
-    });
-  }
-
   // A project's Overview, laid out like Linear's: the project (icon, name, summary), its properties as
   // chips, resources, the description and the milestones (each with its description and progress); a
   // sidebar of properties, milestones, progress and activity (the queen's moves). Linear's own fields
@@ -3321,7 +3307,7 @@ export default class PipelineBoard extends View {
         .child(div().text_size(T.xs).text_color(O.mutedFg).child(descOpen ? "▾" : "▸")))
       .when(descOpen, (el) => el.child(v_flex().gap(4).p(16).rounded(R.lg).bg(NEUTRAL[900] + "cc").border(1).border_color(O.cardEdge)
         .when(!lp.content, (e2) => e2.child(div().text_size(T.base).text_color(O.passive).child(this.linProj?.[name]?.error ? `Couldn't read Linear: ${this.linProj[name].error}` : this.linProj?.[name] ? "No description." : "Reading Linear…")))
-        .children(this.markdownBlocks(lp.content, "ovd"))))
+        .when(Boolean(lp.content), (e2) => e2.child(markdown(lp.content, "ovd")))))
       .child(label("Milestones"))
       .child(v_flex().px(16).py(4).rounded(R.lg).bg(NEUTRAL[900] + "cc").border(1).border_color(O.cardEdge)
         .when(!ms.length, (el) => el.child(div().py(12).text_size(T.base).text_color(O.passive).child("No milestones yet.")))

@@ -8,6 +8,7 @@ import { exec, shared, setShared } from "herdr";
 import { O, T, R, MONO } from "./look.js";
 import * as ui from "./ui.js";
 import { DESK, loadDesk } from "./home.js";
+import { markdown } from "./md.js";
 
 const NEUTRAL = { 950: "#0a0a0a", 900: "#171717", 800: "#262626", 700: "#404040" };
 const ADD = "#16a34a", DEL = "#dc2626";
@@ -185,7 +186,7 @@ function conversationView(d) {
       .child(div().text_size(T.base).font_semibold().text_color(O.fg).child(who))
       .when(Boolean(tag), (el) => el.child(h_flex().h(20).px(7).rounded_full().items_center().bg((tagColor ?? O.passive) + "26").text_size(T.xs).font_semibold().text_color(tagColor ?? O.passive).child(tag)))
       .child(div().flex_1()).child(div().text_size(T.xs).text_color(O.passive).child(ago(at))))
-    .when(Boolean(text), (el) => el.child(div().text_size(T.base).line_height(1.55).text_color(O.fg).child(String(text).replace(/\r/g, ""))));
+    .when(Boolean(text), (el) => el.child(markdown(text, `${id}-md`)));
   const REVIEW = { APPROVED: ["approved", O.ready], CHANGES_REQUESTED: ["changes requested", O.failed], COMMENTED: ["commented", O.passive] };
   const timeline = [
     ...(d.reviews ?? []).map((r, i) => ({ at: r.submittedAt, el: entry(`rv-${i}`, r.author?.login ?? "?", r.submittedAt, r.body, ...(REVIEW[r.state] ?? [r.state?.toLowerCase()])) })),

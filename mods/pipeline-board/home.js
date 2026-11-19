@@ -7,6 +7,7 @@ import { v_flex, h_flex, Input } from "gpui-base";
 import { exec, home, setShared } from "herdr";
 import { O, T, R, MONO, JOB_COLOR } from "./look.js";
 import * as ui from "./ui.js";
+import { markdown } from "./md.js";
 
 export const DESK = `${home()}/.claude/pipeline/bin/desk`;
 const NEUTRAL = { 950: "#0a0a0a", 900: "#171717", 800: "#262626", 700: "#404040" };
@@ -152,7 +153,7 @@ function itemPane(view, it, narrow) {
         .child(div().truncate().text_size(T.md).font_semibold().text_color(O.fg).child(it.who))
         .child(div().truncate().text_size(T.sm).text_color(O.mutedFg).child(`${it.where} · ${ago(it.at)} ago`))))
     .when(Boolean(it.title), (el) => el.child(div().text_size(T.lg).font_semibold().line_height(1.35).text_color("#ffffff").child(plain(it.title))))
-    .when(Boolean(it.preview) && it.preview !== it.title, (el) => el.child(div().text_size(T.base).line_height(1.55).text_color(O.fg).child(plain(it.preview))))
+    .when(Boolean(it.preview) && it.preview !== it.title, (el) => el.child(markdown(plain(it.preview), "dkp")))
     .child(actions)
     .when(Boolean(reply), (el) => el.child(reply))
     .when(Boolean(view.deskError), (el) => el.child(div().text_size(T.sm).text_color(O.failed).child(view.deskError)));
