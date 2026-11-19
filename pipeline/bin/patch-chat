@@ -9,6 +9,7 @@ and replies never appeared. A failed watch was also dropped for good. This patch
   - a failed watch is retried;
   - a 10-second re-read in case a wake is still missed;
   - the message box wraps long lines;
+  - your messages in the board's squiggle (hive skin);
   - the board's look (hive-skin.js) for the chats the board opens (props.skin "hive"): Tailwind
     neutrals like its lists and cards, and the shadcn-style light bubble for your own messages.
 
@@ -23,6 +24,15 @@ import os, sys
 MOD = os.path.join(os.environ.get("HERDR_APP_HOME", os.path.expanduser("~/.config/herdr-app")), "mods", "claude-chat")
 
 PATCHES = {
+    # Your messages in the board's squiggle when the chat wears the hive skin (t.squiggle).
+    "thread.js": [(
+        'import { settings } from "herdr";\n',
+        'import { settings } from "herdr";\nimport { squiggleBubble } from "./hive-skin.js";\n',
+    ), (
+        "  .child(div().max_w(Math.floor(width * 0.85)).px(14).py(9).rounded(14).bg(t.solid).text_color(t.solid_foreground).text_size(14).child(item.row.text));",
+        "  .child(t.squiggle ? squiggleBubble(item.row.id, t, Math.floor(width * 0.85), item.row.text)\n"
+        "    : div().max_w(Math.floor(width * 0.85)).px(14).py(9).rounded(14).bg(t.solid).text_color(t.solid_foreground).text_size(14).child(item.row.text));",
+    )],
     # Long messages wrap onto new lines as you type (the textarea scrolled sideways, out of view).
     "composer.js": [(
         "  input.set_auto_grow(MIN_ROWS, MAX_ROWS);\n",
@@ -83,6 +93,8 @@ const SKIN = {
   border: "#ffffff1a", hover: "#ffffff0f", focus: "#ffffff40",
   foreground: "#f5f6f8", muted: "#a3a3a3", dim: "#737373",
   solid: "#e5e5e5", solid_foreground: "#171717",
+  // Your messages: the board's squiggle in the Agents colour (ember), filled, instead of a light bubble.
+  squiggle: "#f59e0b",
 };
 export const hiveSkin = (t, p) => (p?.skin === "hive" ? { ...t, ...SKIN } : t);
 
@@ -90,8 +102,61 @@ export const hiveSkin = (t, p) => (p?.skin === "hive" ? { ...t, ...SKIN } : t);
 // corners, since a block's content isn't clipped to the card's radius. It's also a drop target for the
 // board's drag-to-swap: a release over it, while a view from another slot is being dragged, asks the
 // board to swap that view into this chat's slot (props.side: left, center or right).
-import { div, svg } from "gpui-kit";
+import { div, svg, PathBuilder } from "gpui-kit";
 import { setShared, shared } from "herdr";
+
+// The squiggle (the board's squiggle.js, copied: a mod can't import another's files): a wavy rounded
+// rectangle's outline, w×h, walked in small steps with each point pushed out along its normal by a sine.
+const WAVY = new Map();
+function wavyPath(w, h, { r = 12, inset = 1.5, amp = 1.2, period = 12, width = 1.5 } = {}) {
+  w = Math.round(w); h = Math.round(h);
+  const key = `${w}x${h}`;
+  if (WAVY.has(key)) return WAVY.get(key);
+  const x0 = inset, y0 = inset, x1 = w - inset, y1 = h - inset;
+  const rr = Math.max(0, Math.min(r, (x1 - x0) / 2, (y1 - y0) / 2));
+  const sw = x1 - x0 - 2 * rr, sh = y1 - y0 - 2 * rr, arc = (Math.PI / 2) * rr;
+  const total = 2 * sw + 2 * sh + 4 * arc;
+  const waves = Math.max(1, Math.round(total / period));
+  const segs = [
+    [sw, (t) => [x0 + rr + t, y0, 0, -1]],
+    [arc, (t) => { const a = -Math.PI / 2 + t / rr; return [x1 - rr + rr * Math.cos(a), y0 + rr + rr * Math.sin(a), Math.cos(a), Math.sin(a)]; }],
+    [sh, (t) => [x1, y0 + rr + t, 1, 0]],
+    [arc, (t) => { const a = t / rr; return [x1 - rr + rr * Math.cos(a), y1 - rr + rr * Math.sin(a), Math.cos(a), Math.sin(a)]; }],
+    [sw, (t) => [x1 - rr - t, y1, 0, 1]],
+    [arc, (t) => { const a = Math.PI / 2 + t / rr; return [x0 + rr + rr * Math.cos(a), y1 - rr + rr * Math.sin(a), Math.cos(a), Math.sin(a)]; }],
+    [sh, (t) => [x0, y1 - rr - t, -1, 0]],
+    [arc, (t) => { const a = Math.PI + t / rr; return [x0 + rr + rr * Math.cos(a), y0 + rr + rr * Math.sin(a), Math.cos(a), Math.sin(a)]; }],
+  ];
+  const at = (d) => {
+    for (let i = 0; i < segs.length; i++) {
+      const [len, f] = segs[i];
+      if (d <= len || i === segs.length - 1) return f(Math.min(d, len));
+      d -= len;
+    }
+  };
+  const steps = Math.max(24, Math.ceil(total / 1.5));
+  const pts = [];
+  for (let i = 0; i < steps; i++) {
+    const [x, y, nx, ny] = at((i / steps) * total);
+    const o = amp * Math.sin((2 * Math.PI * waves * i) / steps);
+    pts.push([x + nx * o, y + ny * o]);
+  }
+  const path = PathBuilder.stroke(width).add_polygon(pts, true).build();
+  WAVY.set(key, path);
+  return path;
+}
+// Your message in the squiggle: a soft fill with a wavy outline sized to the bubble (measured, so the
+// first frame has the fill alone).
+const SIZES = new Map();
+export const squiggleBubble = (id, t, maxW, child) => {
+  const sz = SIZES.get(id);
+  return div().id(`sq-${id}`).relative().max_w(maxW).px(14).py(9).rounded(14).bg(t.squiggle + "1f").text_color(t.foreground).text_size(14)
+    .on_size_change((size, cx) => {
+      if (!sz || Math.abs(sz.w - size.width) > 0.5 || Math.abs(sz.h - size.height) > 0.5) { SIZES.set(id, { w: size.width, h: size.height }); cx.notify(); }
+    })
+    .when(Boolean(sz) && sz.w > 8 && sz.h > 8, (el) => el.child(window.paint_path(wavyPath(sz.w, sz.h), t.squiggle + "d9").absolute().top(0).left(0).w(Math.round(sz.w)).h(Math.round(sz.h))))
+    .child(child);
+};
 export const hiveEdge = (el, p) => (!p?.docked ? el : el.rounded_b(18).on_mouse_up("left", () => {
   const drag = shared("pipeline.drag");
   if (!drag) return;
