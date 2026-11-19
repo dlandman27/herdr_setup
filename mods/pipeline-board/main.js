@@ -1202,19 +1202,23 @@ export default class PipelineBoard extends View {
     // A row under the open place.
     // The selected row: a soft box with a still wavy outline (the app's selection), sized to the row.
     const sz = this.navSelSz;
-    const sub = (id, label, on, onClick, right = null, lead = null, tint = "#ffffff") => h_flex().id(`nav-${id}`).relative().h(30).pl(lead ? 30 : 36).pr(8).gap(8).items_center().rounded(R.md)
+    const sub = (id, label, on, onClick, right = null, lead = null, tint = this.navTint ?? "#ffffff") => h_flex().id(`nav-${id}`).relative().h(30).pl(lead ? 30 : 36).pr(8).gap(8).items_center().rounded(R.md)
       .cursor_pointer().min_w(0)
-      .when(on, (el) => el.bg("#ffffff14").on_size_change((size, cx) => {
+      .when(on, (el) => el.bg(tint + "1f").on_size_change((size, cx) => {
         const o = this.navSelSz;
         if (!o || Math.abs(o.w - size.width) > 0.5 || Math.abs(o.h - size.height) > 0.5) { this.navSelSz = { w: size.width, h: size.height }; cx.notify(); }
       }))
-      .when(on && Boolean(sz), (el) => el.child(wavyOutline(sz.w, sz.h, tint + "c0", { r: 8, inset: 1.5, amp: 1.1, period: 10 })))
+      .when(on && Boolean(sz), (el) => el.child(wavyOutline(sz.w, sz.h, tint + "d9", { r: 8, inset: 1.5, amp: 1.1, period: 10 })))
       .when(!on, (el) => el.hover((st) => st.bg("#ffffff0f")))
       .on_click((_e, cx) => { onClick(); cx.notify(); })
       .when(Boolean(lead), (el) => el.child(lead))
       .child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(on ? "#ffffff" : "#ffffffcc").child(label))
       .when(Boolean(right), (el) => el.child(right));
-    const ico = (path) => svg(`mods/${path}.svg`).size(15).flex_none().text_color("#ffffffb3");
+    // Each place's colour: its background's tint (Tickets → the All-tickets board, Projects → the open
+    // project's). Its selection squiggles and icons take it.
+    const tintOf = (key) => BACKDROP_TINT[this.backdropOf(key === "tickets" ? "board" : key === "home" ? "home"
+      : key === "projects" ? (names.includes(scope) ? scope : "projects") : key)] ?? "#ffffff";
+    const ico = (path) => svg(`mods/${path}.svg`).size(15).flex_none().text_color((this.navTint ?? "#ffffff") + "cc");
     const INBOX_ICON = { "": "pipeline-board/icons/inbox", slack: "pipeline-board/icons/slack", prs: "pr-review/icons/pr", linear: "pr-review/icons/linear", bots: "pr-review/icons/service" };
     const inside = {
       home: () => [["", "All"], ["slack", "Slack"], ["prs", "PRs"], ["linear", "Linear"], ["bots", "Bots"]].map(([k, l]) =>
@@ -1246,16 +1250,16 @@ export default class PipelineBoard extends View {
       .children(PLACES.map(([key, label, icon, n, alert, onClick]) => HoverCard.new(`navm-${key}`).anchor("left_center").open_delay(120).close_delay(220)
         .trigger(div().id(`nav-${key}`).size(46).relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
           // The place you're in: the selection box with its still wavy outline, as in the open nav.
-          .when(place === key, (el) => el.bg("#ffffff14").child(wavyOutline(46, 46, "#ffffffc0", { r: 9, inset: 1.5, amp: 1.1, period: 10 })))
+          .when(place === key, (el) => el.bg(tintOf(key) + "1f").child(wavyOutline(46, 46, tintOf(key) + "d9", { r: 9, inset: 1.5, amp: 1.1, period: 10 })))
           .when(place !== key, (el) => el.hover((st) => st.bg("#ffffff12")))
           .on_click((_e, cx) => { onClick(); cx.notify(); })
-          .child(svg(`mods/${icon}.svg`).size(18).text_color(place === key ? "#ffffff" : "#ffffffb3"))
+          .child(svg(`mods/${icon}.svg`).size(18).text_color(place === key ? tintOf(key) : "#ffffffb3"))
           .when(n > 0, (el) => el.child(div().absolute().top(3).right(3).child(ui.dot(alert ? O.needs : "#ffffffaa", 7)))))
         .content(v_flex().id(`navmc-${key}`).ml(8).w(260).max_h(420).p(6).gap(2).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg().overflow_y_scrollbar()
           .child(h_flex().px(8).pt(4).pb(6).gap(8).items_center()
             .child(div().flex_1().text_size(T.sm).font_semibold().text_color(O.fg).child(label))
             .when(n > 0, (el) => el.child(count(n, alert))))
-          .children(inside[key]().map((r) => r.pl(10))))));
+          .children((this.navTint = tintOf(key), inside[key]().map((r) => r.pl(10)))))));
 
     return v_flex().id("nav").size_full().px(8).pt(10).pb(10).gap(2).overflow_y_scrollbar().text_color(O.fg)
       .child(this.spaceMark(false))
@@ -1269,10 +1273,11 @@ export default class PipelineBoard extends View {
         const row = h_flex().id(`nav-${key}`).h(34).px(10).gap(10).items_center().rounded(R.md).cursor_pointer()
           .hover((st) => st.bg("#ffffff0f"))
           .on_click((_e, cx) => { if (open) this.navOpen.delete(key); else this.navOpen.add(key); cx.notify(); })
-          .child(svg(`mods/${icon}.svg`).size(16).flex_none().text_color("#ffffffcc"))
+          .child(svg(`mods/${icon}.svg`).size(16).flex_none().text_color(tintOf(key)))
           .child(div().flex_1().text_size(T.base).font_semibold().text_color("#ffffffe6").child(label))
           .when(n > 0, (el) => el.child(count(n, alert)))
           .child(div().w(12).flex_none().text_size(T.xs).text_color("#ffffff80").child(open ? "▾" : "▸"));
+        this.navTint = tintOf(key);
         return open ? [row, ...inside[key](), div().h(6)] : [row];
       }))
       .child(div().flex_1().min_h(16));
@@ -2949,6 +2954,9 @@ export default class PipelineBoard extends View {
   backdropOf(board) {
     try { const saved = localStorage.getItem(`backdrop:${board}`); if (saved && BACKDROPS.includes(saved)) return saved; } catch {}
     if (board === "board") return "volcano";
+    // Each place's own background until one is picked (the switcher's swatches change it).
+    const PLACE = { home: "ocean", prs: "plum", projects: "forest", agents: "ember" };
+    if (PLACE[board]) return PLACE[board];
     let h = 0;
     for (const ch of String(board)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
     return GRADIENTS[h % GRADIENTS.length];
