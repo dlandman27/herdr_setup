@@ -903,7 +903,15 @@ export default class PipelineBoard extends View {
   }
 
   render(cx) {
-    applyMode(themeIsLight(theme()));
+    const light = applyMode(themeIsLight(theme()));
+    // Light ⇄ dark: a layer in the old mode's colour covers this view and fades out, so the switch
+    // cross-fades (GPUI animates opacity, not colours).
+    if (this.wasLight !== undefined && this.wasLight !== light) {
+      this.themeFade = { color: this.wasLight ? "#ffffff" : "#0a0a0a", go: false };
+      this.themeTimers = [cx.timer.after(20, (cx) => { if (this.themeFade) this.themeFade.go = true; cx.notify(); }),
+        cx.timer.after(700, (cx) => { this.themeFade = null; cx.notify(); })];
+    }
+    this.wasLight = light;
     // Side panel headers and menus: an error is written out in full (their strip is too short to show it).
     if (props()?.chatBar || props()?.paneBar || props()?.docked || props()?.panelMenu) {
       try { return this.renderView(cx); } catch (e) {
@@ -975,7 +983,7 @@ export default class PipelineBoard extends View {
       if (packed !== this.packedSide) { this.packedSide = packed; setShared("pipeline.side", side); }
       // Dragged narrower than COLLAPSE_AT: collapse it, and put its width back for when it returns.
       // The nav's panel: translucent, no border or shadow, a step quieter than the page's card.
-      return v_flex().id("hive-root").size_full().min_h(0).pt(8).rounded(18).bg(O.rail + "d9").font_family(SANS).text_size(T.base).text_color(O.fg)
+      return v_flex().id("hive-root").relative().size_full().min_h(0).pt(8).rounded(18).bg(O.rail + "d9").font_family(SANS).text_size(T.base).text_color(O.fg)
         .on_size_change((size, cx) => {
           const compact = size.width < COMPACT_AT;
           if (compact !== this.compact) { this.compact = compact; cx.notify(); }
@@ -986,7 +994,8 @@ export default class PipelineBoard extends View {
           run("layout.resize", { id: "hive", px: SIDEBAR_W });
           this.collapseDone = this.renderCx?.timer.after(400, () => { this.collapsing = false; });
         })
-        .child(this.sidebar(t, side));
+        .child(this.sidebar(t, side))
+        .children([this.themeFadeEl()].filter(Boolean));
     }
     if (props()?.queen) {
       const name = this.queenOnly, plan = this.plans[name];
@@ -1125,7 +1134,7 @@ export default class PipelineBoard extends View {
           .child(this.island(cards, mine.length + hiveNeeds.length, side))
           .children([this.boardsDrop()].filter(Boolean))
           .on_mouse_up("left", (_e, cx) => { if (this.dropHere()) cx.notify(); })
-          .children([this.dropMark(), this.landedMark()].filter(Boolean)))
+          .children([this.dropMark(), this.landedMark(), this.themeFadeEl()].filter(Boolean)))
 )
       .children(this.approvalDropdown(cards))
       .when(shut, (el) => el.child(this.reviveEdge("left")))
@@ -2332,6 +2341,13 @@ export default class PipelineBoard extends View {
   dockBackground() {
     const name = this.backdropName();
     return SOLIDS[name] ?? { image: `mods/pipeline-board/backdrops/${name}.png`, fit: "cover" };
+  }
+
+  themeFadeEl() {
+    const f = this.themeFade;
+    if (!f) return null;
+    return div().absolute().top(0).left(0).size_full().rounded(18).bg(f.color)
+      .opacity(f.go ? 0 : 1).transition("opacity", { duration: 560, easing: "ease-in-out" });
   }
 
   // Swapping boards: the old backdrop stays over the board's area (behind the lists), then fades out
