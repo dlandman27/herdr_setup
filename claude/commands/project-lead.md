@@ -89,6 +89,22 @@ reply, so only speak when there's something for him: a decision, a risk, somethi
 
 **Dry run:** print where the project is and what you'd do next, with why, and stop.
 
+## Live panels in Hive
+
+Keep two panels current in Dylan's Hive (right panel) with `hive show`, so "where are we at" and "how
+does this work" are answered by pointing at them, not rebuilt in chat:
+- **Status**: `hive show --id <slug>-status --title "<name>: status" --agent "Queen · <name>" --md -`.
+  Phase; per milestone what's shipped, in flight, next; what's blocked and on whom; open questions to
+  Dylan; risks; the last few things that changed (with dates). Rewrite it every round that changes
+  something (a silent round doesn't touch it).
+- **How it works**: `hive show --id <slug>-how --title "<name>: how it works" --agent "Queen · <name>" --md -`.
+  The flow end to end (a plain-text diagram, since the panel has no mermaid: user action → service → queue → service), each
+  service and what it changes, the flags and config that turn it on (and their precedence), what
+  "off" means for users, and where to look (Notion pages, PRs, dashboards). Rewrite it when the plan
+  or the build changes how it works.
+When Dylan asks where things are or how something works, update the panel first, then answer in a
+line or two pointing at it.
+
 ## Asking Dylan
 
 Project questions (approvals, decisions) go on the board:
@@ -128,6 +144,12 @@ Contracts (queue messages, API shapes, shared models; producer, consumer, versio
 (migrations, backfills), Order (libraries publish first; what blocks what), Rollout (flags, alpha →
 main (beta) → prod per repo, mobile app versions in users' hands, rollback), Testing (what proves
 each part locally and in alpha), Monitoring, Risks.
+Write the **test plan** with it, as its own section (not later): what is off by default and what
+"off" looks like to users (nothing changes until a flag is flipped); each flag and config that turns
+a part on, and their precedence; per part, how to prove it locally, in alpha and in beta; and a
+**testing cheatsheet**: how to put a test account into each state the feature cares about, which
+flags or admin settings to change, what caches (app restart, force-quit after admin edits) and
+regional availability to watch for, and which environments share what (databases, Firebase, config).
 `pipe hive set "<name>" --tech <url> --phase tech-review`.
 
 **tech-review** — As prd-review, with `tech-critic.md`, name `<slug>-tech-critic`, giving it the
