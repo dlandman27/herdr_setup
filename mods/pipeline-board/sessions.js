@@ -49,12 +49,12 @@ function loadTranscript(view, id, cx) {
 }
 
 // Resumes a session in a Herdr terminal (its own folder), then shows it in the centre.
-function continueSession(view, s, cx) {
+function continueSession(view, s, cx, prompt = null) {
   view.sessBusy = s.id;
   cx.notify();
   cx.spawn(async (cx) => {
     const shell = ["zsh", "-lic", 'exec "$@"', "zsh"];
-    const r = await exec("hc", ["run", "--bg", "--json", "--outlive-parent", "--name", `claude-${s.id.slice(0, 8)}`, "--cwd", s.cwd ?? "~", ...shell, "claude", "--resume", s.id]).catch((e) => ({ code: 1, stderr: String(e) }));
+    const r = await exec("hc", ["run", "--bg", "--json", "--outlive-parent", "--name", `claude-${s.id.slice(0, 8)}`, "--cwd", s.cwd ?? "~", ...shell, "claude", "--resume", s.id, ...(prompt ? [prompt] : [])]).catch((e) => ({ code: 1, stderr: String(e) }));
     view.sessBusy = null;
     let addr = null;
     try { addr = JSON.parse(r.stdout).address; } catch {}
@@ -84,7 +84,8 @@ export function sessionsPage(view, cx) {
       .child(div().truncate().text_size(T.base).font_medium().text_color(O.fg).child(s.title))
       .child(div().truncate().text_size(T.xs).text_color(O.mutedFg).child(`${folder(s.cwd)}${s.branch && s.branch !== "HEAD" ? ` · ${s.branch}` : ""}${s.last ? ` · “${s.last}”` : ""}`)))
     .child(div().flex_none().text_size(T.xs).text_color(O.passive).child(s.active ? "active" : ago(s.at)));
-  return v_flex().flex_1().min_h(0).px(view.narrow?.() ? 12 : 20).pt(8).pb(132).gap(10)
+  // (No bottom bar on Agents: the list runs to the bottom.)
+  return v_flex().flex_1().min_h(0).px(view.narrow?.() ? 12 : 20).pt(8).pb(16).gap(10)
     // (Keys reach the box around the input: each one redraws the list with the new search.)
     .child(h_flex().id("ss-search").w_full().max_w(860).h(40).flex_none().px(12).gap(10).items_center().rounded(R.lg)
       .bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).shadow_sm()
@@ -155,7 +156,21 @@ function transcriptPage(view, cx, id) {
       ? h_flex().id(`tm-${i}`).justify_end().child(v_flex().max_w(640).px(14).py(10).rounded(R.lg).bg(O.working + "26").child(markdown(c.text, `tm-${i}-md`)).when(c.more, (el) => el.child(moreBtn(key))))
       : v_flex().id(`tm-${i}`).max_w(760).child(markdown(c.text, `tm-${i}-md`)).when(c.more, (el) => el.child(moreBtn(key)));
   };
-  return v_flex().flex_1().min_h(0).px(view.narrow?.() ? 12 : 20).pt(8).pb(132).gap(12)
+  // Reply: a quiet session resumes in Herdr with this as its next message (then the live chat takes
+  // over); one active elsewhere can't be typed into from here.
+  const send = (cx) => {
+    const text = (view.sessReply?.value?.() ?? "").trim();
+    if (!text || s.active) return;
+    view.sessReply.set_value?.("");
+    continueSession(view, s, cx, text);
+  };
+  const composer = h_flex().id("ss-compose").flex_none().gap(10).items_end().p(10).rounded(R.lg).bg(NEUTRAL[900] + "f2").border(1).border_color(O.cardEdge)
+    .on_key_down((e, cx) => { if (e.keystroke === "enter") { cx.stop_propagation(); send(cx); } })
+    .child(div().flex_1().min_h(36).child(s.active
+      ? div().py(8).px(4).text_size(T.sm).text_color(O.mutedFg).child("Running in another terminal: close it there to continue here.")
+      : Input.new(view.sessReply).w_full()))
+    .when(!s.active, (el) => el.child(ui.button("ss-send", busy ? "Starting…" : "Send", { variant: "default", size: "xs", onClick: busy ? null : (cx) => send(cx) })));
+  return v_flex().flex_1().min_h(0).px(view.narrow?.() ? 12 : 20).pt(8).pb(16).gap(12)
     .child(header)
     .child(v_flex().id("ss-tr").flex_1().min_h(0).p(16).gap(12).rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_y_scrollbar()
       .when(view.tr?.loading, (el) => el.child(div().text_size(T.base).text_color(O.mutedFg).child("Reading the conversation…")))
@@ -163,5 +178,6 @@ function transcriptPage(view, cx, id) {
       .when(all.length > shown, (el) => el.child(div().id("tm-earlier").self_center().px(12).py(4).rounded_full().bg(NEUTRAL[800]).cursor_pointer()
         .text_size(T.sm).text_color(O.mutedFg).hover((st) => st.text_color(O.fg))
         .on_click((_e, cx) => { view.trShow[id] = shown + 80; cx.notify(); }).child(`Load earlier (${all.length - shown} more)`)))
-      .children(items.map(bubble)));
+      .children(items.map(bubble)))
+    .child(composer);
 }

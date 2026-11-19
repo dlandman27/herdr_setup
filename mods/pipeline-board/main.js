@@ -446,6 +446,7 @@ export default class PipelineBoard extends View {
     this.prBody = InputState.new({ placeholder: "Leave a review (optional for Approve)…" });
     this.prLineBody = InputState.new({ placeholder: "Comment on this line…" });
     this.sessSearch = InputState.new({ placeholder: "Search sessions: title, folder, last message…" });
+    this.sessReply = InputState.new({ placeholder: "Message this session (Enter to send)…" });
     // Home's inbox: the main board syncs every source once a minute (desk sync), then reads the list.
     if (props()?.part === "main") {
       cx.spawn(async (cx) => { await loadDesk(this); cx.notify(); await loadDesk(this, true); cx.notify(); });
