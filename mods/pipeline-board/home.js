@@ -2,7 +2,7 @@
 // thread, Slack mentions and DMs, Linear notifications and bot questions. A list grouped Needs a reply /
 // Review / FYI on the left; the open item in a reading pane on the right (the pane fills the page when
 // the centre is narrow). Done / Snooze / the quick actions run `desk act`, then refresh.
-import { div, svg } from "gpui-kit";
+import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Input } from "gpui-base";
 import { exec, home } from "herdr";
 import { O, T, R, MONO, JOB_COLOR } from "./look.js";
@@ -51,6 +51,13 @@ export async function loadDesk(view, sync = false) {
   if (r?.code === 0) { try { view.desk = JSON.parse(r.stdout); } catch {} }
 }
 
+// The person when there's a picture (a PR's GitHub author), with the source as a small badge; else the source.
+const face = (it, size = 22) => (it.meta?.avatar
+  ? div().size(size).flex_none().relative()
+    .child(image(it.meta.avatar).size(size).rounded(R.sm))
+    .child(div().absolute().bottom(-3).right(-3).child(glyph(it.source, Math.round(size * 0.55))))
+  : glyph(it.source, size));
+
 const glyph = (source, size = 22) => {
   const [g, c] = GLYPH[source] ?? ["•", O.mutedFg];
   return div().size(size).flex_none().rounded(R.sm).bg(c + "26").flex().items_center().justify_center()
@@ -70,11 +77,11 @@ export function homeInbox(view, cx) {
       .when(on, (el) => el.bg(O.muted)).when(!on, (el) => el.hover((st) => st.bg(NEUTRAL[800])))
       .on_hover((h, cx) => { if (h ? view.deskHover !== it.id : view.deskHover === it.id) { view.deskHover = h ? it.id : null; cx.notify(); } })
       .on_click((_e, cx) => { view.deskSel = it.id; cx.notify(); })
-      .child(div().pt(1).child(glyph(it.source)))
+      .child(div().pt(1).child(face(it)))
       .child(v_flex().flex_1().min_w(0).gap(2)
         .child(h_flex().gap(6).items_center().min_w(0)
           .when(it.urgent, (el) => el.child(ui.dot(O.needs, 6)))
-          .child(div().flex_none().text_size(T.base).font_semibold().text_color(O.fg).child(it.who))
+          .child(div().flex_none().text_size(T.base).font_semibold().text_color(O.fg).child(it.meta?.author ?? it.who))
           .child(div().min_w(0).truncate().text_size(T.sm).text_color(O.mutedFg).child(`· ${it.where}`))
           .child(div().flex_1())
           .child(div().flex_none().text_size(T.xs).text_color(O.passive).child(ago(it.at))))
@@ -140,7 +147,7 @@ function itemPane(view, it, narrow) {
   return v_flex().id("dk-pane").flex_1().min_w(0).min_h(0).p(18).gap(14).rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_y_scrollbar()
     .child(h_flex().gap(10).items_center()
       .when(narrow, (el) => el.child(ui.button("dka-back", "←", { variant: "ghost", size: "xs", onClick: (cx) => { view.deskSel = null; cx.notify(); } })))
-      .child(glyph(it.source, 28))
+      .child(face(it, 32))
       .child(v_flex().flex_1().min_w(0)
         .child(div().truncate().text_size(T.md).font_semibold().text_color(O.fg).child(it.who))
         .child(div().truncate().text_size(T.sm).text_color(O.mutedFg).child(`${it.where} · ${ago(it.at)} ago`))))

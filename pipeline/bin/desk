@@ -141,12 +141,14 @@ def user_names(ids):
     return names
 
 def src_pr_thread():
-    oldest = str(datetime.now(timezone.utc).timestamp() - 4 * 86400)
+    """Every PR review thread of the last 7 days (an unreviewed PR from Monday still needs a review)."""
+    oldest = str(datetime.now(timezone.utc).timestamp() - 7 * 86400)
     hist = slack("conversations.history", channel=PR_CHANNEL, oldest=oldest, limit=200)["messages"]
-    parent = next((m for m in hist if "PR review thread" in (m.get("text") or "")), None)  # history is newest first
-    if not parent: return []
-    replies = slack("conversations.replies", channel=PR_CHANNEL, ts=parent["ts"], limit=200)["messages"]
-    return pr_items(parent, replies, user_names(m.get("user") for m in replies))
+    out = []
+    for parent in (m for m in hist if "PR review thread" in (m.get("text") or "")):
+        replies = slack("conversations.replies", channel=PR_CHANNEL, ts=parent["ts"], limit=200)["messages"]
+        out += pr_items(parent, replies, user_names(m.get("user") for m in replies))
+    return out
 
 def replied_after(channel, ts, thread_ts):
     msgs = (slack("conversations.replies", channel=channel, ts=thread_ts, oldest=ts, limit=100)["messages"] if thread_ts
@@ -199,8 +201,8 @@ def claude_run(prompt, tools, timeout=240):
     return r.stdout
 
 SLACK_PROMPT = f"""Use the Slack tools only. Output ONLY one JSON object, no prose, no code fences.
-1. Find the newest message containing "PR review thread" in channel {PR_CHANNEL} (search, newest first). Read its whole thread.
-   For every reply, list each GitHub pull request link in it with: url, who (poster's display name), poster_id, reply_ts, title (first line of the link's unfurl, or "").
+1. Find every message containing "PR review thread" in channel {PR_CHANNEL} from the last 7 days (search, newest first). Read each whole thread.
+   For every reply, list each GitHub pull request link in it with: url, who (poster's display name), poster_id, thread_ts, reply_ts, title (first line of the link's unfurl, or "").
 2. Search messages that mention <@{ME_SLACK}> and DMs to {ME_SLACK} from the last 24 hours that were not sent by {ME_SLACK}.
    Leave out any where {ME_SLACK} already replied later in the same thread or DM. For each: channel (id), channel_name, is_dm, ts, thread_ts (or null), who, poster_id, text, permalink.
 Shape: {{"thread": {{"channel": "...", "ts": "..."}}, "prs": [...], "messages": [...]}}"""
@@ -238,10 +240,11 @@ def via_claude():
 def prs_via_claude():
     data = via_claude()
     th = data.get("thread") or {}
-    replies = [{"ts": p.get("reply_ts") or th.get("ts") or "0", "user": p.get("poster_id"), "text": p.get("url") or "",
-                "attachments": [{"title": p.get("title") or ""}]} for p in data.get("prs") or []]
-    names = {p.get("poster_id"): p.get("who") for p in data.get("prs") or []}
-    return pr_items({"ts": th.get("ts")}, replies, names)
+    out = []
+    for p in data.get("prs") or []:
+        reply = {"ts": p.get("reply_ts") or "0", "user": p.get("poster_id"), "text": p.get("url") or "", "attachments": [{"title": p.get("title") or ""}]}
+        out += pr_items({"ts": p.get("thread_ts") or th.get("ts")}, [reply], {p.get("poster_id"): p.get("who")})
+    return out
 
 def slack_via_claude():
     data, out = via_claude(), []
@@ -254,18 +257,73 @@ def slack_via_claude():
                     "meta": {"channel": m.get("channel"), "ts": m.get("ts"), "thread_ts": m.get("thread_ts"), "via": "claude"}})
     return out
 
-# A PR in the thread leaves the inbox once Dylan has reviewed it on GitHub, or it's merged or closed.
+# GitHub avatars, cached where Herdr can draw them (image() only reads the app's own folder).
+AVATARS = os.path.expanduser("~/.config/herdr-app/mods/pipeline-board/avatars")
+
+def avatar(login):
+    """The mod-relative path of a GitHub user's avatar, downloaded once a week; None if it can't be had."""
+    if not login: return None
+    import time
+    name = re.sub(r"[^\w.-]", "_", login) + ".png"
+    path = os.path.join(AVATARS, name)
+    if not (os.path.exists(path) and time.time() - os.path.getmtime(path) < 7 * 86400):
+        os.makedirs(AVATARS, exist_ok=True)
+        login_url = login.replace("[bot]", "")
+        r = subprocess.run(["curl", "-sSL", "--max-time", "15", "-o", path + ".tmp", f"https://github.com/{login_url}.png?size=64"], capture_output=True)
+        if r.returncode != 0 or not os.path.exists(path + ".tmp") or os.path.getsize(path + ".tmp") < 100:
+            if os.path.exists(path + ".tmp"): os.unlink(path + ".tmp")
+            return f"mods/pipeline-board/avatars/{name}" if os.path.exists(path) else None
+        os.replace(path + ".tmp", path)
+    return f"mods/pipeline-board/avatars/{name}"
+
+# A PR leaves the inbox once Dylan has reviewed it on GitHub, or it's merged or closed. On the way, the
+# PR's author (and their avatar) go on the item.
 def still_needs_review(it):
     m = it["meta"]
-    r = subprocess.run(["gh", "pr", "view", str(m["number"]), "--repo", m["repo"], "--json", "state,author,reviews"], capture_output=True, text=True, timeout=30)
+    r = subprocess.run(["gh", "pr", "view", str(m["number"]), "--repo", m["repo"], "--json", "state,author,reviews,title"], capture_output=True, text=True, timeout=30)
     if r.returncode != 0: return True
     pr = json.loads(r.stdout)
-    if pr.get("state") != "OPEN" or (pr.get("author") or {}).get("login") == ME_GH: return False
+    login = (pr.get("author") or {}).get("login")
+    if pr.get("state") != "OPEN" or login == ME_GH: return False
+    m["author"] = login
+    m["avatar"] = avatar(login)
+    if pr.get("title") and (not it.get("title") or it["title"].startswith(m["repo"].split("/")[-1] + " #")): it["title"] = it["preview"] = pr["title"]
     return not any((rv.get("author") or {}).get("login") == ME_GH for rv in pr.get("reviews") or [])
 
+# The platform team, as the review thread's "PR List" link searches it (ChalkboardHQ and cb-libs).
+TEAM = ["k-lusine", "HaykTidePoolLabs", "scolo1988", "Suren-Sargsyan14"]
+
+def gh_prs(*query):
+    r = subprocess.run(["gh", "search", "prs", *query, "--state=open", "--limit", "50", "--json", "number,repository,title,author,url,updatedAt"],
+                       capture_output=True, text=True, timeout=60)
+    if r.returncode != 0: raise RuntimeError((r.stderr or "gh search failed").strip()[:200])
+    out = []
+    for p in json.loads(r.stdout or "[]"):
+        repo = p["repository"]["nameWithOwner"]; short = p["repository"]["name"]
+        out.append({"id": f"pr:{repo}#{p['number']}", "source": "prs", "group": "review", "who": (p.get("author") or {}).get("login") or "someone",
+                    "where": f"{short} #{p['number']}", "title": p.get("title") or "", "preview": p.get("title") or "", "at": p["updatedAt"][:19] + "Z",
+                    "url": p["url"], "urgent": True, "meta": {"repo": repo, "number": p["number"]}})
+    return out
+
+def gh_review_requests():
+    """The team's open PRs (the thread's PR List) and anything that asks Dylan himself for a review. Not
+    review-requested:@me: that counts every team he's in (dependabot, other teams' code owners)."""
+    out = gh_prs("user-review-requested:@me")
+    for login in TEAM:
+        out += gh_prs("--owner", "ChalkboardHQ", "--owner", "cb-libs", "--author", login)
+    return out
+
 def src_prs():
-    items = src_pr_thread() if has_token() else prs_via_claude()
-    return [it for it in items if still_needs_review(it)]
+    """The Slack review threads' PRs plus GitHub's review requests, one item per PR, minus reviewed ones."""
+    items, errors = {}, []
+    for fetch in ((src_pr_thread if has_token() else prs_via_claude), gh_review_requests):
+        try:
+            for it in fetch():
+                if it["id"] in items: items[it["id"]]["meta"].update({k: v for k, v in it["meta"].items() if k not in items[it["id"]]["meta"]})
+                else: items[it["id"]] = it
+        except Exception as e: errors.append(str(e))
+    if errors and not items: raise RuntimeError("; ".join(errors))
+    return [it for it in items.values() if still_needs_review(it)]
 
 def src_slack_any():
     return src_slack() if has_token() else slack_via_claude()
@@ -324,6 +382,7 @@ def mark_done(it):
 
 def act_reviewed(iid, _rest):
     it = find(iid); m = it["meta"]
+    if not m.get("reply_ts"): mark_done(it); print(json.dumps({"ok": True})); return  # a GitHub request: no thread to react in
     if not has_token():
         claude_run(f"Add the white_check_mark reaction to the message with ts {m['reply_ts']} in channel {m['channel']}. Then say done.",
                    "mcp__claude_ai_Slack__slack_add_reaction", timeout=120)
