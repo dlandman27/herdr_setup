@@ -48,7 +48,8 @@ export function deskAct(view, args, cx) {
 export async function loadDesk(view, sync = false) {
   if (sync) await exec(DESK, ["sync"]).catch(() => null);
   const r = await exec(DESK, ["list"]).catch(() => null);
-  if (r?.code === 0) { try { view.desk = JSON.parse(r.stdout); setShared("pipeline.deskPrs", view.desk.items.filter((i) => i.source === "prs")); setShared("pipeline.deskCount", view.desk.items.length); } catch {} }
+  if (r?.code === 0) { try { view.desk = JSON.parse(r.stdout); setShared("pipeline.deskPrs", view.desk.items.filter((i) => i.source === "prs")); setShared("pipeline.deskCount", view.desk.items.length);
+    setShared("pipeline.deskCounts", Object.fromEntries(["slack", "prs", "linear", "bots"].map((k) => [k, view.desk.items.filter((i) => i.source === k).length]))); } catch {} }
 }
 
 // The person when there's a picture (a PR's GitHub author), with the source as a small badge; else the source.
@@ -100,28 +101,77 @@ export function homeInbox(view, cx) {
       .child(div().text_color(O.validating).child(name === "prs" ? "PR thread" : name[0].toUpperCase() + name.slice(1)))
       .child(div().flex_1().min_w(0).truncate().text_color(O.mutedFg).child(s.error ?? "couldn't refresh")));
 
+  // Bots: question cards with their answers, full width (nothing to read in a pane).
+  if (filter === "bots") return botsPage(view, items, status, narrow);
+  // PRs: by repo; a click opens the PR on the PRs page (the whole PR, to review).
+  if (filter === "prs") return prsPage(view, items, status, narrow);
+
+  // Each page groups its own way: All by what's asked of you; Slack by conversation (DMs first);
+  // Linear into mentions and assignments.
+  const head = (key, label, n) => h_flex().id(`dkh-${key}`).px(8).pt(10).pb(4).gap(8).child(ui.label(label.toUpperCase()))
+    .child(div().font_family(MONO).text_size(T.xs).text_color(O.passive).child(String(n)));
+  let groups;
+  if (filter === "slack") {
+    const where = [...new Set(items.map((i) => i.where))].sort((a, b) => (b === "DM") - (a === "DM") || a.localeCompare(b));
+    groups = where.map((w) => [w, w === "DM" ? "Direct messages" : w, items.filter((i) => i.where === w)]);
+  } else if (filter === "linear") {
+    groups = [["reply", "Mentions", items.filter((i) => i.group === "reply")], ["fyi", "Assigned to you", items.filter((i) => i.group === "fyi")]];
+  } else groups = GROUPS.map(([g, label]) => [g, label, items.filter((i) => i.group === g)]);
   const list = v_flex().id("dk-list").when(!narrow, (el) => el.w(420).flex_none()).when(narrow, (el) => el.flex_1()).min_h(0).gap(8)
-    .child(h_flex().gap(4).flex_wrap().children(SOURCES.map(([k, l]) => {
-      const n = data.items.filter((i) => !k || i.source === k).length;
-      return h_flex().id(`dkf-${k || "all"}`).h(28).px(10).gap(6).items_center().rounded_full().cursor_pointer()
-        .bg(filter === k ? O.fg : NEUTRAL[900] + "cc").text_color(filter === k ? NEUTRAL[950] : O.fg).text_size(T.sm).font_medium()
-        .on_click((_e, cx) => { view.deskFilter = k; setShared("pipeline.deskFilter", k); cx.notify(); })
-        .child(l).when(n > 0, (el) => el.child(div().text_size(T.xs).opacity(0.7).child(String(n))));
-    })))
     .children(status)
     .child(v_flex().id("dk-scroll").flex_1().min_h(0).p(6).gap(2).rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_y_scrollbar()
       .when(!items.length, (el) => el.child(div().p(20).text_size(T.base).text_color(O.mutedFg).child(view.desk ? "Nothing waiting on you." : "Reading your inbox…")))
-      .children(GROUPS.flatMap(([g, label]) => {
-        const gi = items.filter((i) => i.group === g);
-        return gi.length ? [h_flex().px(8).pt(10).pb(4).gap(8).child(ui.label(label.toUpperCase()))
-          .child(div().font_family(MONO).text_size(T.xs).text_color(O.passive).child(String(gi.length))), ...gi.map(row)] : [];
-      })));
+      .children(groups.flatMap(([key, label, gi]) => (gi.length ? [head(key, label, gi.length), ...gi.map(row)] : []))));
 
   const pane = sel ? itemPane(view, sel, narrow) : div().flex_1().flex().items_center().justify_center().text_size(T.base).text_color(O.passive)
     .child(items.length ? "Pick something on the left." : "");
   return h_flex().flex_1().min_h(0).gap(14).px(narrow ? 12 : 20).pt(8).pb(132).items_stretch()
     .when(!narrow || !sel, (el) => el.child(list))
     .when(!narrow || sel, (el) => el.child(pane));
+}
+
+// Bots' questions: a card each (who, the ticket, the question in full), its answers as buttons.
+function botsPage(view, items, status, narrow) {
+  const card = (it) => v_flex().id(`dkb-${it.id}`).gap(10).p(16).rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge)
+    .child(h_flex().gap(10).items_center()
+      .child(face(it, 28))
+      .child(v_flex().flex_1().min_w(0)
+        .child(div().text_size(T.base).font_semibold().text_color(O.fg).child(it.who))
+        .child(div().truncate().text_size(T.sm).text_color(O.mutedFg).child(`${it.where}${it.title ? ` · ${it.title}` : ""}`)))
+      .child(div().text_size(T.xs).text_color(O.passive).child(ago(it.at))))
+    .child(markdown(plain(it.preview), `dkb-${it.id}-md`))
+    .child(h_flex().gap(6).flex_wrap()
+      .children((it.meta?.options ?? []).map((o, i) => ui.button(`dkb-${it.id}-o${i}`, o, { variant: i === 0 ? "default" : "secondary", size: "xs",
+        onClick: (cx) => { view.answer?.({ id: it.meta.ticket, raw: { needs: { text: it.preview, from: it.meta.from } } }, o, cx); deskAct(view, ["done", it.id], cx); } })))
+      .when(Boolean(it.meta?.from), (el) => el.child(ui.button(`dkb-${it.id}-chat`, "Open chat", { variant: "ghost", size: "xs",
+        onClick: () => setShared("pipeline.sideOp", { op: "center", view: { agent: { addr: it.meta.from, who: it.who, role: "shepherd", key: it.meta.from } }, at: Date.now() }) })))
+      .child(div().flex_1())
+      .child(ui.button(`dkb-${it.id}-done`, "Done", { variant: "secondary", size: "xs", onClick: (cx) => deskAct(view, ["done", it.id], cx) })));
+  return v_flex().flex_1().min_h(0).px(narrow ? 12 : 20).pt(8).pb(132).gap(10).overflow_y_scrollbar()
+    .children(status)
+    .when(!items.length, (el) => el.child(div().p(20).text_size(T.base).text_color(O.ink + "cc").child("No bot is waiting on you.")))
+    .child(v_flex().w_full().max_w(820).gap(10).children(items.map(card)));
+}
+
+// The PRs waiting on your review, by repo; a click opens the PR on the PRs page.
+function prsPage(view, items, status, narrow) {
+  const repos = [...new Set(items.map((i) => i.meta?.repo ?? i.where))].sort();
+  const row = (it) => h_flex().id(`dkpr-${it.id}`).gap(10).items_center().px(10).py(8).rounded(R.md).cursor_pointer().hover((st) => st.bg(NEUTRAL[800]))
+    .on_click(() => { setShared("pipeline.prSel", it.id); setShared("pipeline.goScope", { scope: "prs", page: "review", at: Date.now() }); })
+    .child(face(it, 26))
+    .child(v_flex().flex_1().min_w(0)
+      .child(div().truncate().text_size(T.base).font_medium().text_color(O.fg).child(plain(it.title)))
+      .child(div().truncate().text_size(T.xs).text_color(O.mutedFg).child(`${it.meta?.author ?? it.who} · ${it.where}`)))
+    .child(div().flex_none().text_size(T.xs).text_color(O.passive).child(ago(it.at)));
+  return v_flex().flex_1().min_h(0).px(narrow ? 12 : 20).pt(8).pb(132).gap(10).overflow_y_scrollbar()
+    .children(status)
+    .when(!items.length, (el) => el.child(div().p(20).text_size(T.base).text_color(O.ink + "cc").child("No PRs waiting on your review.")))
+    .child(v_flex().w_full().max_w(820).p(6).gap(2).rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge)
+      .children(repos.flatMap((r) => {
+        const ri = items.filter((i) => (i.meta?.repo ?? i.where) === r);
+        return [h_flex().px(8).pt(10).pb(4).gap(8).child(ui.label(r.split("/").pop().toUpperCase()))
+          .child(div().font_family(MONO).text_size(T.xs).text_color(O.passive).child(String(ri.length))), ...ri.map(row)];
+      })));
 }
 
 function itemPane(view, it, narrow) {

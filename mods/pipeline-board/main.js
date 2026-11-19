@@ -1247,7 +1247,9 @@ export default class PipelineBoard extends View {
     const inside = {
       home: () => [["", "All"], ["slack", "Slack"], ["prs", "PRs"], ["linear", "Linear"], ["bots", "Bots"]].map(([k, l]) =>
         sub(`in-${k || "all"}`, l, scope === "home" && (shared("pipeline.deskFilter") ?? "") === k,
-          () => { setShared("pipeline.deskFilter", k); go("home", "inbox"); }, null, ico(INBOX_ICON[k]))),
+          () => { setShared("pipeline.deskFilter", k); go("home", "inbox"); },
+          count(k ? (shared("pipeline.deskCounts") ?? {})[k] ?? 0 : shared("pipeline.deskCount") ?? 0, k === "bots" && ((shared("pipeline.deskCounts") ?? {}).bots ?? 0) > 0),
+          ico(INBOX_ICON[k]))),
       tickets: () => [["needs", "Needs you"], ["board", "Board"], ...ALL_PAGES].map(([k, l]) =>
         sub(`t-${k}`, l, scope === "all" && page === k, () => go("all", k), k === "needs" ? count(sd.needCount ?? 0, (sd.needCount ?? 0) > 0) : null,
           ico(PAGE_ICONS[k] ?? "pr-review/icons/project"))),
