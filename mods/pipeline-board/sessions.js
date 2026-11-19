@@ -111,6 +111,10 @@ export function sessionsPage(view, cx) {
       .child(div().truncate().text_size(T.base).font_medium().text_color(O.fg).child(s.title))
       .child(div().truncate().text_size(T.xs).text_color(O.mutedFg).child(`${folder(s.cwd)}${s.branch && s.branch !== "HEAD" ? ` · ${s.branch}` : ""}${s.last ? ` · “${s.last}”` : ""}`)))
     .child(div().flex_none().text_size(T.xs).text_color(O.passive).child(s.active ? "active" : ago(s.at)))
+    .child(div().id(`ssb-${s.id}`).size(24).flex_none().rounded_full().flex().items_center().justify_center().cursor_pointer()
+      .text_color(O.passive).hover((st) => st.bg(O.hover).text_color(O.fg)).tooltip("Open beside")
+      .on_click((_e, cx) => { cx.stop_propagation(); openBeside(s); })
+      .child(svg("mods/workspace-chrome/panel-right.svg").size(13)))
     .child(div().id(`ssp-${s.id}`).size(24).flex_none().rounded_full().flex().items_center().justify_center().cursor_pointer()
       .text_color(pins.has(s.id) ? O.gold : O.passive).hover((st) => st.bg(O.hover).text_color(O.fg)).tooltip(pins.has(s.id) ? "Unpin" : "Pin")
       .on_click((_e, cx) => { cx.stop_propagation(); togglePin(s); cx.notify(); })
@@ -153,7 +157,13 @@ function tabs(view, id) {
     .children(open.filter((x) => !pinned().some((p) => p.id === x.id)).map((x) => tab(x.id, x.title, id === x.id, () => setShared("pipeline.sessSel", x.id), () => closeSession(x.id), x.active)));
 }
 
-function transcriptPage(view, cx, id) {
+// Opens a session in the right panel, beside the page.
+export function openBeside(s) {
+  setShared("pipeline.sideOp", { op: "open", side: "right", view: { kind: "session", id: s.id, title: s.title }, at: Date.now() });
+}
+
+// `pane`: drawn in a side panel (no tabs or header card padding; the panel's header names it).
+export function transcriptPage(view, cx, id, { pane = false } = {}) {
   const s = (view.sessions ?? []).find((x) => x.id === id) ?? view.tr?.data?.session ?? { id, title: "Session" };
   // Load on open; an active session refreshes every 5 s while it's shown.
   if (cx && (view.tr?.id !== id || (s.active && Date.now() - (view.tr?.at ?? 0) > 5000 && !view.tr?.loading)))
@@ -176,14 +186,18 @@ function transcriptPage(view, cx, id) {
   // Continue on the right. (Folder only; the full path on hover.)
   const header = v_flex().flex_none().gap(6).px(8).pt(6).pb(12).border_b(1).border_color(O.border)
     .child(h_flex().gap(10).items_center()
-      .child(div().id("ss-back").size(30).flex_none().rounded_full().flex().items_center().justify_center().cursor_pointer()
+      .when(!pane, (el) => el.child(div().id("ss-back").size(30).flex_none().rounded_full().flex().items_center().justify_center().cursor_pointer()
         .text_color(O.mutedFg).hover((st) => st.bg(O.hover).text_color(O.fg)).tooltip("All sessions")
         .on_click(() => setShared("pipeline.sessSel", null))
-        .child(svg("mods/workspace-chrome/chevron-left.svg").size(16)))
+        .child(svg("mods/workspace-chrome/chevron-left.svg").size(16))))
       .child(v_flex().flex_1().min_w(0).gap(2)
         .child(div().truncate().text_size(T.md).font_semibold().text_color(O.fg).child(s.title))
         .child(div().id("ss-where").truncate().text_size(T.xs).text_color(O.mutedFg).tooltip(s.cwd ?? "")
           .child(`${folder(s.cwd)}${s.branch && s.branch !== "HEAD" ? ` · ${s.branch}` : ""} · ${s.active ? "active now" : `${ago(s.at)} ago`}`)))
+      .when(!pane, (el) => el.child(div().id("ss-beside").size(30).flex_none().rounded_full().flex().items_center().justify_center().cursor_pointer()
+        .text_color(O.mutedFg).hover((st) => st.bg(O.hover).text_color(O.fg)).tooltip("Open beside (right panel)")
+        .on_click(() => openBeside(s))
+        .child(svg("mods/workspace-chrome/panel-right.svg").size(14))))
       .child(div().id("ss-pin").size(30).flex_none().rounded_full().flex().items_center().justify_center().cursor_pointer()
         .text_color(pinned().some((x) => x.id === s.id) ? O.gold : O.mutedFg).hover((st) => st.bg(O.hover).text_color(O.fg))
         .tooltip(pinned().some((x) => x.id === s.id) ? "Unpin" : "Pin")
@@ -234,8 +248,8 @@ function transcriptPage(view, cx, id) {
       ? div().py(8).px(4).text_size(T.sm).text_color(O.mutedFg).child("Running in another terminal: close it there to continue here.")
       : Input.new(view.sessReply).w_full()))
     .when(!s.active, (el) => el.child(ui.button("ss-send", busy ? "Starting…" : "Send", { variant: "default", size: "xs", onClick: busy ? null : (cx) => send(cx) })));
-  return v_flex().flex_1().min_h(0).px(view.narrow?.() ? 12 : 20).pt(8).pb(16).gap(12)
-    .child(tabs(view, id))
+  return v_flex().flex_1().min_h(0).when(!pane, (el) => el.px(view.narrow?.() ? 12 : 20).pt(8).pb(16)).when(pane, (el) => el.p(8)).gap(12)
+    .when(!pane, (el) => el.child(tabs(view, id)))
     // The rounded frame keeps a 6px inset the scrolling content never enters (Herdr clips to
     // rectangles, so content scrolled into the corners would square them off).
     .child(v_flex().id("ss-tr-frame").flex_1().min_h(0).p(6).rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge)

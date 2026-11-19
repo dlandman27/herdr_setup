@@ -18,7 +18,7 @@ import { blob, statusOf as blobStatus } from "./blob.js";
 import { homeInbox, loadDesk } from "./home.js";
 import { prList, prPage, prItems } from "./prs.js";
 import { markdown } from "./md.js";
-import { sessionsPage, loadSessions, openSession } from "./sessions.js";
+import { sessionsPage, loadSessions, openSession, transcriptPage } from "./sessions.js";
 
 const ROOT = `${home()}/.claude/pipeline`;
 const TICKETS = `${ROOT}/tickets`;
@@ -347,6 +347,8 @@ function wavyOutline(w, h, color, opts = {}) {
 
 export default class PipelineBoard extends View {
   init(_props, cx) {
+    // A session beside the page (the right panel): its reply box, before the copies that return early.
+    if (props()?.part === "session") this.sessReply = InputState.new({ placeholder: "Message this session (Enter to send)…" });
     // A bot's side panel (beside its chat tab): its ticket, crew and history, from the ledger.
     if (props()?.agentPanel) {
       this.ap = props().agentPanel;
@@ -960,6 +962,8 @@ export default class PipelineBoard extends View {
     if (props()?.part === "chats") return this.chatList(props().side ?? "right");
     if (props()?.part === "agents") return this.agentsList(props().side ?? "left");
     if (props()?.part === "prs") return prList(this);
+    if (props()?.part === "session") return v_flex().id("session-pane").size_full().min_h(0).bg(NEUTRAL[900]).rounded_b(18).font_family(SANS).text_color(O.fg)
+      .child(transcriptPage(this, cx, props().session, { pane: true }));
     if (props()?.chatBar) return this.chatBar(props().chatBar);
     if (props()?.paneBar) return this.paneBar(props().paneBar, props().side ?? "right");
     if (props()?.docked) return this.emptyPanel(props()?.side ?? "right");
@@ -1073,6 +1077,8 @@ export default class PipelineBoard extends View {
     if (props()?.part === "chats") return this.chatList(props().side ?? "right");
     if (props()?.part === "agents") return this.agentsList(props().side ?? "left");
     if (props()?.part === "prs") return prList(this);
+    if (props()?.part === "session") return v_flex().id("session-pane").size_full().min_h(0).bg(NEUTRAL[900]).rounded_b(18).font_family(SANS).text_color(O.fg)
+      .child(transcriptPage(this, cx, props().session, { pane: true }));
     // The bottom bar on its own (under an agent's session in the centre).
     if (props()?.part === "island") return div().id("island-root").size_full().relative().font_family(SANS).text_size(T.base).text_color(O.fg)
       .child(this.island(cards, mine.length + hiveNeeds.length, side));
@@ -1901,6 +1907,19 @@ export default class PipelineBoard extends View {
       body: { mod: "pipeline-board", props: { part: "chats", side } },
     };
     // PRs: the review list; a click shows the PR in the centre.
+    // A Claude Code session beside the page: the live chat when it runs in a Herdr terminal (resumed
+    // there), else its conversation (read, with the reply box that resumes it).
+    if (view.kind === "session") {
+      const term = terminals().find((x) => x.state === "live" && x.name === `claude-${String(view.id).slice(0, 8)}`);
+      if (term) return {
+        bar: { mod: "pipeline-board", props: { chatBar: { key: `sess-${view.id}`, addr: term.address, role: "assistant", who: view.title }, docked: true, side } },
+        body: { mod: "claude-chat", props: { terminal: term.address, skin: "hive", docked: true, side } },
+      };
+      return {
+        bar: { mod: "pipeline-board", props: { paneBar: view, docked: true, side } },
+        body: { mod: "pipeline-board", props: { part: "session", session: view.id, side } },
+      };
+    }
     if (view.kind === "prs") return {
       bar: { mod: "pipeline-board", props: { paneBar: view, docked: true, side } },
       body: { mod: "pipeline-board", props: { part: "prs", side } },
@@ -2492,13 +2511,13 @@ export default class PipelineBoard extends View {
   }
 
   paneBar(view, side) {
-    if (view.kind === "chats" || view.kind === "agents" || view.kind === "prs") {
+    if (view.kind === "chats" || view.kind === "agents" || view.kind === "prs" || view.kind === "session") {
       const b = (id, icon, tip, onClick) => div().id(id).size(28).flex_none().rounded_full().flex().items_center().justify_center()
         .text_color(O.mutedFg).cursor_pointer().hover((st) => st.bg(NEUTRAL[800]).text_color(O.fg)).tooltip(tip)
         .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); onClick(); }).child(svg(icon).size(14));
       return h_flex().size_full().pl(14).pr(6).gap(8).items_center().rounded_t(18).font_family(SANS).text_color(O.fg)
         .bg(NEUTRAL[900]).border_b(1).border_color(O.border)
-        .child(div().flex_1().text_size(T.md).font_semibold().child(view.kind === "agents" ? "Agents" : view.kind === "prs" ? "PRs to review" : "Chats"))
+        .child(div().flex_1().text_size(T.md).font_semibold().child(div().truncate().child(view.kind === "session" ? view.title ?? "Session" : view.kind === "agents" ? "Agents" : view.kind === "prs" ? "PRs to review" : "Chats")))
         .child(b("pb-close", "mods/workspace-chrome/x.svg", "Close", () => this.closeSide(side)));
     }
     const label = (PROJECT_PAGES.concat(ALL_PAGES).find(([k]) => k === view.page) ?? [null, view.page === "needs" ? "Needs you" : "Board"])[1];
