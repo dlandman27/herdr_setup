@@ -72,7 +72,8 @@ const editLayout = (edit) => {
 };
 const editLayoutNow = async (edit) => {
   const path = `${home()}/.config/herdr-app/layouts/${shared("layout") || "pipeline"}.json`;
-  const tree = JSON.parse(await fs.readFile(path, "utf8"));
+  const original = await fs.readFile(path, "utf8");
+  const tree = JSON.parse(original);
   // The file doesn't have what's on screen now (which child a stack shows, what's shown or hidden: those
   // are clicks Herdr keeps apart), and setting it would undo them. Take them from the live layout first;
   // the edit then changes what it means to.
@@ -89,9 +90,21 @@ const editLayoutNow = async (edit) => {
   };
   sync(tree);
   if (edit(tree) === false) return;
+  // layout.set starts every click over: the widths dragged or snapped to (the nav at its rail, the
+  // right panel) would jump back to the file's. Herdr keeps them in layouts/.state/<name>.json; read
+  // them first and put them back after.
+  const name = shared("layout") || "pipeline";
+  let clicks = {};
+  try { clicks = JSON.parse(await fs.readFile(`${home()}/.config/herdr-app/layouts/.state/${name}.json`, "utf8")).nodes ?? {}; } catch {}
   // Through the CLI: run() refuses arguments nested over 16 deep, and a layout tree is deeper.
   const r = await exec(HERDR_CLI, ["do", "layout.set", "--layout", JSON.stringify(tree)]);
   if (r?.code !== 0) throw new Error((r?.stderr || r?.stdout || "layout.set failed").trim().split("\n")[0]);
+  for (const [id, n] of Object.entries(clicks)) {
+    // A size the edit itself set wins (it changed the file's); otherwise the dragged one comes back.
+    const set = findNode(tree, id)?.size;
+    if (!n?.size || (set && JSON.stringify(set) !== JSON.stringify(findNode(JSON.parse(original), id)?.size))) continue;
+    run("layout.resize", n.size.px != null ? { id, px: n.size.px } : { id, weight: n.size.weight });
+  }
 };
 
 const dockOpen = () => { const n = findNode(herdrLayout(), "dock"); return Boolean(n) && !n.hidden; };
@@ -961,7 +974,7 @@ export default class PipelineBoard extends View {
       const packed = JSON.stringify(side);
       if (packed !== this.packedSide) { this.packedSide = packed; setShared("pipeline.side", side); }
       // Dragged narrower than COLLAPSE_AT: collapse it, and put its width back for when it returns.
-      return v_flex().id("hive-root").size_full().min_h(0).pt(8).rounded(18).bg(O.rail).font_family(SANS).text_size(T.base).text_color(O.fg)
+      return v_flex().id("hive-root").size_full().min_h(0).pt(8).font_family(SANS).text_size(T.base).text_color(O.fg)
         .on_size_change((size, cx) => {
           const compact = size.width < COMPACT_AT;
           if (compact !== this.compact) { this.compact = compact; cx.notify(); }
