@@ -130,16 +130,22 @@ function transcriptPage(view, cx, id) {
     else items.push(m);
   }
   const busy = view.sessBusy === id;
-  const header = v_flex().gap(8)
+  // The card's top bar: ‹ back, the title with its folder · branch · when under it, and the state or
+  // Continue on the right. (Folder only; the full path on hover.)
+  const header = v_flex().flex_none().gap(6).px(8).pt(6).pb(12).border_b(1).border_color(O.border)
     .child(h_flex().gap(10).items_center()
-      .child(ui.button("ss-back", "← All sessions", { variant: "ghost", size: "xs", onClick: () => setShared("pipeline.sessSel", null) }))
-      .child(div().flex_1())
+      .child(div().id("ss-back").size(30).flex_none().rounded_full().flex().items_center().justify_center().cursor_pointer()
+        .text_color(O.mutedFg).hover((st) => st.bg(O.hover).text_color(O.fg)).tooltip("All sessions")
+        .on_click(() => setShared("pipeline.sessSel", null))
+        .child(svg("mods/workspace-chrome/chevron-left.svg").size(16)))
+      .child(v_flex().flex_1().min_w(0).gap(2)
+        .child(div().truncate().text_size(T.md).font_semibold().text_color(O.fg).child(s.title))
+        .child(div().id("ss-where").truncate().text_size(T.xs).text_color(O.mutedFg).tooltip(s.cwd ?? "")
+          .child(`${folder(s.cwd)}${s.branch && s.branch !== "HEAD" ? ` · ${s.branch}` : ""} · ${s.active ? "active now" : `${ago(s.at)} ago`}`)))
       .when(!s.active, (el) => el.child(ui.button("ss-continue", busy ? "Starting…" : "Continue in Herdr", { variant: "default", size: "xs", onClick: busy ? null : (cx) => continueSession(view, s, cx) })))
-      .when(Boolean(s.active), (el) => el.child(h_flex().h(24).px(9).gap(6).items_center().rounded_full().bg(O.ready + "26")
+      .when(Boolean(s.active), (el) => el.child(h_flex().h(24).px(9).gap(6).flex_none().items_center().rounded_full().bg(O.ready + "26")
         .child(div().size(6).rounded_full().bg(O.ready)).child(div().text_size(T.sm).font_semibold().text_color(O.ready).child("Active · read-only")))))
-    .child(div().text_size(T.xl).font_semibold().line_height(1.3).text_color(O.ink).child(s.title))
-    .child(div().text_size(T.sm).text_color(O.ink + "b3").child(`${s.cwd ?? ""}${s.branch && s.branch !== "HEAD" ? ` · ${s.branch}` : ""} · ${s.active ? "active now" : `${ago(s.at)} ago`}`))
-    .when(Boolean(view.sessError), (el) => el.child(div().text_size(T.sm).text_color(O.failed).child(view.sessError)));
+    .when(Boolean(view.sessError), (el) => el.child(div().pl(40).text_size(T.sm).text_color(O.failed).child(view.sessError)));
   view.trOpen ??= new Set();
   // A long message shows its first part; Show more opens it.
   const clip = (text, key) => {
@@ -182,10 +188,10 @@ function transcriptPage(view, cx, id) {
       : Input.new(view.sessReply).w_full()))
     .when(!s.active, (el) => el.child(ui.button("ss-send", busy ? "Starting…" : "Send", { variant: "default", size: "xs", onClick: busy ? null : (cx) => send(cx) })));
   return v_flex().flex_1().min_h(0).px(view.narrow?.() ? 12 : 20).pt(8).pb(16).gap(12)
-    .child(header)
     // The rounded frame keeps a 6px inset the scrolling content never enters (Herdr clips to
     // rectangles, so content scrolled into the corners would square them off).
     .child(v_flex().id("ss-tr-frame").flex_1().min_h(0).p(6).rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge)
+      .child(header)
       .child(v_flex().id("ss-tr").flex_1().min_h(0).px(10).py(10).gap(12).overflow_y_scrollbar()
       .when(view.tr?.loading, (el) => el.child(div().text_size(T.base).text_color(O.mutedFg).child("Reading the conversation…")))
       .when(Boolean(view.tr?.error), (el) => el.child(div().text_size(T.base).text_color(O.failed).child(view.tr.error)))
