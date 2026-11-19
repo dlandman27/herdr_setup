@@ -4,7 +4,7 @@
 // the centre is narrow). Done / Snooze / the quick actions run `desk act`, then refresh.
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Input } from "gpui-base";
-import { exec, home } from "herdr";
+import { exec, home, setShared } from "herdr";
 import { O, T, R, MONO, JOB_COLOR } from "./look.js";
 import * as ui from "./ui.js";
 
@@ -48,7 +48,7 @@ export function deskAct(view, args, cx) {
 export async function loadDesk(view, sync = false) {
   if (sync) await exec(DESK, ["sync"]).catch(() => null);
   const r = await exec(DESK, ["list"]).catch(() => null);
-  if (r?.code === 0) { try { view.desk = JSON.parse(r.stdout); } catch {} }
+  if (r?.code === 0) { try { view.desk = JSON.parse(r.stdout); setShared("pipeline.deskPrs", view.desk.items.filter((i) => i.source === "prs")); } catch {} }
 }
 
 // The person when there's a picture (a PR's GitHub author), with the source as a small badge; else the source.
