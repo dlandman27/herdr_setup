@@ -276,6 +276,15 @@ def plan_project(project, ledger, state, cfg, stage_phase, at):
         if since and at - parse_time(since) > timedelta(days=stuck_days):
             stuck.append({"id": x["identifier"], "stage": t["stage"], "days": (at - parse_time(since)).days})
 
+    # Work the board doesn't know about: my open tickets that Linear has started or that have a PR, with
+    # no ledger entry (PLAT-1110 had a PR and read "not started"); and tracked open tickets with no service
+    # (PLAT-1164 didn't show on the board).
+    def prs(x):
+        return [a["url"] for a in (x.get("attachments") or {}).get("nodes", []) if "/pull/" in (a.get("url") or "")]
+    untracked = [{"id": x["identifier"], "title": x["title"], "url": x.get("url"), "state": x["state"]["name"], "prs": prs(x)}
+                 for x in open_ if mine(x) and x["identifier"] not in led and (x["state"]["type"] == "started" or prs(x))]
+    unserviced = [x["identifier"] for x in open_ if x["identifier"] in led and not led[x["identifier"]].get("service")]
+
     room = max(0, max_active - len(active))
     names = sorted({m["name"] for m in project.get("projectMilestones", {}).get("nodes", [])} | {milestone(x) for x in issues if milestone(x)},
                    key=milestone_rank)
@@ -302,6 +311,7 @@ def plan_project(project, ledger, state, cfg, stage_phase, at):
                  "target": project.get("targetDate"), "links": doc_links(project.get("content") or project.get("description") or ""),
                  "milestones": {m["name"]: m.get("description") for m in (project.get("projectMilestones") or {}).get("nodes", []) if m.get("description")}},
         "milestones": [m for m in milestones if m["total"]],
+        "untracked": untracked, "unserviced": unserviced,
         "active": active, "blocked": blocked, "startable": [x["identifier"] for x in startable], "stuck": stuck,
         "next": card(startable[0]) if startable else None,
         "start": [] if state.get("paused") else [card(x) for x in startable[:room]],
@@ -1840,6 +1850,7 @@ PROJECT_QUERY = """query($name: String!) { projects(first: 1, filter: { name: { 
   url description content targetDate
   projectMilestones(first: 20) { nodes { name description } }
   issues(first: 100) { nodes { identifier title url priority state { name type } projectMilestone { name } assignee { isMe }
+    attachments(first: 10) { nodes { url } }
     inverseRelations(first: 10) { nodes { type issue { identifier state { type } } } } } } } } }"""
 
 

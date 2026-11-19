@@ -70,6 +70,12 @@ Work in that order:
    worked out and saved for the board. `phase` says where the project is; `docs` has the PRD, tech
    plan and breakdown links; `needs` is an open question to Dylan; once tickets exist, `active`,
    `blocked`, `start`, `stuck`, `next`, `milestones`. Don't recompute it; act on it.
+   **Untracked work first:** `untracked` lists your tickets Linear has started or that have a PR but
+   the board doesn't track. Track each: `pipe start <ID> --title "<title>" --url <url> --repo <repo>`
+   (the repo from its PR link, else ask), and tell Dylan in one line which ones you picked up.
+   `unserviced` lists tracked tickets with no service (they don't show on the board): set it with
+   `pipe field <ID> repo=<repo>` (the service follows the repo). Never report a ticket as "not
+   started" without checking its PRs.
 2. Do the work of the current `phase` (below). Log what each step produced, one line each, with
    `pipe hive log "<name>" "<line>"`: the board shows it when Dylan clicks that step. Log at least:
    what you read for the doc and what it says in one line; the critic's verdict and how many

@@ -98,6 +98,20 @@ class PlanProject(Root):
         p = self.plan(project(issue("PLAT-1")), state={"paused": True})
         self.assertEqual((p["start"], p["paused"]), ([], True))
 
+    def test_untracked_flags_my_work_the_board_doesnt_know(self):
+        pr = issue("PLAT-3"); pr["attachments"] = {"nodes": [{"url": "https://github.com/chalkboard/cb-backoffice/pull/586"}]}
+        p = self.plan(project(issue("PLAT-1", state="started"), issue("PLAT-2", state="started"), pr,
+                              issue("PLAT-4"), issue("PLAT-5", state="started", mine=False), issue("PLAT-6", state="completed")),
+                      [{"id": "PLAT-2", "stage": "building", "service": "backoffice"}])
+        self.assertEqual([u["id"] for u in p["untracked"]], ["PLAT-1", "PLAT-3"])
+        self.assertEqual(p["untracked"][1]["prs"], ["https://github.com/chalkboard/cb-backoffice/pull/586"])
+
+    def test_unserviced_flags_tracked_tickets_without_a_service(self):
+        p = self.plan(project(issue("PLAT-1", state="started"), issue("PLAT-2", state="started"), issue("PLAT-3", state="completed")),
+                      [{"id": "PLAT-1", "stage": "building", "service": ""}, {"id": "PLAT-2", "stage": "building", "service": "users-api"},
+                       {"id": "PLAT-3", "stage": "building"}])
+        self.assertEqual(p["unserviced"], ["PLAT-1"])
+
     def test_stuck_after_two_days(self):
         since = (AT - timedelta(days=3)).isoformat()
         ledger = [{"id": "PLAT-1", "stage": "building", "history": [{"stage": "building", "at": since}]}]
