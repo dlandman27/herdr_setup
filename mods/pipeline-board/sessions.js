@@ -419,7 +419,8 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
   const chip = (id, label, color, onClick, key = id) => squiggled(h_flex().id(id).h(26).px(12).gap(6).items_center().rounded_full().cursor_pointer()
     .bg(color + "14").text_size(T.sm).text_color(color).hover((st) => st.bg(color + "2b"))
     .on_click((_e, cx) => { onClick(cx); cx.notify(); }).child(label), `chip-${key}`, view.bubSz, color + "b3", { r: 13, amp: 1, period: 10 });
-  const moreBtn = (key) => div().pt(6).child(chip(`tmm-${key}`, "Show more ↓", MORE, () => view.trOpen.add(key), `more-${key}`));
+  // (In a row, so the chip is as wide as its words rather than the message.)
+  const moreBtn = (key) => h_flex().pt(6).child(chip(`tmm-${key}`, "Show more ↓", MORE, () => view.trOpen.add(key), `more-${key}`));
   view.bubSz ??= {};
   // Your messages are always ember (the live chat's squiggle too), whatever backdrop Agents wears: a
   // pale backdrop like slate made them read as white.
