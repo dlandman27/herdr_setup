@@ -106,7 +106,19 @@ function transcriptPage(view, cx, id) {
   // Load on open; an active session refreshes every 5 s while it's shown.
   if (cx && (view.tr?.id !== id || (s.active && Date.now() - (view.tr?.at ?? 0) > 5000 && !view.tr?.loading)))
     view.trTimer = cx.timer.after(0, (cx) => loadTranscript(view, id, cx)); // (kept: a dropped timer is cancelled)
-  const msgs = view.tr?.id === id ? view.tr?.data?.messages ?? [] : [];
+  const all = view.tr?.id === id ? view.tr?.data?.messages ?? [] : [];
+  // The latest 80 messages (Load earlier adds 80 more); runs of tool calls fold into one line.
+  view.trShow ??= {};
+  const shown = view.trShow[id] ?? 80;
+  const msgs = all.slice(-shown);
+  const items = [];
+  for (const m of msgs) {
+    const tool = m.role === "assistant" && m.text.split("\n").every((l) => l.startsWith("⚙ "));
+    const last = items[items.length - 1];
+    if (tool && last?.tools) last.tools.push(...m.text.split("\n"));
+    else if (tool) items.push({ tools: m.text.split("\n") });
+    else items.push(m);
+  }
   const busy = view.sessBusy === id;
   const header = v_flex().gap(8)
     .child(h_flex().gap(10).items_center()
@@ -118,15 +130,38 @@ function transcriptPage(view, cx, id) {
     .child(div().text_size(T.xl).font_semibold().line_height(1.3).text_color(O.ink).child(s.title))
     .child(div().text_size(T.sm).text_color(O.ink + "b3").child(`${s.cwd ?? ""}${s.branch && s.branch !== "HEAD" ? ` · ${s.branch}` : ""} · ${s.active ? "active now" : `${ago(s.at)} ago`}`))
     .when(Boolean(view.sessError), (el) => el.child(div().text_size(T.sm).text_color(O.failed).child(view.sessError)));
-  const bubble = (m, i) => m.role === "user"
-    ? h_flex().id(`tm-${i}`).justify_end().child(div().max_w(640).px(14).py(10).rounded(R.lg).bg(O.working + "26").child(markdown(m.text, `tm-${i}-md`)))
-    : m.text.startsWith("⚙ ") && !m.text.includes("\n")
-      ? div().id(`tm-${i}`).px(4).font_family(MONO).text_size(T.xs).text_color(O.passive).truncate().child(m.text)
-      : div().id(`tm-${i}`).max_w(760).child(markdown(m.text, `tm-${i}-md`));
+  view.trOpen ??= new Set();
+  // A long message shows its first part; Show more opens it.
+  const clip = (text, key) => {
+    const lines = text.split("\n");
+    const long = text.length > 900 || lines.length > 14;
+    if (!long || view.trOpen.has(key)) return { text, more: false };
+    return { text: lines.slice(0, 14).join("\n").slice(0, 900) + "…", more: true };
+  };
+  const moreBtn = (key) => div().id(`tmm-${key}`).pt(4).text_size(T.sm).text_color(O.working).cursor_pointer().hover((st) => st.text_color(O.fg))
+    .on_click((_e, cx) => { view.trOpen.add(key); cx.notify(); }).child("Show more");
+  const bubble = (m, i) => {
+    const key = `${id}-${i}`;
+    if (m.tools) {
+      const open = view.trOpen.has(key);
+      return v_flex().id(`tm-${i}`).gap(2)
+        .child(h_flex().id(`tmt-${i}`).gap(6).items_center().px(4).cursor_pointer().text_size(T.xs).font_family(MONO).text_color(O.passive).hover((st) => st.text_color(O.mutedFg))
+          .on_click((_e, cx) => { if (open) view.trOpen.delete(key); else view.trOpen.add(key); cx.notify(); })
+          .child(open ? "▾" : "▸").child(`⚙ ${m.tools.length} tool call${m.tools.length === 1 ? "" : "s"}`))
+        .when(open, (el) => el.children(m.tools.map((l, j) => div().id(`tml-${i}-${j}`).pl(18).truncate().font_family(MONO).text_size(T.xs).text_color(O.passive).child(l.replace(/^⚙ /, "")))));
+    }
+    const c = clip(m.text, key);
+    return m.role === "user"
+      ? h_flex().id(`tm-${i}`).justify_end().child(v_flex().max_w(640).px(14).py(10).rounded(R.lg).bg(O.working + "26").child(markdown(c.text, `tm-${i}-md`)).when(c.more, (el) => el.child(moreBtn(key))))
+      : v_flex().id(`tm-${i}`).max_w(760).child(markdown(c.text, `tm-${i}-md`)).when(c.more, (el) => el.child(moreBtn(key)));
+  };
   return v_flex().flex_1().min_h(0).px(view.narrow?.() ? 12 : 20).pt(8).pb(132).gap(12)
     .child(header)
     .child(v_flex().id("ss-tr").flex_1().min_h(0).p(16).gap(12).rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_y_scrollbar()
       .when(view.tr?.loading, (el) => el.child(div().text_size(T.base).text_color(O.mutedFg).child("Reading the conversation…")))
       .when(Boolean(view.tr?.error), (el) => el.child(div().text_size(T.base).text_color(O.failed).child(view.tr.error)))
-      .children(msgs.map(bubble)));
+      .when(all.length > shown, (el) => el.child(div().id("tm-earlier").self_center().px(12).py(4).rounded_full().bg(NEUTRAL[800]).cursor_pointer()
+        .text_size(T.sm).text_color(O.mutedFg).hover((st) => st.text_color(O.fg))
+        .on_click((_e, cx) => { view.trShow[id] = shown + 80; cx.notify(); }).child(`Load earlier (${all.length - shown} more)`)))
+      .children(items.map(bubble)));
 }

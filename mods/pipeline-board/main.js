@@ -1554,6 +1554,8 @@ export default class PipelineBoard extends View {
   }
 
   island(cards, needCount, side) {
+    // Agents has no bottom bar (the nav and the session are all it needs).
+    if (this.scopeOf() === "agents") return div();
     const view = this.currentView();
     const names = this.hiveNames();
     // Where we are: which board (scope) and what's showing in it (page). See go().
