@@ -103,8 +103,7 @@ export function sessionsPage(view, cx) {
     return days <= 0 ? "Today" : days === 1 ? "Yesterday" : days < 7 ? "This week" : "Earlier";
   };
   const pins = new Set(pinned().map((x) => x.id));
-  const groups = [["Pinned", list.filter((s) => pins.has(s.id))],
-    ...["Today", "Yesterday", "This week", "Earlier"].map((g) => [g, list.filter((s) => !pins.has(s.id) && day(s.at) === g)])].filter(([, l]) => l.length);
+  const groups = ["Today", "Yesterday", "This week", "Earlier"].map((g) => [g, list.filter((s) => day(s.at) === g)]).filter(([, l]) => l.length);
   const row = (s) => h_flex().id(`ss-${s.id}`).gap(12).items_center().px(10).py(9).rounded(R.md).cursor_pointer().hover((st) => st.bg(NEUTRAL[800]))
     .on_click(() => openSession(s))
     .child(div().size(8).flex_none().rounded_full().bg(s.active ? O.ready : NEUTRAL[700]))
