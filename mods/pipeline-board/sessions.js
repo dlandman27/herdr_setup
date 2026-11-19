@@ -368,7 +368,13 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
   // Watching an active session: re-check every 5 s whether it's still running elsewhere, so the
   // message box unlocks a few seconds after it's closed there.
   if (cx && s.active && Date.now() - (view.sessAt ?? 0) > 5000) view.sessCheck = cx.timer.after(0, (cx) => loadSessions(view, cx, true));
-  const all = view.tr?.id === id ? view.tr?.data?.messages ?? [] : [];
+  const read = view.tr?.id === id ? view.tr?.data?.messages ?? [] : [];
+  // What you just sent shows at once (faded) until the transcript has it: a message of yours from
+  // after you pressed Send replaces it. (Dropped after 2 minutes in case it never lands.)
+  view.sentPending ??= {};
+  const lastMine = Math.max(0, ...read.filter((m) => m.role === "user").map((m) => Date.parse(m.at) || 0));
+  view.sentPending[id] = (view.sentPending[id] ?? []).filter((p) => lastMine < p.sentAt - 3000 && Date.now() - p.sentAt < 120000);
+  const all = [...read, ...view.sentPending[id].map((p) => ({ role: "user", text: p.text, at: new Date(p.sentAt).toISOString(), images: p.images, pending: true }))];
   // The latest 80 messages (Load earlier adds 80 more); runs of tool calls fold into one line.
   view.trShow ??= {};
   const shown = view.trShow[id] ?? 80;
@@ -480,8 +486,8 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
         .when(Boolean(view.bubSz[key]), (el) => el.child(wavyOutline(view.bubSz[key].w, view.bubSz[key].h, tint + "d9", { r: 12, inset: 1.5, amp: 1.2, period: 12 })))
         .when(Boolean(tip), (el) => el.tooltip(`You · ${tip}`)).child(markdown(c.text, `tm-${i}-md`)).when(c.more, (el) => el.child(moreBtn(key))))
       : v_flex().id(`tm-${i}`).w_full().min_w(0).max_w(760).when(Boolean(tip), (el) => el.tooltip(`Claude · ${tip}`)).child(markdown(c.text, `tm-${i}-md`)).when(c.more, (el) => el.child(moreBtn(key)));
-    if (!pics) return msg;
-    return v_flex().id(`tmw-${i}`).w_full().gap(6).child(pics).when(Boolean(String(m.text ?? "").trim()), (el) => el.child(msg));
+    if (!pics) return m.pending ? div().w_full().opacity(0.6).child(msg) : msg;
+    return v_flex().id(`tmw-${i}`).w_full().gap(6).when(Boolean(m.pending), (el) => el.opacity(0.6)).child(pics).when(Boolean(String(m.text ?? "").trim()), (el) => el.child(msg));
   };
   // Reply: a quiet session resumes in Herdr with this as its next message (then the live chat takes
   // over); one active elsewhere can't be typed into from here.
@@ -505,6 +511,9 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
     if ((!text && !pending.length) || elsewhere) return;
     view.sessReply.set_value?.("");
     view.sessImages = [];
+    (view.sentPending[id] ??= []).push({ text, images: pending.map((p) => p.rel), sentAt: Date.now() });
+    view.trUp = 0;
+    view.trFast = Date.now(); // re-read every 1.5 s while the reply comes in
     continueSession(view, s, cx, [...pending.map((p) => p.abs), text].filter(Boolean).join("\n"));
   };
   view.sessSend = send;
