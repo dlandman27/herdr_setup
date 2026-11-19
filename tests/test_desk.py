@@ -57,6 +57,8 @@ class Linear(unittest.TestCase):
                   "comment": {"body": "@dylan can you look"}},
                  {"id": "n2", "type": "issueAssignedToYou", "createdAt": "2026-11-19T12:00:00.000Z", "readAt": "2026-11-19T12:05:00Z", "archivedAt": None,
                   "actor": {"name": "Sam"}, "issue": {"identifier": "PLAT-2", "title": "Other", "url": "u"}, "comment": None}]
+        nodes.append({"id": "n3", "type": "issueNewComment", "createdAt": "2026-11-19T13:30:00.000Z", "readAt": None, "archivedAt": None,
+                      "actor": {"name": "Chalkboard Bot"}, "issue": {"identifier": "PLAT-3", "title": "x", "url": "u"}, "comment": {"body": "deployed"}})
         out = d.linear_items(nodes)
         self.assertEqual([i["id"] for i in out], ["linear:n1"]); self.assertEqual(out[0]["group"], "reply")
         self.assertEqual(out[0]["at"], "2026-11-19T13:00:00Z")

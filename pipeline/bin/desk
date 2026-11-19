@@ -182,8 +182,10 @@ def linear_items(nodes):
     out = []
     for n in nodes:
         if n.get("readAt") or n.get("archivedAt") or not n.get("issue"): continue
+        # Only what's aimed at Dylan: mentions and assignments (bots' deploy and QA comments are noise).
+        if n.get("type") not in ("issueMention", "issueCommentMention", "issueAssignedToYou"): continue
         iss, t = n["issue"], n.get("type", "")
-        out.append({"id": f"linear:{n['id']}", "source": "linear", "group": "reply" if t in ("issueMention", "issueCommentMention", "issueNewComment") else "fyi",
+        out.append({"id": f"linear:{n['id']}", "source": "linear", "group": "fyi" if t == "issueAssignedToYou" else "reply",
                     "who": (n.get("actor") or {}).get("name") or "Linear", "where": iss["identifier"], "title": iss.get("title", ""),
                     "preview": ((n.get("comment") or {}).get("body") or LINEAR_TYPES.get(t, t))[:300],
                     "at": n["createdAt"][:19] + "Z", "url": iss.get("url", ""), "urgent": False, "meta": {"notification": n["id"], "issue": iss["identifier"]}})
