@@ -974,7 +974,8 @@ export default class PipelineBoard extends View {
       const packed = JSON.stringify(side);
       if (packed !== this.packedSide) { this.packedSide = packed; setShared("pipeline.side", side); }
       // Dragged narrower than COLLAPSE_AT: collapse it, and put its width back for when it returns.
-      return v_flex().id("hive-root").size_full().min_h(0).pt(8).font_family(SANS).text_size(T.base).text_color(O.fg)
+      // The nav's panel: translucent, no border or shadow, a step quieter than the page's card.
+      return v_flex().id("hive-root").size_full().min_h(0).pt(8).rounded(18).bg(O.rail + "d9").font_family(SANS).text_size(T.base).text_color(O.fg)
         .on_size_change((size, cx) => {
           const compact = size.width < COMPACT_AT;
           if (compact !== this.compact) { this.compact = compact; cx.notify(); }
