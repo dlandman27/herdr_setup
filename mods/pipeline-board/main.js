@@ -3110,7 +3110,7 @@ export default class PipelineBoard extends View {
       return this.columns(t, cards.filter((c) => !c.project), phases, head);
     }
     // Agents: every Claude Code session (this one too); a running bot opens from the nav.
-    if (view === "bots") return v_flex().flex_1().min_h(0).child(this.viewHead("Agents", "Your Claude Code sessions")).child(sessionsPage(this, this.renderCx));
+    if (view === "bots") return v_flex().flex_1().min_h(0).pt(12).child(sessionsPage(this, this.renderCx));
     if (view === "digest") return this.digestView();
     if (view === "assistants") return this.assistantsView();
     if (this.hiveNames().includes(view)) return this.projectView(t, view, cards);
