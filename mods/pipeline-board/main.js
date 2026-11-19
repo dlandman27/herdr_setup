@@ -1036,7 +1036,7 @@ export default class PipelineBoard extends View {
       this.renderCx.timer.after(0, () => { this.swapSlots(swapAsk.from, swapAsk.to); });
     }
     const goAsk = shared("pipeline.goScope");
-    if (props()?.part === "main" && goAsk?.at && goAsk.at > (this.goSeen ?? this.bornAt ?? 0)) { this.goSeen = goAsk.at; this.go(goAsk.scope, this.pageOf()); }
+    if (props()?.part === "main" && goAsk?.at && goAsk.at > (this.goSeen ?? this.bornAt ?? 0)) { this.goSeen = goAsk.at; this.go(goAsk.scope, goAsk.page ?? this.pageOf()); }
     const shut = props()?.part === "main" && hiveHidden();
     const shutRight = props()?.part === "main" && !dockOpen();
     // A side panel's list of chats.
@@ -1175,100 +1175,102 @@ export default class PipelineBoard extends View {
     };
   }
 
+  // The left panel: the app's navigation, flat on the backdrop. The five places (Home, Tickets, PRs,
+  // Projects, Agents) with counts; the one you're in opens to what's inside it (Home's Inbox; Tickets'
+  // pages; the PRs to review; the projects, the open one with its pages; the running agents). Collapsed
+  // (the rail): the places' icons with badges. A click asks the main board to go there.
   sidebar(t, side) {
-    const view = this.currentView(side.projects?.map((p) => p.name));
-    const needCount = side.needCount ?? 0;
-    // Compact (the card dragged narrow): icons only, the name on hover, a dot for anything waiting.
+    const sd = shared("pipeline.side") ?? {};
     const compact = props()?.part === "sidebar" && Boolean(this.compact);
-    // The rail's names: a small label card to the right of the icon (a tooltip can't pick its side).
-    const railTip = (id, label, row) => HoverCard.new(`tip-${projectSlug(id)}`).anchor("left_center").open_delay(250).close_delay(0)
-      .trigger(row)
-      .content(div().ml(10).px(10).py(5).rounded(R.md).bg(NEUTRAL[800]).border(1).border_color(O.border).shadow_lg()
-        .text_size(T.sm).font_medium().text_color(O.fg).child(label));
-    // scope: a board (a project, No project): picking it switches the board and keeps the page.
-    const nav = (id, icon, label, count, alert = false, extra = null, scope = false) => (compact ? (row) => railTip(id, label, row) : (row) => row)(h_flex().id(`nav-${projectSlug(id)}`).h(30).gap(9).items_center().rounded(R.sm).cursor_pointer().min_w(0)
-      .when(view === id, (el) => el.bg(O.muted).text_color(O.fg))
-      .when(view !== id, (el) => el.text_color(O.mutedFg).hover((s) => s.bg(O.hover).text_color(O.fg)))
-      .on_click((_e, cx) => { if (scope) this.goScope(id); else if (id === "inbox") { setShared("pipeline.needsScope", "all"); this.pickTab(id); } else this.pickTab(id); cx.notify(); })
-      .when(compact, (el) => el.justify_center().relative().child(icon)
-        .when(alert && count != null && count !== 0, (e2) => e2.child(div().absolute().top(4).right(4).child(ui.dot(O.needs, 6)))))
-      .when(!compact, (el) => el.px(8).child(icon)
-        .child(div().flex_1().min_w(0).truncate().text_size(T.base).child(label))
-        .when(Boolean(extra), (e2) => e2.child(extra))
-        .when(count != null && count !== 0, (e2) => e2.child(div().flex_none().font_family(MONO).text_size(T.xs).text_color(alert ? O.needs : O.passive).child(String(count))))));
-    const glyph = (path, color) => svg(path).size(14).flex_none().text_color(color ?? O.mutedFg);
-    const group = (label, right) => (compact ? div().h(1).mx(6).mt(12).mb(8).bg(O.border)
-      : h_flex().px(8).pt(16).pb(6).items_center().child(div().flex_1().text_size(T.xs).text_color(O.passive).child(label)).when(Boolean(right), (el) => el.child(right)));
-    // A project's done share as a little honey cell filling up.
-    const cell = (done, total, finished) => div().size(14).flex_none().rounded(R.sm).bg(HIVE.comb).relative().overflow_hidden()
-      .child(div().absolute().left(0).bottom(0).w(14).h(Math.max(1, Math.round(14 * (total ? done / total : 0)))).bg(finished ? O.ready : HIVE.honey));
-    const running = (side.agents ?? []).filter((a) => a.role !== "shepherd");
-    const loose = side.loose ?? 0;
-    // In the layout's own sidebar card it fills the card (as wide as it's dragged); drawn beside the
-    // board in one block, it keeps its 248px and the ruled edge.
-    // In its own card (the sidebar, or a side panel showing Boards) it fills it; only drawn beside the
-    // board in one block does it keep its 248px and the ruled edge.
-    const own = props()?.part === "sidebar" || props()?.part === "pane";
-    // The boards: All boards, each project (in your order, draggable), No project. Each shows its
-    // backdrop, how far along it is and its queen, with a red count for what's waiting on you; a click
-    // switches board and keeps the page (goScope). Compact (the rail): the round backdrops and dots.
-    const scope = this.scopeOf();
-    const dotOf = (key) => {
-      const bd = this.backdropOf(key);
-      return div().size(compact ? 30 : 28).flex_none().rounded_full().when(Boolean(SOLIDS[bd]), (el) => el.bg(SOLIDS[bd]))
-        .when(!SOLIDS[bd], (el) => el.child(image(`mods/pipeline-board/backdrops/${bd}-dot.png`).size_full()));
+    const scope = this.scopeOf(), page = this.pageOf();
+    const names = this.hiveNames();
+    const go = (sc, pg) => setShared("pipeline.goScope", { scope: sc, page: pg, at: Date.now() });
+    const place = names.includes(scope) || scope === "unsorted" ? "projects" : scope === "all" ? "tickets" : scope;
+    const prs = shared("pipeline.deskPrs") ?? [];
+    const agents = sd.agents ?? [];
+    const waitingAgents = agents.filter((a) => a.status === "blocked").length;
+    const PLACES = [
+      ["home", "Inbox", "pipeline-board/icons/inbox", shared("pipeline.deskCount") ?? 0, false, () => go("home", "inbox")],
+      ["tickets", "Tickets", "pipeline-board/icons/board", sd.needCount ?? 0, (sd.needCount ?? 0) > 0, () => go("all", "board")],
+      ["prs", "PRs", "pr-review/icons/pr", prs.length, false, () => go("prs", "review")],
+      ["projects", "Projects", "pr-review/icons/project", names.length, false, () => go("projects", "projects")],
+      ["agents", "Agents", "pr-review/icons/service", agents.length, waitingAgents > 0, () => go("agents", "running")],
+    ];
+    const count = (n, alert) => (n ? div().flex_none().min_w(18).h(18).px(5).rounded_full().flex().items_center().justify_center()
+      .bg(alert ? O.needs : "#ffffff14").text_size(T.xs).font_semibold().text_color(alert ? "#ffffff" : O.mutedFg).child(String(n)) : null);
+
+    // A row under the open place.
+    // The selected row: a soft box with a still wavy outline (the app's selection), sized to the row.
+    const sz = this.navSelSz;
+    const sub = (id, label, on, onClick, right = null, lead = null, tint = "#ffffff") => h_flex().id(`nav-${id}`).relative().h(30).pl(lead ? 30 : 36).pr(8).gap(8).items_center().rounded(R.md)
+      .cursor_pointer().min_w(0)
+      .when(on, (el) => el.bg("#ffffff14").on_size_change((size, cx) => {
+        const o = this.navSelSz;
+        if (!o || Math.abs(o.w - size.width) > 0.5 || Math.abs(o.h - size.height) > 0.5) { this.navSelSz = { w: size.width, h: size.height }; cx.notify(); }
+      }))
+      .when(on && Boolean(sz), (el) => el.child(wavyOutline(sz.w, sz.h, tint + "c0", { r: 8, inset: 1.5, amp: 1.1, period: 10 })))
+      .when(!on, (el) => el.hover((st) => st.bg("#ffffff0f")))
+      .on_click((_e, cx) => { onClick(); cx.notify(); })
+      .when(Boolean(lead), (el) => el.child(lead))
+      .child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(on ? "#ffffff" : "#ffffffcc").child(label))
+      .when(Boolean(right), (el) => el.child(right));
+    const inside = {
+      home: () => [["", "All"], ["slack", "Slack"], ["prs", "PRs"], ["linear", "Linear"], ["bots", "Bots"]].map(([k, l]) =>
+        sub(`in-${k || "all"}`, l, scope === "home" && (shared("pipeline.deskFilter") ?? "") === k,
+          () => { setShared("pipeline.deskFilter", k); go("home", "inbox"); })),
+      tickets: () => [["needs", "Needs you"], ["board", "Board"], ...ALL_PAGES].map(([k, l]) =>
+        sub(`t-${k}`, l, scope === "all" && page === k, () => go("all", k), k === "needs" ? count(sd.needCount ?? 0, (sd.needCount ?? 0) > 0) : null)),
+      prs: () => prs.slice(0, 20).map((it) => sub(`pr-${it.id}`, it.title, shared("pipeline.prSel") === it.id,
+        () => { setShared("pipeline.prSel", it.id); go("prs", "review"); }, null,
+        it.meta?.avatar ? image(it.meta.avatar).size(16).flex_none().rounded_full() : div().size(16).flex_none().rounded_full().bg(NEUTRAL[700]))),
+      projects: () => [...names, "unsorted"].flatMap((n) => {
+        const open = scope === n;
+        const p = (sd.projects ?? []).find((x) => x.name === n);
+        const row = sub(`p-${projectSlug(n)}`, this.scopeName(n), open && (page === "overview" || n === "unsorted"), () => go(n, n === "unsorted" ? "board" : "overview"),
+          count(p?.needs ?? 0, (p?.needs ?? 0) > 0), this.scopeCircle(16, n), BACKDROP_TINT[this.backdropOf(n)] ?? "#ffffff");
+        if (!open || n === "unsorted") return [row];
+        return [row, ...[["board", "Board"], ...PROJECT_PAGES.filter(([k]) => k !== "overview")].map(([k, l]) =>
+          sub(`pp-${projectSlug(n)}-${k}`, l, page === k, () => go(n, k)).pl(54))];
+      }),
+      agents: () => [...agents].sort((a, b) => (a.status === "blocked" ? 0 : a.status === "working" ? 1 : 2) - (b.status === "blocked" ? 0 : b.status === "working" ? 1 : 2))
+        .map((a) => sub(`ag-${a.key}`, NAME(a), false, () => setShared("pipeline.sideOp", { op: "center", view: { agent: a }, at: Date.now() }),
+          a.status === "blocked" ? ui.dot(O.needs, 7) : a.status === "working" ? ui.dot(O.working, 7) : null,
+          div().size(18).flex_none().rounded_full().overflow_hidden().child(this.face(a, 18) ?? div()))),
     };
-    const board = (key, label, sub, needs, onClick) => {
-      const on = (key === "board" ? "all" : key) === scope;
-      // The board you're on: the bottom bar's selection, a grey box with a still wavy outline (drawn
-      // to the row's measured size).
-      const sz = on ? this.bdSelSz : null;
-      const row = h_flex().id(`bd-${projectSlug(key)}`).relative().min_h(compact ? 40 : 52).gap(10).items_center().rounded(R.md).cursor_pointer().min_w(0)
-        .when(on, (el) => el.bg(O.muted).on_size_change((size, cx) => {
-          const o = this.bdSelSz;
-          if (!o || Math.abs(o.w - size.width) > 0.5 || Math.abs(o.h - size.height) > 0.5) { this.bdSelSz = { w: size.width, h: size.height }; cx.notify(); }
-        }))
-        .when(!on, (el) => el.hover((st) => st.bg(O.hover)))
-        .when(Boolean(sz), (el) => el.child(wavyOutline(sz.w, sz.h, (BACKDROP_TINT[this.backdropOf(key)] ?? "#ffffff") + "d9", { r: 9, inset: 1.5, amp: 1.2, period: 10 })))
-        .on_click((_e, cx) => { onClick(); cx.notify(); })
-        .when(compact, (el) => el.justify_center().relative().child(dotOf(key))
-          .when(needs > 0, (e2) => e2.child(div().absolute().top(4).right(8).child(ui.dot(O.needs, 7)))))
-        .when(!compact, (el) => el.px(8).child(dotOf(key))
-          .child(v_flex().flex_1().min_w(0)
-            .child(div().truncate().text_size(T.base).font_medium().text_color(on ? O.fg : O.fg).child(label))
-            .when(Boolean(sub), (e2) => e2.child(div().truncate().text_size(T.xs).text_color(O.mutedFg).child(sub))))
-          .when(needs > 0, (e2) => e2.child(h_flex().h(20).min_w(20).px(6).flex_none().rounded_full().bg(O.needs + "26").items_center().justify_center()
-            .text_size(T.xs).font_semibold().text_color(O.needs).child(String(needs)))));
-      return row;
-    };
-    const wrap = (key, label, el) => (compact ? railTip(key, label, el) : el);
-    const queenLine = (p) => (p.state === "leading" ? `${p.queen ?? "Queen"} leading` : p.state === "paused" ? `${p.queen ?? "Queen"} paused` : "No queen running");
-    const projectRow = (p) => wrap(p.name, p.name, board(p.name, p.name.split(":")[0],
-      `${p.total ? `${p.done}/${p.total} done · ` : ""}${queenLine(p)}`, p.needs, () => this.goScope(p.name)));
-    return v_flex().id("sidebar").relative().when(own, (el) => el.w_full().rounded(18)).when(!own, (el) => el.w(248).border_r(1).border_color(O.border)).on_mouse_up("left", (_e, cx) => { if (this.drag) { this.drag = null; this.dragOver = null; cx.notify(); } }).flex_none().h_full().bg(O.rail).px(compact ? 6 : 8).py(10).gap(2).overflow_y_scrollbar()
-      // Right-click: choose what this panel shows.
-      .on_mouse_down("right", (e, cx) => { this.showMenu = { x: e.local_position?.x ?? 20, y: e.local_position?.y ?? 20 }; cx.notify(); })
-      .on_mouse_down("left", (_e, cx) => { if (this.showMenu) { this.showMenu = null; cx.notify(); } })
-      .child(this.spaceMark(compact))
-      .when(!compact, (el) => el.child(group("Boards", null)))
-      .child(wrap("home", "Home", board("home", "Home", "Your inbox: Slack, PRs, Linear, bots", 0, () => this.goScope("home"))))
-      .child(wrap("board", "All boards", board("board", "All boards", `${(side.projects ?? []).length} projects`, needCount, () => this.goScope("all"))))
-      .children(this.ordered("projects", Object.fromEntries((side.projects ?? []).map((p) => [p.name, () => projectRow(p)]))))
-      .child(wrap("unsorted", "No project", board("unsorted", "No project", loose ? `${loose} tickets` : "Nothing here", 0, () => this.goScope("unsorted"))))
-      .child(wrap("new", "New project", h_flex().id("bd-new").min_h(compact ? 40 : 44).gap(10).items_center().rounded(R.md).cursor_pointer()
-        .text_color(O.mutedFg).hover((st) => st.bg(O.hover).text_color(O.fg))
-        .on_click(() => openModal({ mod: "pipeline-board", kind: "dialog", frame: "none", width: 560, height: 440, props: { newHive: true } }))
-        .when(compact, (el) => el.justify_center()).when(!compact, (el) => el.px(8))
-        .child(div().size(28).flex_none().rounded_full().border(1).border_color(O.border).border_dashed().flex().items_center().justify_center().text_size(T.lg).child("+"))
-        .when(!compact, (el) => el.child(div().text_size(T.base).child("New project")))))
-      .child(div().flex_1().min_h(16))
-      .when(Boolean(this.showMenu) && own, (el) => el.child(this.showHereMenu(this.showMenu, scope, side)))
-      // The sidebar's own handle and drop zone (a panel showing Boards as a page has its own).
-      .when(props()?.part === "sidebar", (el) => el.on_mouse_up("left", (_e, cx) => { if (this.dropHere()) cx.notify(); })
-        .on_mouse_move((e, cx) => this.trackGrab(e, cx))
-        .on_hover((h, cx) => { if (!h && this.grabNear) { this.grabNear = 0; cx.notify(); } })
-        .child(this.grabHandle("Boards"))
-        .children([this.dropMark(), this.landedMark()].filter(Boolean)));
+    // Collapsed (the rail): each place's icon; hovering it opens a small menu of what's inside (the
+    // same rows as the open nav), so a sub-page is one click away without opening the panel.
+    if (compact) return v_flex().id("nav").size_full().items_center().gap(6).pt(14).overflow_y_scrollbar()
+      .children(PLACES.map(([key, label, icon, n, alert, onClick]) => HoverCard.new(`navm-${key}`).anchor("left_center").open_delay(120).close_delay(220)
+        .trigger(div().id(`nav-${key}`).size(46).relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
+          .when(place === key, (el) => el.bg("#ffffff1f")).when(place !== key, (el) => el.hover((st) => st.bg("#ffffff12")))
+          .on_click((_e, cx) => { onClick(); cx.notify(); })
+          .child(svg(`mods/${icon}.svg`).size(18).text_color(place === key ? "#ffffff" : "#ffffffb3"))
+          .when(n > 0, (el) => el.child(div().absolute().top(3).right(3).child(ui.dot(alert ? O.needs : "#ffffffaa", 7)))))
+        .content(v_flex().id(`navmc-${key}`).ml(8).w(260).max_h(420).p(6).gap(2).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg().overflow_y_scrollbar()
+          .child(h_flex().px(8).pt(4).pb(6).gap(8).items_center()
+            .child(div().flex_1().text_size(T.sm).font_semibold().text_color(O.fg).child(label))
+            .when(n > 0, (el) => el.child(count(n, alert))))
+          .children(inside[key]().map((r) => r.pl(10))))));
+
+    return v_flex().id("nav").size_full().px(8).pt(10).pb(10).gap(2).overflow_y_scrollbar().text_color(O.fg)
+      .child(this.spaceMark(false))
+      .child(div().h(8))
+      // Each place is an accordion: its heading opens or shuts its list (and goes there when opening).
+      // The place you're in starts open. Headings never look selected: the row inside does.
+      .children(PLACES.flatMap(([key, label, icon, n, alert, onClick]) => {
+        this.navOpen ??= new Set([place]);
+        if (this.navPlace !== place) { this.navPlace = place; this.navOpen.add(place); }
+        const open = this.navOpen.has(key);
+        const row = h_flex().id(`nav-${key}`).h(34).px(10).gap(10).items_center().rounded(R.md).cursor_pointer()
+          .hover((st) => st.bg("#ffffff0f"))
+          .on_click((_e, cx) => { if (open) this.navOpen.delete(key); else { this.navOpen.add(key); onClick(); } cx.notify(); })
+          .child(svg(`mods/${icon}.svg`).size(16).flex_none().text_color("#ffffffcc"))
+          .child(div().flex_1().text_size(T.base).font_semibold().text_color("#ffffffe6").child(label))
+          .when(n > 0, (el) => el.child(count(n, alert)))
+          .child(div().w(12).flex_none().text_size(T.xs).text_color("#ffffff80").child(open ? "▾" : "▸"));
+        return open ? [row, ...inside[key](), div().h(6)] : [row];
+      }))
+      .child(div().flex_1().min_h(16));
   }
 
   // What the left panel can show (right-click it): the boards, or a page or chat of the current board.
@@ -1429,14 +1431,12 @@ export default class PipelineBoard extends View {
     if (scope === "prs") {
       this.islandMenu = null;
       this.pickTab("reviews");
-      if (props()?.part === "main" && shared("pipeline.side.left")?.kind !== "prs") this.openSide("left", { kind: "prs" });
       return;
     }
     // Agents: the running and past agents in the left panel, the overview (then a session) in the centre.
     if (scope === "agents") {
       this.islandMenu = null;
       this.pickTab("bots");
-      if (props()?.part === "main") this.openSide("left", { kind: "agents" });
       return;
     }
     const proj = this.hiveNames().includes(scope);
@@ -1521,7 +1521,7 @@ export default class PipelineBoard extends View {
         .child(div().text_size(T.sm).font_medium().child(label))
         .when(key === "needs" && scopedNeeds > 0, (el) => el.tooltip(`${scopedNeeds} waiting on you`));
     };
-    const PLACE_ICON = { prs: "pr-review/icons/pr", home: "pipeline-board/icons/home", board: "pipeline-board/icons/board", projects: "pr-review/icons/project", agents: "pr-review/icons/service" };
+    const PLACE_ICON = { prs: "pr-review/icons/pr", home: "pipeline-board/icons/inbox", board: "pipeline-board/icons/board", projects: "pr-review/icons/project", agents: "pr-review/icons/service" };
     const thumb = (board, w = 44, h = 28) => {
       const bd = this.backdropOf(board);
       return this.backdropFill(bd, div().relative().w(w).h(h).flex_none().rounded(R.sm).overflow_hidden())
@@ -1529,7 +1529,7 @@ export default class PipelineBoard extends View {
           .child(svg(`mods/${PLACE_ICON[board]}.svg`).size(15).text_color("#ffffff"))));
     };
     // The four places: Home (you), Tickets (every ticket), Projects, Agents.
-    const boards = [["home", "Home", this.desk?.items?.length ?? 0], ["board", "Tickets", cards.filter((c) => c.phase !== "todo" && c.phase !== "shipped").length],
+    const boards = [["home", "Inbox", this.desk?.items?.length ?? 0], ["board", "Tickets", cards.filter((c) => c.phase !== "todo" && c.phase !== "shipped").length],
       ["prs", "PRs", prItems(this).length], ["projects", "Projects", names.length], ["agents", "Agents", (shared("pipeline.side")?.agents ?? []).filter((a) => a.role !== "shepherd").length]];
     const open = (id) => this.go(id === "board" ? "all" : id, id === "board" ? "board" : page);
     const row = ([id, label, n]) => h_flex().id(`isl-b-${projectSlug(id)}`).h(44).px(8).gap(10).items_center().rounded(R.md).cursor_pointer()
@@ -1646,7 +1646,6 @@ export default class PipelineBoard extends View {
     const sidebarBtn = div().id("isl-sidebar").size(36).flex_none().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
       .text_color(hidden ? O.fg : O.mutedFg).hover((st) => st.bg(O.hover).text_color(O.fg)).tooltip(hidden ? "Show the sidebar (⌘\\)" : "Close the sidebar (⌘\\)")
       .on_click((_e, cx) => { cx.stop_propagation(); this.islandMenu = null; toggleHive(); this.renderCx?.timer.after(50, (cx) => cx.notify()); })
-      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.islandMenu = "pick-left"; cx.notify(); })
       .child(svg("mods/workspace-chrome/panel-left.svg").size(16));
     // The main bar: the same buttons on every page.
     // The chat dock's button (right end of the page bar): closes the chat, or reopens the last one.
@@ -1855,6 +1854,8 @@ export default class PipelineBoard extends View {
   }
 
   openSide(side, view) {
+    // The left panel is the nav: nothing else opens there.
+    if (side === "left") return Promise.resolve();
     if (this.inPanel()) return this.askBoard("open", side, view);
     if (side === "right" && view.kind === "chat") return this.popChat(view.agent);
     const b = this.sideBlocks(view, side);
@@ -2027,6 +2028,7 @@ export default class PipelineBoard extends View {
   }
 
   async swapSlots(from, to) {
+    if (from === "left" || to === "left") return; // the left panel is the nav
     let a = this.slotView(from), b = this.slotView(to);
     // The centre always shows something, and never the boards overview: what would land there instead
     // is this board's Board page (so the move still happens).
@@ -2677,7 +2679,8 @@ export default class PipelineBoard extends View {
     // On Agents: which type of agent, a third dropdown after the page.
     const typed = page === "agents" || page === "bots", typesOpen = this.islandMenu === "atypes";
     const bview = this.boardViewOf(scope);
-    const pageName = page === "review" ? "To review" : page === "projects" ? "All projects" : page === "running" ? "Running & history" : page === "inbox" ? "Inbox" : page === "needs" ? "Needs you" : page === "board" ? "Board"
+    const pageName = page === "inbox" ? ({ slack: "Slack", prs: "PRs", linear: "Linear", bots: "Bots" }[shared("pipeline.deskFilter") ?? ""] ?? "All")
+      : page === "review" ? "To review" : page === "projects" ? "All projects" : page === "running" ? "Running & history" : page === "inbox" ? "Inbox" : page === "needs" ? "Needs you" : page === "board" ? "Board"
       : (PROJECT_PAGES.concat(ALL_PAGES).find(([k]) => k === page) ?? [null, title])[1];
     const switcher = h_flex().id("vh-scope").flex_none().gap(10).items_center().pl(4).pr(10).py(4).rounded_full().cursor_pointer()
       .when(open, (el) => el.bg(O.muted)).when(!open, (el) => el.hover((st) => st.bg(O.hover)))
@@ -2736,7 +2739,7 @@ export default class PipelineBoard extends View {
       .when(Boolean(right), (el) => el.child(right));
   }
 
-  scopeName(scope) { return scope === "prs" ? "PRs" : scope === "home" ? "Home" : scope === "projects" ? "Projects" : scope === "agents" ? "Agents" : scope === "all" ? "Tickets" : scope === "unsorted" ? "No project" : scope.split(":")[0]; }
+  scopeName(scope) { return scope === "prs" ? "PRs" : scope === "home" ? "Inbox" : scope === "projects" ? "Projects" : scope === "agents" ? "Agents" : scope === "all" ? "Tickets" : scope === "unsorted" ? "No project" : scope.split(":")[0]; }
 
   // The board you're in, as a circle: its backdrop (the round -dot picture: Herdr clips to rectangles)
   // with its initial; All boards shows layers, No project the backlog circle.
@@ -2748,7 +2751,7 @@ export default class PipelineBoard extends View {
       .when(!SOLIDS[bd], (el) => el.child(image(`mods/pipeline-board/backdrops/${bd}-dot.png`).absolute().top(0).left(0).size(size - 4)))
       .child(div().absolute().top(0).left(0).size_full().flex().items_center().justify_center()
         .text_size(size >= 40 ? T.lg : T.base).font_bold().text_color("#ffffff")
-        .when(scope === "home", (el) => el.child(svg("mods/pipeline-board/icons/home.svg").size(glyph).text_color("#ffffff")))
+        .when(scope === "home", (el) => el.child(svg("mods/pipeline-board/icons/inbox.svg").size(glyph).text_color("#ffffff")))
         .when(scope === "prs", (el) => el.child(svg("mods/pr-review/icons/pr.svg").size(glyph).text_color("#ffffff")))
         .when(scope === "projects", (el) => el.child(svg("mods/pr-review/icons/project.svg").size(glyph).text_color("#ffffff")))
         .when(scope === "agents", (el) => el.child(svg("mods/pr-review/icons/service.svg").size(glyph).text_color("#ffffff")))

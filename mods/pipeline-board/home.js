@@ -4,7 +4,7 @@
 // the centre is narrow). Done / Snooze / the quick actions run `desk act`, then refresh.
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Input } from "gpui-base";
-import { exec, home, setShared } from "herdr";
+import { exec, home, setShared, shared } from "herdr";
 import { O, T, R, MONO, JOB_COLOR } from "./look.js";
 import * as ui from "./ui.js";
 import { markdown } from "./md.js";
@@ -49,7 +49,7 @@ export function deskAct(view, args, cx) {
 export async function loadDesk(view, sync = false) {
   if (sync) await exec(DESK, ["sync"]).catch(() => null);
   const r = await exec(DESK, ["list"]).catch(() => null);
-  if (r?.code === 0) { try { view.desk = JSON.parse(r.stdout); setShared("pipeline.deskPrs", view.desk.items.filter((i) => i.source === "prs")); } catch {} }
+  if (r?.code === 0) { try { view.desk = JSON.parse(r.stdout); setShared("pipeline.deskPrs", view.desk.items.filter((i) => i.source === "prs")); setShared("pipeline.deskCount", view.desk.items.length); } catch {} }
 }
 
 // The person when there's a picture (a PR's GitHub author), with the source as a small badge; else the source.
@@ -67,7 +67,7 @@ const glyph = (source, size = 22) => {
 
 export function homeInbox(view, cx) {
   const data = view.desk ?? { items: [], sources: {} };
-  const filter = view.deskFilter ?? "";
+  const filter = shared("pipeline.deskFilter") ?? view.deskFilter ?? "";
   const items = data.items.filter((i) => !filter || i.source === filter);
   const sel = items.find((i) => i.id === view.deskSel) ?? null;
   const narrow = (view.mainSize?.width ?? 1200) < 900;
@@ -106,7 +106,7 @@ export function homeInbox(view, cx) {
       const n = data.items.filter((i) => !k || i.source === k).length;
       return h_flex().id(`dkf-${k || "all"}`).h(28).px(10).gap(6).items_center().rounded_full().cursor_pointer()
         .bg(filter === k ? O.fg : NEUTRAL[900] + "cc").text_color(filter === k ? NEUTRAL[950] : O.fg).text_size(T.sm).font_medium()
-        .on_click((_e, cx) => { view.deskFilter = k; cx.notify(); })
+        .on_click((_e, cx) => { view.deskFilter = k; setShared("pipeline.deskFilter", k); cx.notify(); })
         .child(l).when(n > 0, (el) => el.child(div().text_size(T.xs).opacity(0.7).child(String(n))));
     })))
     .children(status)

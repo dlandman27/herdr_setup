@@ -216,3 +216,20 @@ if hive and (hive.get("min") != 30 or hive.get("max") != 600):
     hive["min"] = 30
     json.dump(d, open(p, "w"), indent=2)
     print("  pipeline layout: sidebar drags shut")
+
+# The left panel is the app's navigation: flat on the backdrop (no card), always the nav (never a page
+# or a chat), with its three stops: closed, the icon rail (76) and open (268).
+card = find(d, "hive-card")
+if card and any(k in card for k in ("background", "border", "shadow")):
+    for k in ("background", "border", "shadow"):
+        card.pop(k, None)
+    bar, body = find(d, "hive-bar"), find(d, "hive-body")
+    if bar: bar["hidden"] = True
+    if body:
+        body["hidden"] = False
+        body["content"] = {"mod": "pipeline-board", "props": {"part": "sidebar"}}
+    hive = find(d, "hive")
+    hive["size"] = {"px": 268}
+    hive["snap"] = {"stops": [76, 268], "close_below": 50}
+    json.dump(d, open(p, "w"), indent=2)
+    print("  pipeline layout: left panel is the nav")
