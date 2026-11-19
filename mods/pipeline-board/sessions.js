@@ -443,13 +443,16 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
   const pending = view.sessImages ?? [];
   if (cx && s.cwd && !view.cmds?.[s.cwd]) view.cmdTimer = cx.timer.after(0, (cx) => loadCommands(view, s.cwd, cx));
   const typed = view.sessReply?.value?.() ?? "";
-  const matches = commandMatches(view, s.cwd, typed);
+  // Escape hides the menu until the text changes; the selection resets when it does.
+  if (view.cmdFor !== typed) { view.cmdFor = typed; view.cmdSel = 0; view.cmdHide = false; }
+  const matches = view.cmdHide ? null : commandMatches(view, s.cwd, typed);
+  const sel = Math.min(view.cmdSel ?? 0, Math.max(0, (matches?.length ?? 1) - 1));
   const complete = (c) => { view.sessReply.set_value?.(`${c.name} `); view.sessReply.focus?.(); };
   const send = (cx) => {
     const text = (view.sessReply?.value?.() ?? "").trim();
     // Enter on a half-typed /command picks the top match instead of sending it.
-    const m = commandMatches(view, s.cwd, text);
-    if (m?.length && !m.some((c) => c.name === text)) { complete(m[0]); cx.notify(); return; }
+    const m = view.cmdHide ? null : commandMatches(view, s.cwd, text);
+    if (m?.length && !m.some((c) => c.name === text)) { complete(m[Math.min(view.cmdSel ?? 0, m.length - 1)]); cx.notify(); return; }
     if ((!text && !pending.length) || elsewhere) return;
     view.sessReply.set_value?.("");
     view.sessImages = [];
@@ -469,12 +472,23 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
     .when(!matches.length, (el) => el.child(div().px(8).py(6).text_size(T.sm).text_color(O.mutedFg)
       .child(view.cmds?.[s.cwd]?.loading ? "Reading this folder's commands…" : "No command matches")))
     .children(matches.map((c, j) => h_flex().id(`ss-cmd-${j}`).h(34).px(8).gap(10).items_center().rounded(R.md).cursor_pointer()
-      .when(j === 0, (el) => el.bg(O.muted)).hover((st) => st.bg(O.hover))
+      .when(j === sel, (el) => el.bg(O.muted)).when(j !== sel, (el) => el.hover((st) => st.bg(O.hover)))
       .on_click((_e, cx) => { complete(c); cx.notify(); })
       .child(div().flex_none().font_family(MONO).text_size(T.sm).text_color(O.fg).child(c.name))
       .when(Boolean(c.hint), (el) => el.child(div().flex_none().font_family(MONO).text_size(T.xs).text_color(O.passive).child(c.hint)))
       .child(div().flex_1().min_w(0).truncate().text_size(T.xs).text_color(O.mutedFg).child(c.desc ?? ""))));
-  const composer = isSub ? null : v_flex().id("ss-compose-card").flex_none().rounded(R.lg).bg(NEUTRAL[900] + "f2").border(1).border_color(O.cardEdge)
+  const cmdKey = (k, cx) => {
+    const n = matches?.length ?? 0;
+    if (!n) return;
+    if (k === "up") view.cmdSel = (sel - 1 + n) % n;
+    else if (k === "down") view.cmdSel = (sel + 1) % n;
+    else if (k === "tab") complete(matches[sel]);
+    else if (k === "escape") view.cmdHide = true;
+    cx.notify();
+  };
+  const composer = isSub ? null : ["up", "down", "tab", "escape"].reduce((el, k) => el.on_action(`hive_cmd_${k}`, (_e, cx) => cmdKey(k, cx)),
+    v_flex().id("ss-compose-card").flex_none().rounded(R.lg).bg(NEUTRAL[900] + "f2").border(1).border_color(O.cardEdge)
+      .key_context(matches?.length ? "HiveCmdList" : "HiveCompose"))
     .children([cmdMenu, tray].filter(Boolean))
     .child(h_flex().id("ss-compose").gap(10).items_end().p(10)
     // Attach: pick images from the Mac (a paste works too).

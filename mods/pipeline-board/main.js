@@ -351,6 +351,11 @@ function wavyOutline(w, h, color, opts = {}) {
 
 // A text box that wraps long lines and grows with them (min..max rows); Enter in a box with onSend sends
 // (Shift+Enter is a new line).
+// The / menu's keys: a Textarea binds up, down, tab and escape itself and a binding beats on_key_down, so
+// the menu adds its own bindings at the same depth (later wins), live only while the menu shows
+// (the composer's key context is "HiveCmdList" then).
+const CMD_KEYS = ["up", "down", "tab", "escape"].map((k) => ({ keystroke: k, action: `hive_cmd_${k}`, context: "HiveCmdList > Input" }));
+
 function wrapBox(placeholder, min = 1, max = 8, onSend = null, onPasteImage = null) {
   const box = TextareaState.new({ placeholder, rows: min });
   box.set_auto_grow(min, max);
@@ -370,7 +375,7 @@ function wrapBox(placeholder, min = 1, max = 8, onSend = null, onPasteImage = nu
 export default class PipelineBoard extends View {
   init(_props, cx) {
     // A session beside the page (the right panel): its reply box, before the copies that return early.
-    if (props()?.part === "session") { this.sessReply = wrapBox("Message this session (Enter to send)…", 1, 8, (cx) => this.sessSend?.(cx), (cx) => this.sessPaste?.(cx)); this.trScroll = ScrollHandle.new(); }
+    if (props()?.part === "session") { this.sessReply = wrapBox("Message this session (Enter to send)…", 1, 8, (cx) => this.sessSend?.(cx), (cx) => this.sessPaste?.(cx)); this.trScroll = ScrollHandle.new(); cx.bind_keys(CMD_KEYS); }
     // A bot's side panel (beside its chat tab): its ticket, crew and history, from the ledger.
     if (props()?.agentPanel) {
       this.ap = props().agentPanel;
@@ -473,6 +478,7 @@ export default class PipelineBoard extends View {
     this.impSearch.on("change", (_e, cx) => cx.notify());
     this.sessSearch = InputState.new({ placeholder: "Search sessions: title, folder, last message…" });
     this.sessReply = wrapBox("Message this session (Enter to send)…", 1, 8, (cx) => this.sessSend?.(cx), (cx) => this.sessPaste?.(cx));
+    cx.bind_keys(CMD_KEYS);
     this.trScroll ??= ScrollHandle.new();
     // Home's inbox: the main board syncs every source once a minute (desk sync), then reads the list.
     if (props()?.part === "main") {
