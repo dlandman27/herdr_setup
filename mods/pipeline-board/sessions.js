@@ -542,11 +542,12 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
   const iconBtn = (bid, icon, tip, onClick) => div().id(bid).size(32).flex_none().rounded_full().flex().items_center().justify_center()
     .cursor_pointer().text_color(O.mutedFg).hover((st) => st.bg(O.hover).text_color(O.fg)).tooltip(tip)
     .on_click((_e, cx) => onClick(cx)).child(svg(icon).size(15));
-  const canSend = !busy && !elsewhere;
+  // Nothing typed and no picture waiting: Send is disabled.
+  const canSend = !busy && !elsewhere && (typed.trim().length > 0 || pending.length > 0);
   const sendBtn = squiggled(h_flex().id("ss-send").h(32).px(14).gap(6).items_center().rounded_full().flex_none()
     .bg(EMBER + (focused ? "26" : "1a")).text_size(T.sm).font_semibold().text_color(isLight() ? "#92400e" : "#fcd34d")
     .when(canSend, (el) => el.cursor_pointer().hover((st) => st.bg(EMBER + "4d")).on_click((_e, cx) => send(cx)))
-    .when(!canSend, (el) => el.opacity(0.6))
+    .when(!canSend, (el) => el.opacity(0.4).cursor_default())
     .child(div().child(busy ? "Starting…" : "Send"))
     .child(svg("mods/pipeline-board/icons/arrow-up.svg").size(13)), "send", view.bubSz, EMBER + "d9", { r: 16, amp: 1, period: 14 });
   const card = v_flex().id("ss-compose-card").flex_none().rounded(R.lg)
