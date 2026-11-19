@@ -1255,7 +1255,7 @@ export default class PipelineBoard extends View {
     return v_flex().id("nav").size_full().px(8).pt(10).pb(10).gap(2).overflow_y_scrollbar().text_color(O.fg)
       .child(this.spaceMark(false))
       .child(div().h(8))
-      // Each place is an accordion: its heading opens or shuts its list (and goes there when opening).
+      // Each place is an accordion: its heading only opens or shuts its list; the rows inside go places.
       // The place you're in starts open. Headings never look selected: the row inside does.
       .children(PLACES.flatMap(([key, label, icon, n, alert, onClick]) => {
         this.navOpen ??= new Set([place]);
@@ -1263,7 +1263,7 @@ export default class PipelineBoard extends View {
         const open = this.navOpen.has(key);
         const row = h_flex().id(`nav-${key}`).h(34).px(10).gap(10).items_center().rounded(R.md).cursor_pointer()
           .hover((st) => st.bg("#ffffff0f"))
-          .on_click((_e, cx) => { if (open) this.navOpen.delete(key); else { this.navOpen.add(key); onClick(); } cx.notify(); })
+          .on_click((_e, cx) => { if (open) this.navOpen.delete(key); else this.navOpen.add(key); cx.notify(); })
           .child(svg(`mods/${icon}.svg`).size(16).flex_none().text_color("#ffffffcc"))
           .child(div().flex_1().text_size(T.base).font_semibold().text_color("#ffffffe6").child(label))
           .when(n > 0, (el) => el.child(count(n, alert)))
