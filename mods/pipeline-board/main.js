@@ -1450,14 +1450,25 @@ export default class PipelineBoard extends View {
   }
 
   // An agent from the sidebar or strip: a queen opens in her tab (with her panel), a bot's session on the dashboard.
+  // A pipeline bot's Claude Code session: the ticket ledger keeps one per role, a project its queen's.
+  sessionOf(a) {
+    if (a.role === "queen") return this.plans[a.project]?.lead_session ?? null;
+    return this.tickets.find((k) => k.id === a.ticket)?.sessions?.[a.role] ?? null;
+  }
+
+  // An agent opens like any Claude Code session (the Agents look): running, its live chat in the centre
+  // under the session header; not running, its conversation on Agents. (A queen with no session yet is
+  // started; a bot with none falls back to its chat tab.)
   openAgent(a, side, cx) {
-    // Where it was clicked: from a side panel's page, in that panel; from the main view, in the centre
-    // (in place of the page, the bottom bar still under it).
     const addr = a.role === "queen" ? side?.projects?.find((p) => p.name === a.project)?.lead ?? a.addr : a.addr;
+    const sess = this.sessionOf(a);
+    const title = `${NAME(a)} · ${a.ticket ?? (a.project ?? "").split(":")[0] ?? JOB(a.role)}`;
+    const as = sess?.id ? { ...a, addr, key: `sess-${sess.id}`, session: sess.id, who: title, cwd: sess.cwd } : { ...a, addr };
     if (addr && liveBots().has(addr)) {
-      if (props()?.part === "pane" && props()?.side) return this.openSide(props().side, { kind: "chat", agent: { ...a, addr } });
-      return this.openCenter({ ...a, addr });
+      if (props()?.part === "pane" && props()?.side) return this.openSide(props().side, { kind: "chat", agent: as });
+      return this.openCenter(as);
     }
+    if (sess?.id) { openSession({ id: sess.id, title }); return this.go("agents", "running"); }
     if (a.role === "queen") return this.openQueen(a.project, cx, addr, a.queen);
     this.openChatTab(a, cx);
   }
@@ -2151,8 +2162,17 @@ export default class PipelineBoard extends View {
 
   // An agent's session in the centre: the layout's "agent" view (its header, its chat or terminal, and
   // the bottom bar), shown in place of the board. Any page or ⌘[ goes back to the board.
+  // A bot with a known session draws with the session header wherever it opens.
+  withSession(a) {
+    if (!a || String(a.key ?? "").startsWith("sess-")) return a;
+    const sess = this.tickets ? this.sessionOf(a) : null;
+    if (!sess?.id) return a;
+    return { ...a, key: `sess-${sess.id}`, session: sess.id, cwd: sess.cwd, who: `${NAME(a)} · ${a.ticket ?? (a.project ?? "").split(":")[0] ?? JOB(a.role)}` };
+  }
+
   openCenter(a, mode = "chat") {
     if (this.inPanel()) return this.askBoard("center", mode, { agent: a });
+    a = this.withSession(a);
     setShared("pipeline.center", { kind: mode === "terminal" ? "terminal" : "chat", agent: a });
     return editLayout((tree) => {
       const head = findNode(tree, "agent-head"), body = findNode(tree, "agent-chat");
@@ -2167,6 +2187,7 @@ export default class PipelineBoard extends View {
   // block, its header, and the board's backdrop behind it. Drag the dock's edge to resize it.
   popChat(a, { wide = false } = {}) {
     if (this.inPanel()) return this.askBoard("chat", wide ? "wide" : "right", { agent: a });
+    a = this.withSession(a);
     setShared("pipeline.chatPopout", { addr: a.addr, agent: a });
     setShared("pipeline.lastChat", a);
     setShared("pipeline.side.right", { kind: "chat", agent: a });
