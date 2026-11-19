@@ -544,6 +544,20 @@ def parse_commands(text):
         out.append({"name": "/" + n, **info.get(n, {"desc": "", "hint": ""})})
     return sorted(out, key=lambda c: c["name"])
 
+# Claude Code's own interactive commands: a headless start doesn't list these (they only exist in the
+# terminal), so /exit never showed in the board's / menu. Added to every folder's list.
+BUILTIN_COMMANDS = {
+    "/exit": "End the session", "/clear": "Start a new conversation", "/compact": "Summarise the conversation to free context",
+    "/resume": "Pick up an earlier session", "/model": "Change the model", "/status": "Version, account and connections",
+    "/permissions": "Tools and what they can do", "/memory": "Edit memory files", "/hooks": "Hooks that run around tool calls",
+    "/config": "Settings", "/context": "What's using the context window", "/help": "Help and commands", "/rewind": "Go back to an earlier point",
+    "/add-dir": "Let Claude read another folder", "/agents": "Manage subagents", "/mcp": "MCP servers", "/usage": "Plan limits and usage",
+}
+
+def with_builtins(found):
+    have = {c["name"] for c in found}
+    return sorted(found + [{"name": n, "desc": d, "hint": ""} for n, d in BUILTIN_COMMANDS.items() if n not in have], key=lambda c: c["name"])
+
 def cmd_commands(args):
     """The / commands a session in a folder can use: desk commands <cwd>. Read from a headless start
     (a local /usage, so no model turn) and cached per folder for 6 hours. Untrusted folders get []."""
@@ -554,7 +568,7 @@ def cmd_commands(args):
     cache = read_json(cache_path, {})
     hit = cache.get(cwd)
     if hit and time.time() - hit.get("at", 0) < 6 * 3600:
-        print(json.dumps(hit["list"])); return
+        print(json.dumps(with_builtins(hit["list"]))); return
     trusted = (read_json(os.path.expanduser("~/.claude.json"), {}).get("projects") or {}).get(cwd, {}).get("hasTrustDialogAccepted") is True
     found = []
     if trusted and os.path.isdir(cwd):
@@ -568,7 +582,7 @@ def cmd_commands(args):
     if found:
         cache[cwd] = {"at": time.time(), "list": found}
         write_json(cache_path, cache)
-    print(json.dumps(found))
+    print(json.dumps(with_builtins(found)))
 
 COMMANDS_EXTRA = {"slack-via-claude": cmd_slack_via_claude, "sessions": cmd_sessions, "transcript": cmd_transcript, "subagents": cmd_subagents, "commands": cmd_commands}
 SOURCES["prs"] = src_prs

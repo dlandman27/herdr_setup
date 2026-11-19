@@ -106,3 +106,13 @@ export function railed(el, key, sizes, color) {
     })
     .when(Boolean(sz), (e) => e.child(div().absolute().top(0).left(2).child(wavyLine(sz.h, color, { amp: 2, period: 14, width: 1.5 }))));
 }
+
+// "Working…": three little squiggle dots (a filled dot in a wavy ring), each breathing and rocking on
+// its own beat so they ripple rather than blink together.
+export function squiggleDots(color) {
+  const dot = (i) => div().relative().size(16).flex().items_center().justify_center()
+    .loop("opacity", { from: 0.3, to: 1, period: 900 + i * 180 })
+    .child(div().size(6).rounded_full().bg(color))
+    .child(wavyOutline(16, 16, color + "cc", { r: 8, inset: 2, amp: 0.9, period: 6, width: 1.5, sway: 600 + i * 140 }));
+  return div().flex().items_center().gap(4).child(dot(0)).child(dot(1)).child(dot(2));
+}

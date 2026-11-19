@@ -9,7 +9,7 @@ import { O, T, R, MONO, N as NEUTRAL, isLight } from "./look.js";
 import * as ui from "./ui.js";
 import { DESK } from "./home.js";
 import { markdown } from "./md.js";
-import { wavyOutline, squiggled, railed } from "./squiggle.js";
+import { wavyOutline, squiggled, railed, squiggleDots } from "./squiggle.js";
 
 function ago(iso) {
   if (!iso) return "";
@@ -388,6 +388,9 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
     else items.push(m);
   }
   const busy = view.sessBusy === id;
+  const tail = items[items.length - 1];
+  const working = Boolean(s.active || herdrTerm(id)) && !isSub && Boolean(tail) && !view.tr?.loading
+    && (Boolean(tail.tools) || Boolean(tail.pending) || (tail.role === "user" && tail.kind !== "command"));
   // The card's top bar: ‹ back, the title with its folder · branch · when under it, and the state or
   // Continue on the right. (Folder only; the full path on hover.)
   const header = v_flex().flex_none().gap(6).px(8).pt(6).pb(12).border_b(1).border_color(O.border)
@@ -598,7 +601,10 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
       .when(Boolean(view.tr?.error) && Boolean(view.newChats?.has(id)), (el) => el.child(div().text_size(T.base).text_color(O.mutedFg).child("A new chat. Say something below to start.")))
       .when(all.length > shown, (el) => el.child(h_flex().w_full().justify_center()
         .child(chip("tm-earlier", `↑ Load earlier · ${all.length - shown} more`, NAV, () => { view.trShow[id] = shown + 80; }))))
-      .children(items.map(bubble)))
+      .children(items.map(bubble))
+      // Working but hasn't said anything yet: the session is running and its last word isn't a reply
+      // (your message, a tool call, something just sent). Squiggly dots under the thread.
+      .when(working, (el) => el.child(h_flex().id("tm-working").pl(2).pt(2).child(squiggleDots(MORE)))))
       .when((view.trUp ?? 0) > 400 && Boolean(view.trScroll), (el) => el.child(div().absolute().left(0).right(0).bottom(14).flex().justify_center()
         .child(squiggled(h_flex().id("tr-latest").h(30).px(14).gap(6).items_center().rounded_full().cursor_pointer().bg(NEUTRAL[900])
           .shadow_lg().text_size(T.sm).text_color(MORE).hover((st) => st.bg(NEUTRAL[800]))
