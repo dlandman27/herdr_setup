@@ -1214,12 +1214,15 @@ export default class PipelineBoard extends View {
       .when(Boolean(lead), (el) => el.child(lead))
       .child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(on ? "#ffffff" : "#ffffffcc").child(label))
       .when(Boolean(right), (el) => el.child(right));
+    const ico = (path) => svg(`mods/${path}.svg`).size(15).flex_none().text_color("#ffffffb3");
+    const INBOX_ICON = { "": "pipeline-board/icons/inbox", slack: "pipeline-board/icons/slack", prs: "pr-review/icons/pr", linear: "pr-review/icons/linear", bots: "pr-review/icons/service" };
     const inside = {
       home: () => [["", "All"], ["slack", "Slack"], ["prs", "PRs"], ["linear", "Linear"], ["bots", "Bots"]].map(([k, l]) =>
         sub(`in-${k || "all"}`, l, scope === "home" && (shared("pipeline.deskFilter") ?? "") === k,
-          () => { setShared("pipeline.deskFilter", k); go("home", "inbox"); })),
+          () => { setShared("pipeline.deskFilter", k); go("home", "inbox"); }, null, ico(INBOX_ICON[k]))),
       tickets: () => [["needs", "Needs you"], ["board", "Board"], ...ALL_PAGES].map(([k, l]) =>
-        sub(`t-${k}`, l, scope === "all" && page === k, () => go("all", k), k === "needs" ? count(sd.needCount ?? 0, (sd.needCount ?? 0) > 0) : null)),
+        sub(`t-${k}`, l, scope === "all" && page === k, () => go("all", k), k === "needs" ? count(sd.needCount ?? 0, (sd.needCount ?? 0) > 0) : null,
+          ico(PAGE_ICONS[k] ?? "pr-review/icons/project"))),
       prs: () => prs.slice(0, 20).map((it) => sub(`pr-${it.id}`, it.title, shared("pipeline.prSel") === it.id,
         () => { setShared("pipeline.prSel", it.id); go("prs", "review"); }, null,
         it.meta?.avatar ? image(it.meta.avatar).size(16).flex_none().rounded_full() : div().size(16).flex_none().rounded_full().bg(NEUTRAL[700]))),
@@ -1230,7 +1233,7 @@ export default class PipelineBoard extends View {
           count(p?.needs ?? 0, (p?.needs ?? 0) > 0), this.scopeCircle(16, n), BACKDROP_TINT[this.backdropOf(n)] ?? "#ffffff");
         if (!open || n === "unsorted") return [row];
         return [row, ...[["board", "Board"], ...PROJECT_PAGES.filter(([k]) => k !== "overview")].map(([k, l]) =>
-          sub(`pp-${projectSlug(n)}-${k}`, l, page === k, () => go(n, k)).pl(54))];
+          sub(`pp-${projectSlug(n)}-${k}`, l, page === k, () => go(n, k), null, ico(PAGE_ICONS[k] ?? "pr-review/icons/project")).pl(48))];
       }),
       agents: () => [...agents].sort((a, b) => (a.status === "blocked" ? 0 : a.status === "working" ? 1 : 2) - (b.status === "blocked" ? 0 : b.status === "working" ? 1 : 2))
         .map((a) => sub(`ag-${a.key}`, NAME(a), false, () => setShared("pipeline.sideOp", { op: "center", view: { agent: a }, at: Date.now() }),
