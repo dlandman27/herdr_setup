@@ -466,7 +466,8 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
       .children(m.images.map((src, j) => { const fc = TOOLS; return squiggled(div().id(`tmi-${i}-${j}`).p(7).rounded(R.lg)
         .bg(fc + "14").cursor_pointer().tooltip("Open the full picture")
         .on_click(() => exec("open", [`${home()}/.config/herdr-app/${src}`]))
-        .child(div().rounded(R.md).overflow_hidden().child(image(src).max_w(pane ? 260 : 420).max_h(pane ? 200 : 300))),
+        // Full width, cut off at the max height: a long screenshot shows its top instead of shrinking to a sliver.
+        .child(div().max_h(pane ? 200 : 300).rounded(R.md).overflow_hidden().child(image(src).w(pane ? 260 : 420))),
         `img-${key}-${j}`, view.bubSz, fc + "99", { r: 14, amp: 1.2, period: 12 }); })) : null;
     const msg = m.role === "user"
       // (min_w 0: a bubble narrower than its text wraps it instead of running off the panel.)
@@ -510,7 +511,7 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
   view.sessPaste = (cx) => pasteImage(view, cx);
   const tray = !pending.length ? null : h_flex().id("ss-imgs").flex_none().gap(8).flex_wrap().px(10).pt(10)
     .children(pending.map((p, j) => squiggled(div().id(`ss-img-${j}`).p(6).rounded(R.lg).bg(TOOLS + "14")
-      .child(div().rounded(R.md).overflow_hidden().child(image(p.rel).max_w(120).max_h(90)))
+      .child(div().max_h(90).rounded(R.md).overflow_hidden().child(image(p.rel).w(120)))
       .child(div().id(`ss-img-x-${j}`).absolute().top(4).right(4).size(20).rounded_full().flex().items_center().justify_center().cursor_pointer()
         .bg("#000000a0").text_color("#ffffff").tooltip("Remove")
         .on_click((_e, cx) => { view.sessImages = pending.filter((_, k) => k !== j); cx.notify(); })
