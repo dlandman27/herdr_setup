@@ -9,7 +9,7 @@ import { O, T, R, MONO, N as NEUTRAL } from "./look.js";
 import * as ui from "./ui.js";
 import { DESK } from "./home.js";
 import { markdown } from "./md.js";
-import { wavyOutline } from "./squiggle.js";
+import { wavyOutline, squiggled, railed } from "./squiggle.js";
 
 function ago(iso) {
   if (!iso) return "";
@@ -309,7 +309,23 @@ function commandMatches(view, cwd, text) {
   return hits.map((x) => x.c).slice(0, 8);
 }
 
+// The chat's playful colours: tool calls lagoon, more/latest sky, moving around (earlier, subagents) plum.
+const TOOLS = "#34d3c4", MORE = "#7dd3fc", NAV = "#c084fc";
+// Each tool's icon (a run of tool calls shows the kinds it used; each call its own).
+const TOOL_ICON = { Bash: "workspace-chrome/terminal", BashOutput: "workspace-chrome/terminal", Read: "workspace-chrome/file-text",
+  Edit: "workspace-chrome/square-pen", MultiEdit: "workspace-chrome/square-pen", Write: "workspace-chrome/square-pen", NotebookEdit: "workspace-chrome/square-pen",
+  Grep: "workspace-chrome/search", Glob: "workspace-chrome/files", ToolSearch: "workspace-chrome/search", WebSearch: "workspace-chrome/search",
+  WebFetch: "workspace-chrome/layers", Agent: "pipeline-board/icons/bot", Task: "pipeline-board/icons/bot", Skill: "workspace-chrome/layers",
+  TodoWrite: "workspace-chrome/circle-check", SendMessage: "pipeline-board/icons/slack", Artifact: "workspace-chrome/monitor" };
+const toolOf = (line) => {
+  const m = /^⚙ ([^:]+):\s?(.*)$/.exec(line) ?? [null, "", line.replace(/^⚙ /, "")];
+  const name = m[1].trim();
+  const icon = TOOL_ICON[name] ?? (name.startsWith("mcp__") ? "workspace-chrome/server" : "workspace-chrome/settings");
+  return { name: name.startsWith("mcp__") ? name.split("__").slice(1).join(" · ") : name, what: m[2], icon };
+};
+
 export function transcriptPage(view, cx, id, { pane = false } = {}) {
+  view.bubSz ??= {}; // squiggles' measured sizes
   const s = (view.sessions ?? []).find((x) => x.id === id) ?? view.tr?.data?.session ?? { id, title: "Session" };
   // Load on open; an active session refreshes every 5 s while it's shown.
   const every = Date.now() - (view.trFast ?? 0) < 120000 ? 1500 : 5000;
@@ -329,12 +345,13 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
         .on_click(() => { const p = (view.sessions ?? []).find((x) => x.id === id.split("/")[0]); openSession(p ?? { id: id.split("/")[0], title: "Parent session" }); })
         .child("↑ Parent session"))
     : subs.length ? v_flex().id("ss-subs").flex_none().px(8).py(6).gap(4).border_b(1).border_color(O.border)
-      .child(h_flex().id("ss-subs-h").gap(8).items_center().cursor_pointer().text_size(T.sm).text_color(O.mutedFg).hover((st) => st.text_color(O.fg))
+      .child(h_flex().child(squiggled(h_flex().id("ss-subs-h").h(26).px(12).gap(8).items_center().rounded_full().cursor_pointer().bg(NAV + "14")
+        .text_size(T.sm).text_color(NAV).hover((st) => st.bg(NAV + "2b"))
         .on_click((_e, cx) => { view.subsOpen = !subOpen; cx.notify(); })
+        .child(div().child(`🤖 ${subs.length} subagent${subs.length === 1 ? "" : "s"}`))
         .child(div().child(subOpen ? "▾" : "▸"))
-        .child(div().child(`${subs.length} subagent${subs.length === 1 ? "" : "s"}`))
         .when(subs.some((x) => x.active), (el) => el.child(h_flex().gap(5).items_center().child(div().size(6).rounded_full().bg(O.ready))
-          .child(div().text_color(O.ready).child(`${subs.filter((x) => x.active).length} running`)))))
+          .child(div().text_color(O.ready).child(`${subs.filter((x) => x.active).length} running`)))), "subs", view.bubSz, NAV + "b3", { r: 13, amp: 1, period: 10 })))
       .when(subOpen, (el) => el.children(subs.map((x) => h_flex().id(`sub-${x.id}`).gap(10).items_center().px(6).py(5).rounded(R.md).cursor_pointer()
         .hover((st) => st.bg(NEUTRAL[800]))
         .on_click(() => openSession({ id: x.id, title: x.title, active: x.active }))
@@ -398,21 +415,32 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
     if (!long || view.trOpen.has(key)) return { text, more: false };
     return { text: lines.slice(0, 14).join("\n").slice(0, 900) + "…", more: true };
   };
-  const moreBtn = (key) => div().id(`tmm-${key}`).pt(4).text_size(T.sm).text_color(O.working).cursor_pointer().hover((st) => st.text_color(O.fg))
-    .on_click((_e, cx) => { view.trOpen.add(key); cx.notify(); }).child("Show more");
+  // The playful bits around the messages: squiggle chips in their own colours.
+  const chip = (id, label, color, onClick, key = id) => squiggled(h_flex().id(id).h(26).px(12).gap(6).items_center().rounded_full().cursor_pointer()
+    .bg(color + "14").text_size(T.sm).text_color(color).hover((st) => st.bg(color + "2b"))
+    .on_click((_e, cx) => { onClick(cx); cx.notify(); }).child(label), `chip-${key}`, view.bubSz, color + "b3", { r: 13, amp: 1, period: 10 });
+  const moreBtn = (key) => div().pt(6).child(chip(`tmm-${key}`, "Show more ↓", MORE, () => view.trOpen.add(key), `more-${key}`));
   view.bubSz ??= {};
   // Your messages are always ember (the live chat's squiggle too), whatever backdrop Agents wears: a
   // pale backdrop like slate made them read as white.
   const tint = "#f59e0b";
   const bubble = (m, i) => {
     const key = `${id}-${i}`;
+    // A run of tool calls: a little squiggle chip (lagoon); open, its calls hang off a wavy rail.
     if (m.tools) {
       const open = view.trOpen.has(key);
-      return v_flex().id(`tm-${i}`).gap(2)
-        .child(h_flex().id(`tmt-${i}`).gap(6).items_center().px(4).cursor_pointer().text_size(T.xs).font_family(MONO).text_color(O.passive).hover((st) => st.text_color(O.mutedFg))
+      return v_flex().id(`tm-${i}`).gap(6).items_start()
+        .child(squiggled(h_flex().id(`tmt-${i}`).h(26).px(12).gap(6).items_center().rounded_full().cursor_pointer().bg(TOOLS + "14")
+          .text_size(T.xs).font_family(MONO).text_color(TOOLS).hover((st) => st.bg(TOOLS + "2b"))
           .on_click((_e, cx) => { if (open) view.trOpen.delete(key); else view.trOpen.add(key); cx.notify(); })
-          .child(open ? "▾" : "▸").child(`⚙ ${m.tools.length} tool call${m.tools.length === 1 ? "" : "s"}`))
-        .when(open, (el) => el.children(m.tools.map((l, j) => div().id(`tml-${i}-${j}`).pl(18).truncate().font_family(MONO).text_size(T.xs).text_color(O.passive).child(l.replace(/^⚙ /, "")))));
+          .children([...new Set(m.tools.map((l) => toolOf(l).icon))].slice(0, 5).map((ic) => svg(`mods/${ic}.svg`).size(12).flex_none().text_color(TOOLS)))
+          .child(`${m.tools.length} tool call${m.tools.length === 1 ? "" : "s"}`).child(open ? "▾" : "▸"), `tc-${key}`, view.bubSz, TOOLS + "b3", { r: 13, amp: 1, period: 10 }))
+        .when(open, (el) => el.child(railed(v_flex().id(`tmr-${i}`).ml(10).gap(4).max_w(760)
+          .children(m.tools.map((l, j) => { const t = toolOf(l); return h_flex().id(`tml-${i}-${j}`).gap(8).items_center().min_w(0)
+            .child(svg(`mods/${t.icon}.svg`).size(12).flex_none().text_color(TOOLS))
+            .child(div().flex_none().font_family(MONO).text_size(T.xs).font_semibold().text_color(O.fg).child(t.name))
+            .child(div().flex_1().min_w(0).truncate().text_size(T.xs).text_color(O.mutedFg).child(t.what)); })),
+          `tr-${key}`, view.bubSz, TOOLS + "8c")));
     }
     // A slash command you ran, and what it printed (they don't go to Claude, so no bubble of their own).
     if (m.kind === "command") return h_flex().id(`tm-${i}`).w_full().justify_end()
@@ -535,13 +563,12 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
       .when(view.tr?.loading, (el) => el.child(div().text_size(T.base).text_color(O.mutedFg).child("Reading the conversation…")))
       .when(Boolean(view.tr?.error) && !view.newChats?.has(id), (el) => el.child(div().text_size(T.base).text_color(O.failed).child(view.tr.error)))
       .when(Boolean(view.tr?.error) && Boolean(view.newChats?.has(id)), (el) => el.child(div().text_size(T.base).text_color(O.mutedFg).child("A new chat. Say something below to start.")))
-      .when(all.length > shown, (el) => el.child(div().id("tm-earlier").self_center().px(12).py(4).rounded_full().bg(NEUTRAL[800]).cursor_pointer()
-        .text_size(T.sm).text_color(O.mutedFg).hover((st) => st.text_color(O.fg))
-        .on_click((_e, cx) => { view.trShow[id] = shown + 80; cx.notify(); }).child(`Load earlier (${all.length - shown} more)`)))
+      .when(all.length > shown, (el) => el.child(h_flex().w_full().justify_center()
+        .child(chip("tm-earlier", `↑ Load earlier · ${all.length - shown} more`, NAV, () => { view.trShow[id] = shown + 80; }))))
       .children(items.map(bubble)))
       .when((view.trUp ?? 0) > 400 && Boolean(view.trScroll), (el) => el.child(div().absolute().left(0).right(0).bottom(14).flex().justify_center()
-        .child(h_flex().id("tr-latest").h(30).px(14).gap(6).items_center().rounded_full().cursor_pointer().bg(NEUTRAL[800]).border(1).border_color(O.border)
-          .shadow_lg().text_size(T.sm).text_color(O.fg).hover((st) => st.bg(NEUTRAL[700]))
+        .child(squiggled(h_flex().id("tr-latest").h(30).px(14).gap(6).items_center().rounded_full().cursor_pointer().bg(NEUTRAL[900])
+          .shadow_lg().text_size(T.sm).text_color(MORE).hover((st) => st.bg(NEUTRAL[800]))
           .on_click((_e, cx) => {
             // The last direct child of the list: its messages plus the notes and button above them.
             const extra = (view.tr?.loading ? 1 : 0) + (view.tr?.error ? 1 : 0) + (all.length > shown ? 1 : 0);
@@ -549,6 +576,6 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
             view.trUp = 0;
             cx.notify();
           })
-          .child("↓").child("Latest")))))
+          .child("↓").child("Latest"), "latest", view.bubSz, MORE + "d9", { r: 15, amp: 1, period: 10 })))))
     .when(Boolean(composer), (el) => el.child(composer));
 }

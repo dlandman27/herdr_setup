@@ -83,3 +83,26 @@ export function wavyOutline(w, h, color, opts = {}) {
     .child(div().absolute().top(0).left(0).size_full().child(layer(Math.PI)).loop("opacity", { from: 0, to: 1, period: sway }));
 }
 
+
+// Wraps `el` in a squiggle sized to it: it measures itself into `sizes[key]` (a plain object kept on
+// the view) and draws the wavy outline once it knows its size. `el` gets relative().
+export function squiggled(el, key, sizes, color, opts = {}) {
+  const sz = sizes[key];
+  return el.relative()
+    .on_size_change((size, cx) => {
+      const o = sizes[key];
+      if (!o || Math.abs(o.w - size.width) > 0.5 || Math.abs(o.h - size.height) > 0.5) { sizes[key] = { w: size.width, h: size.height }; cx.notify(); }
+    })
+    .when(Boolean(sz), (e) => e.child(wavyOutline(sz.w, sz.h, color, { r: 12, inset: 1.5, amp: 1.1, period: 12, ...opts })));
+}
+
+// A wavy rail down the left of `el` (a list hanging off a squiggle), sized to its height.
+export function railed(el, key, sizes, color) {
+  const sz = sizes[key];
+  return el.relative().pl(16)
+    .on_size_change((size, cx) => {
+      const o = sizes[key];
+      if (!o || Math.abs(o.h - size.height) > 0.5) { sizes[key] = { w: size.width, h: size.height }; cx.notify(); }
+    })
+    .when(Boolean(sz), (e) => e.child(div().absolute().top(0).left(2).child(wavyLine(sz.h, color, { amp: 2, period: 14, width: 1.5 }))));
+}
