@@ -20,6 +20,7 @@ import { homeInbox, loadDesk } from "./home.js";
 import { prList, prPage, prItems } from "./prs.js";
 import { linearEmoji } from "./linear-icons.js";
 import { markdown } from "./md.js";
+import { watchShows, showPage, showHead, SHOWS } from "./shows.js";
 import { sessionsPage, loadSessions, openSession, transcriptPage, bindTerm } from "./sessions.js";
 
 const ROOT = `${home()}/.claude/pipeline`;
@@ -474,6 +475,7 @@ export default class PipelineBoard extends View {
       cx.spawn(async (cx) => { await loadDesk(this); cx.notify(); await loadDesk(this, true); cx.notify(); });
       // The sessions list for the nav (Agents), kept fresh every couple of minutes.
       loadSessions(this, cx, true);
+      watchShows(this, cx);
       this.sessTimer = cx.timer.every(120000, (cx) => loadSessions(this, cx, true));
       cx.timer.every(120000, (cx) => cx.spawn(async (cx) => { await loadDesk(this, true); cx.notify(); }));
     }
@@ -982,6 +984,7 @@ export default class PipelineBoard extends View {
     if (props()?.part === "chats") return this.chatList(props().side ?? "right");
     if (props()?.part === "agents") return this.agentsList(props().side ?? "left");
     if (props()?.part === "prs") return prList(this);
+    if (props()?.part === "show") return showPage(this, props().show);
     if (props()?.part === "session") return v_flex().id("session-pane").size_full().min_h(0).bg(NEUTRAL[900]).rounded_b(18).font_family(SANS).text_color(O.fg)
       .child(transcriptPage(this, cx, props().session, { pane: true }));
     if (props()?.chatBar) return this.chatBar(props().chatBar);
@@ -1097,6 +1100,7 @@ export default class PipelineBoard extends View {
     if (props()?.part === "chats") return this.chatList(props().side ?? "right");
     if (props()?.part === "agents") return this.agentsList(props().side ?? "left");
     if (props()?.part === "prs") return prList(this);
+    if (props()?.part === "show") return showPage(this, props().show);
     if (props()?.part === "session") return v_flex().id("session-pane").size_full().min_h(0).bg(NEUTRAL[900]).rounded_b(18).font_family(SANS).text_color(O.fg)
       .child(transcriptPage(this, cx, props().session, { pane: true }));
     // The bottom bar on its own (under an agent's session in the centre).
@@ -1517,8 +1521,18 @@ export default class PipelineBoard extends View {
 
   // The right panel back: what it last showed (a chat whose bot is gone doesn't count), at `px` wide;
   // nothing to show yet, the picker of what to open.
+  // An agent's show (hive show): into the right panel, unless Dylan hid it; then the rail gets a dot.
+  presentShow(s) {
+    if (!dockOpen()) { setShared("pipeline.showsUnseen", (shared("pipeline.showsUnseen") ?? 0) + 1); return; }
+    const cur = shared("pipeline.side.right");
+    if (cur?.kind === "show" && cur.id === s.id) return; // the open one redraws by itself
+    this.openSide("right", { kind: "show", id: s.id, title: s.title });
+  }
+
   reopenRight(px = null) {
-    const last = shared("pipeline.side.right");
+    setShared("pipeline.showsUnseen", 0);
+    let last = shared("pipeline.side.right");
+    if (!last) { const n = shared("pipeline.shows")?.[0]; if (n) last = { kind: "show", id: n.id, title: n.title }; }
     const alive = last && (last.kind !== "chat" || liveBots().has(last.agent?.addr));
     if (!alive) { this.islandMenu = "pick-right"; return; }
     this.openSide("right", last);
@@ -1785,23 +1799,23 @@ export default class PipelineBoard extends View {
     // The main bar: the same buttons on every page.
     // The chat dock's button (right end of the page bar): closes the chat, or reopens the last one.
     const docked = dockOpen();
+    const unseen = shared("pipeline.showsUnseen") ?? 0;
     const lastChat = shared("pipeline.lastChat");
-    const dockBtn = div().id("isl-dock").size(36).flex_none().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
+    const dockBtn = div().id("isl-dock").relative().size(36).flex_none().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
       .text_color(docked ? O.fg : O.mutedFg).hover((st) => st.bg(O.hover).text_color(O.fg))
       .tooltip(docked ? "Close the right panel" : "Open the right panel (right-click: choose what)")
       .on_click((_e, cx) => {
         cx.stop_propagation();
         this.islandMenu = null;
-        const last = shared("pipeline.side.right");
-        const alive = last && (last.kind !== "chat" || liveBots().has(last.agent?.addr));
         if (docked) this.closeDock();
-        else if (alive) this.openSide("right", last);
-        else this.islandMenu = "pick-right";
+        else this.reopenRight();
         this.renderCx?.timer.after(80, (cx) => cx.notify());
         cx.notify();
       })
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.islandMenu = "pick-right"; cx.notify(); })
-      .child(svg("mods/workspace-chrome/panel-right.svg").size(16));
+      .child(svg("mods/workspace-chrome/panel-right.svg").size(16))
+      .when(unseen > 0, (el) => el.child(div().absolute().top(2).right(2).min_w(14).h(14).px(3).rounded_full().bg(O.needs).flex().items_center().justify_center()
+        .text_size(9).font_semibold().text_color("#ffffff").child(String(unseen))));
     // The top bar: this page's own extras (Board: its filters), centred; only drawn when there are some.
     const extras = [];
     const bview = this.boardViewOf(scope);
@@ -1951,6 +1965,10 @@ export default class PipelineBoard extends View {
     // PRs: the review list; a click shows the PR in the centre.
     // A Claude Code session beside the page: the live chat when it runs in a Herdr terminal (resumed
     // there), else its conversation (read, with the reply box that resumes it).
+    if (view.kind === "show") return {
+      bar: { mod: "pipeline-board", props: { paneBar: view, docked: true, side } },
+      body: { mod: "pipeline-board", props: { part: "show", show: view.id, side } },
+    };
     if (view.kind === "session") {
       return {
         bar: { mod: "pipeline-board", props: { paneBar: view, docked: true, side } },
@@ -2558,6 +2576,7 @@ export default class PipelineBoard extends View {
   }
 
   paneBar(view, side) {
+    if (view.kind === "show") return showHead(this, view.id, side, () => { exec("rm", ["-f", `${SHOWS}/${view.id}.json`]); this.closeSide(side); });
     if (view.kind === "chats" || view.kind === "agents" || view.kind === "prs" || view.kind === "session") {
       const b = (id, icon, tip, onClick) => div().id(id).size(28).flex_none().rounded_full().flex().items_center().justify_center()
         .text_color(O.mutedFg).cursor_pointer().hover((st) => st.bg(NEUTRAL[800]).text_color(O.fg)).tooltip(tip)
