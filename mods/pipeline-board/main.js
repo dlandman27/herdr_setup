@@ -1245,7 +1245,9 @@ export default class PipelineBoard extends View {
     if (compact) return v_flex().id("nav").size_full().items_center().gap(6).pt(14).overflow_y_scrollbar()
       .children(PLACES.map(([key, label, icon, n, alert, onClick]) => HoverCard.new(`navm-${key}`).anchor("left_center").open_delay(120).close_delay(220)
         .trigger(div().id(`nav-${key}`).size(46).relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
-          .when(place === key, (el) => el.bg("#ffffff1f")).when(place !== key, (el) => el.hover((st) => st.bg("#ffffff12")))
+          // The place you're in: the selection box with its still wavy outline, as in the open nav.
+          .when(place === key, (el) => el.bg("#ffffff14").child(wavyOutline(46, 46, "#ffffffc0", { r: 9, inset: 1.5, amp: 1.1, period: 10 })))
+          .when(place !== key, (el) => el.hover((st) => st.bg("#ffffff12")))
           .on_click((_e, cx) => { onClick(); cx.notify(); })
           .child(svg(`mods/${icon}.svg`).size(18).text_color(place === key ? "#ffffff" : "#ffffffb3"))
           .when(n > 0, (el) => el.child(div().absolute().top(3).right(3).child(ui.dot(alert ? O.needs : "#ffffffaa", 7)))))
