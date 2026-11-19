@@ -104,10 +104,11 @@ export function sessionsPage(view, cx) {
         .cursor_pointer().text_color(O.mutedFg).hover((st) => st.bg(O.hover).text_color(O.fg))
         .on_click((_e, cx) => { view.sessSearch.set_value?.(""); cx.notify(); })
         .child(svg("mods/workspace-chrome/x.svg").size(12)))))
-    .child(v_flex().id("ss-list").flex_1().min_h(0).w_full().max_w(860).p(6).gap(2).rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_y_scrollbar()
+    .child(v_flex().id("ss-list-frame").flex_1().min_h(0).w_full().max_w(860).p(6).rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge)
+      .child(v_flex().id("ss-list").flex_1().min_h(0).gap(2).overflow_y_scrollbar()
       .when(!all.length, (el) => el.child(div().p(20).text_size(T.base).text_color(O.mutedFg).child(view.sessLoading ? "Reading your sessions…" : "No sessions yet.")))
       .children(groups.flatMap(([g, l]) => [h_flex().px(8).pt(10).pb(4).gap(8).child(ui.label(g.toUpperCase()))
-        .child(div().font_family(MONO).text_size(T.xs).text_color(O.passive).child(String(l.length))), ...l.map(row)])));
+        .child(div().font_family(MONO).text_size(T.xs).text_color(O.passive).child(String(l.length))), ...l.map(row)]))));
 }
 
 function transcriptPage(view, cx, id) {
@@ -182,12 +183,15 @@ function transcriptPage(view, cx, id) {
     .when(!s.active, (el) => el.child(ui.button("ss-send", busy ? "Starting…" : "Send", { variant: "default", size: "xs", onClick: busy ? null : (cx) => send(cx) })));
   return v_flex().flex_1().min_h(0).px(view.narrow?.() ? 12 : 20).pt(8).pb(16).gap(12)
     .child(header)
-    .child(v_flex().id("ss-tr").flex_1().min_h(0).p(16).gap(12).rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_y_scrollbar()
+    // The rounded frame keeps a 6px inset the scrolling content never enters (Herdr clips to
+    // rectangles, so content scrolled into the corners would square them off).
+    .child(v_flex().id("ss-tr-frame").flex_1().min_h(0).p(6).rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge)
+      .child(v_flex().id("ss-tr").flex_1().min_h(0).px(10).py(10).gap(12).overflow_y_scrollbar()
       .when(view.tr?.loading, (el) => el.child(div().text_size(T.base).text_color(O.mutedFg).child("Reading the conversation…")))
       .when(Boolean(view.tr?.error), (el) => el.child(div().text_size(T.base).text_color(O.failed).child(view.tr.error)))
       .when(all.length > shown, (el) => el.child(div().id("tm-earlier").self_center().px(12).py(4).rounded_full().bg(NEUTRAL[800]).cursor_pointer()
         .text_size(T.sm).text_color(O.mutedFg).hover((st) => st.text_color(O.fg))
         .on_click((_e, cx) => { view.trShow[id] = shown + 80; cx.notify(); }).child(`Load earlier (${all.length - shown} more)`)))
-      .children(items.map(bubble)))
+      .children(items.map(bubble))))
     .child(composer);
 }
