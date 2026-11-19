@@ -24,6 +24,9 @@ runtime instead, so follow them up front. API reference: `~/.config/herdr-app/mo
 - Text that must wrap or shrink inside a row needs `min_w(0)` (and `flex_1`/`flex_shrink(1)`).
 - `bg()` takes hex colours; gradients are PNGs. `image()` keeps its aspect ratio: measure the box
   with `on_size_change` (stable id) and size it yourself.
+- **Dropdowns go in a `Popup`** (gpui-base): `Popup.new(id, trigger).anchor("top_right")
+  .when(open, el => el.content(menu.on_mouse_down_out(close)))`. It paints in a layer above the whole
+  window. An `absolute()` menu is painted in tree order, so anything after it (a list below) covers it.
 - **A block can't draw outside its own bounds.** An `absolute()` menu inside a 52px header block is
   clipped. Draw it in the body, or open it as an overlay (`openOverlay({ kind: "popup", ... })`).
 - Menus over content: a full-size cover with `.occlude()` (custom Herdr build) under the menu, so

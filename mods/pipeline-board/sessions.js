@@ -3,7 +3,7 @@
 // few hundred messages; a session active right now refreshes as it goes). Continue in Herdr resumes a
 // quiet session (claude --resume) in a Herdr terminal and opens it in the centre chat view.
 import { div, svg, image } from "gpui-kit";
-import { v_flex, h_flex, Input, Textarea } from "gpui-base";
+import { v_flex, h_flex, Input, Textarea, Popup } from "gpui-base";
 import { exec, shared, setShared, terminals, home } from "herdr";
 import { O, T, R, MONO, N as NEUTRAL, isLight } from "./look.js";
 import * as ui from "./ui.js";
@@ -179,18 +179,20 @@ export function sessionsPage(view, cx) {
         .cursor_pointer().text_color(O.mutedFg).hover((st) => st.bg(O.hover).text_color(O.fg))
         .on_click((_e, cx) => { view.sessSearch.set_value?.(""); cx.notify(); })
         .child(svg("mods/workspace-chrome/x.svg").size(12)))))
-      .child(ui.button("ss-new", view.sessBusy === "new" ? "Starting…" : "＋ New chat", { variant: "default", size: "sm",
-        onClick: view.sessBusy === "new" ? null : (cx) => { view.newMenu = !view.newMenu; cx.notify(); } }))
-      // Where it runs: the folders of your recent sessions.
-      .when(Boolean(view.newMenu), (el) => el.child(v_flex().id("ss-new-menu").absolute().top(46).right(0).w(320).p(6).gap(2)
+      // Where it runs: the folders of your recent sessions, in a Popup (painted above the whole window;
+      // an absolute box here was drawn under the session list). A press outside closes it.
+      .child(Popup.new("ss-new-pop", ui.button("ss-new", view.sessBusy === "new" ? "Starting…" : "＋ New chat", { variant: "default", size: "sm",
+        onClick: view.sessBusy === "new" ? null : (cx) => { view.newMenu = !view.newMenu; cx.notify(); } })).anchor("top_right")
+      .when(Boolean(view.newMenu), (el) => el.content(v_flex().id("ss-new-menu").mt(6).w(320).p(6).gap(2)
         .rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg()
+        .on_mouse_down_out((_e, cx) => { view.newMenu = false; cx.notify(); })
         .child(div().px(8).pt(6).pb(4).child(ui.label("START IN")))
         .children(folders.map((cwd, i) => h_flex().id(`ss-nf-${i}`).h(36).px(8).gap(10).items_center().rounded(R.md).cursor_pointer()
           .hover((st) => st.bg(O.hover)).on_click((_e, cx) => newChat(view, cx, cwd))
           .child(svg("mods/workspace-chrome/folder.svg").size(14).flex_none().text_color(O.mutedFg))
           .child(v_flex().flex_1().min_w(0)
             .child(div().truncate().text_size(T.base).text_color(O.fg).child(folder(cwd) || "~"))
-            .child(div().truncate().text_size(T.xs).text_color(O.passive).child(cwd.replace(/^\/Users\/[^/]+/, "~")))))))))
+            .child(div().truncate().text_size(T.xs).text_color(O.passive).child(cwd.replace(/^\/Users\/[^/]+/, "~"))))))))))
     .when(Boolean(view.sessError), (el) => el.child(div().text_size(T.sm).text_color(O.failed).child(view.sessError)))
     .child(v_flex().id("ss-list-frame").flex_1().min_h(0).w_full().max_w(860).p(6).rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge)
       .child(v_flex().id("ss-list").flex_1().min_h(0).gap(2).overflow_y_scrollbar()
