@@ -18,6 +18,7 @@ import { blob, statusOf as blobStatus } from "./blob.js";
 import { homeInbox, loadDesk } from "./home.js";
 import { prList, prPage, prItems } from "./prs.js";
 import { markdown } from "./md.js";
+import { sessionsPage, loadSessions } from "./sessions.js";
 
 const ROOT = `${home()}/.claude/pipeline`;
 const TICKETS = `${ROOT}/tickets`;
@@ -444,9 +445,13 @@ export default class PipelineBoard extends View {
     this.deskReply = InputState.new({ placeholder: "Reply in the thread…" });
     this.prBody = InputState.new({ placeholder: "Leave a review (optional for Approve)…" });
     this.prLineBody = InputState.new({ placeholder: "Comment on this line…" });
+    this.sessSearch = InputState.new({ placeholder: "Search sessions: title, folder, last message…" });
     // Home's inbox: the main board syncs every source once a minute (desk sync), then reads the list.
     if (props()?.part === "main") {
       cx.spawn(async (cx) => { await loadDesk(this); cx.notify(); await loadDesk(this, true); cx.notify(); });
+      // The sessions list for the nav (Agents), kept fresh every couple of minutes.
+      loadSessions(this, cx, true);
+      this.sessTimer = cx.timer.every(120000, (cx) => loadSessions(this, cx, true));
       cx.timer.every(120000, (cx) => cx.spawn(async (cx) => { await loadDesk(this, true); cx.notify(); }));
     }
     this.tickets = [];
@@ -1265,10 +1270,17 @@ export default class PipelineBoard extends View {
         return [row, ...[["board", "Board"], ...PROJECT_PAGES.filter(([k]) => k !== "overview")].map(([k, l]) =>
           sub(`pp-${projectSlug(n)}-${k}`, l, page === k, () => go(n, k), null, ico(PAGE_ICONS[k] ?? "pr-review/icons/project")).pl(48))];
       }),
-      agents: () => [...agents].sort((a, b) => (a.status === "blocked" ? 0 : a.status === "working" ? 1 : 2) - (b.status === "blocked" ? 0 : b.status === "working" ? 1 : 2))
+      agents: () => [
+        sub("se-all", "All sessions", scope === "agents" && !shared("pipeline.sessSel"), () => { setShared("pipeline.sessSel", null); go("agents", "running"); },
+          null, ico("workspace-chrome/layers")),
+        ...(shared("pipeline.sessions") ?? []).slice(0, 10).map((x) => sub(`se-${x.id}`, x.title, shared("pipeline.sessSel") === x.id,
+          () => { setShared("pipeline.sessSel", x.id); go("agents", "running"); }, x.active ? ui.dot(O.ready, 7) : null, ico("workspace-chrome/terminal"))),
+        ...(agents.length ? [h_flex().id("nav-bots-h").px(36).pt(8).pb(2).child(div().text_size(T.xs).font_semibold().text_color(O.mutedFg).child("RUNNING BOTS"))] : []),
+        ...[...agents].sort((a, b) => (a.status === "blocked" ? 0 : a.status === "working" ? 1 : 2) - (b.status === "blocked" ? 0 : b.status === "working" ? 1 : 2))
         .map((a) => sub(`ag-${a.key}`, NAME(a), false, () => setShared("pipeline.sideOp", { op: "center", view: { agent: a }, at: Date.now() }),
           a.status === "blocked" ? ui.dot(O.needs, 7) : a.status === "working" ? ui.dot(O.working, 7) : null,
           div().size(18).flex_none().rounded_full().overflow_hidden().child(this.face(a, 18) ?? div()))),
+      ],
     };
     // Collapsed (the rail): each place's icon; hovering it opens a small menu of what's inside (the
     // same rows as the open nav), so a sub-page is one click away without opening the panel.
@@ -2749,7 +2761,7 @@ export default class PipelineBoard extends View {
     // On Agents: which type of agent, a third dropdown after the page.
     const typed = page === "agents" || page === "bots", typesOpen = this.islandMenu === "atypes";
     const bview = this.boardViewOf(scope);
-    const pageName = page === "settings" ? "Appearance" : page === "inbox" ? ({ slack: "Slack", linear: "Linear", bots: "Bots" }[shared("pipeline.deskFilter") ?? ""] ?? "All")
+    const pageName = page === "running" ? "Sessions" : page === "settings" ? "Appearance" : page === "inbox" ? ({ slack: "Slack", linear: "Linear", bots: "Bots" }[shared("pipeline.deskFilter") ?? ""] ?? "All")
       : page === "review" ? "To review" : page === "projects" ? "All projects" : page === "running" ? "Running & history" : page === "inbox" ? "Inbox" : page === "needs" ? "Needs you" : page === "board" ? "Board"
       : (PROJECT_PAGES.concat(ALL_PAGES).find(([k]) => k === page) ?? [null, title])[1];
     const switcher = h_flex().id("vh-scope").flex_none().gap(10).items_center().pl(4).pr(10).py(4).rounded_full().cursor_pointer()
@@ -3097,7 +3109,8 @@ export default class PipelineBoard extends View {
       if (this.boardViewOf("unsorted") === "graph") return v_flex().flex_1().min_h(0).child(head).child(this.graphPane(t, null, cards));
       return this.columns(t, cards.filter((c) => !c.project), phases, head);
     }
-    if (view === "bots") return this.botsView(t);
+    // Agents: every Claude Code session (this one too); a running bot opens from the nav.
+    if (view === "bots") return v_flex().flex_1().min_h(0).child(this.viewHead("Agents", "Your Claude Code sessions")).child(sessionsPage(this, this.renderCx));
     if (view === "digest") return this.digestView();
     if (view === "assistants") return this.assistantsView();
     if (this.hiveNames().includes(view)) return this.projectView(t, view, cards);

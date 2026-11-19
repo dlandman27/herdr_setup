@@ -195,7 +195,7 @@ def claude_bin():
 def claude_run(prompt, tools, timeout=240):
     cl = claude_bin()
     env = {**os.environ, "PATH": os.path.dirname(cl) + ":" + os.environ.get("PATH", "/usr/bin:/bin")}
-    r = subprocess.run([cl, "-p", prompt, "--model", "claude-haiku-4-5-20251001", "--allowedTools", *tools.split(), "--output-format", "text"],
+    r = subprocess.run([cl, "-p", prompt, "--no-session-persistence", "--model", "claude-haiku-4-5-20251001", "--allowedTools", *tools.split(), "--output-format", "text"],
                        capture_output=True, text=True, timeout=timeout, env=env, cwd=os.path.expanduser("~"))
     if r.returncode != 0: raise RuntimeError((r.stderr or r.stdout or "claude failed").strip()[-200:])
     return r.stdout
@@ -356,7 +356,87 @@ def src_prs():
 def src_slack_any():
     return src_slack() if has_token() else slack_via_claude()
 
-COMMANDS_EXTRA = {"slack-via-claude": cmd_slack_via_claude}
+# ── Claude Code sessions (the Agents page) ──────────────────────────────────────────────────────
+PROJECTS_DIR = os.path.expanduser("~/.claude/projects")
+
+def _tail(path, size=262144):
+    with open(path, "rb") as f:
+        f.seek(0, 2); n = f.tell(); f.seek(max(0, n - size))
+        return f.read().decode("utf-8", "replace").splitlines()[1 if n > size else 0:]
+
+def _head(path, size=65536):
+    with open(path, "rb") as f: return f.read(size).decode("utf-8", "replace").splitlines()[:-1]
+
+def _text(content):
+    """A message's readable text: its text blocks; tool calls as one line each; tool results left out."""
+    if isinstance(content, str): return content
+    out = []
+    for b in content or []:
+        if not isinstance(b, dict): continue
+        if b.get("type") == "text" and b.get("text", "").strip(): out.append(b["text"])
+        elif b.get("type") == "tool_use":
+            inp = b.get("input") or {}
+            what = inp.get("description") or inp.get("command") or inp.get("file_path") or inp.get("pattern") or inp.get("query") or ""
+            out.append(f"⚙ {b.get('name')}: {str(what)[:140]}")
+    return "\n".join(out)
+
+def session_info(path):
+    import time
+    sid = os.path.basename(path)[:-6]
+    info = {"id": sid, "path": path, "title": None, "cwd": None, "branch": None, "first": None, "last": None, "at": None,
+            "active": time.time() - os.path.getmtime(path) < 120, "size": os.path.getsize(path)}
+    for l in _head(path):
+        try: d = json.loads(l)
+        except ValueError: continue
+        info["cwd"] = info["cwd"] or d.get("cwd"); info["branch"] = info["branch"] or d.get("gitBranch")
+        if not info["first"] and d.get("type") == "user":
+            t = _text((d.get("message") or {}).get("content"))
+            if t and not t.startswith("<"): info["first"] = t[:200]
+    for l in reversed(_tail(path)):
+        try: d = json.loads(l)
+        except ValueError: continue
+        if not info["title"] and d.get("type") == "ai-title": info["title"] = d.get("aiTitle")
+        if not info["title"] and d.get("type") == "custom-title": info["title"] = d.get("customTitle")
+        if not info["last"] and d.get("type") == "last-prompt": info["last"] = str(d.get("lastPrompt") or "")[:200]
+        if not info["at"] and d.get("timestamp"): info["at"] = d["timestamp"][:19] + "Z"
+        if info["title"] and info["last"] and info["at"]: break
+    if not info["at"]: info["at"] = datetime.fromtimestamp(os.path.getmtime(path), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    info["title"] = info["title"] or (info["first"] or "Untitled session")[:80]
+    return info
+
+def cmd_sessions(args=None):
+    """Every Claude Code session, newest first: title, folder, branch, last activity, active now."""
+    import glob
+    limit = int(args[0]) if args else 300
+    paths = sorted(glob.glob(os.path.join(PROJECTS_DIR, "*", "*.jsonl")), key=os.path.getmtime, reverse=True)[:limit]
+    out = []
+    for p in paths:
+        try: info = session_info(p)
+        except OSError: continue
+        # desk's own headless runs (the Slack fallback, before they stopped saving sessions) aren't yours.
+        if any(str(info.get(k) or "").startswith(x) for k in ("first", "title") for x in ("Use the Slack tools only", "Add the white_check_mark", "Send this exact message")): continue
+        out.append(info)
+    print(json.dumps(out))
+
+def cmd_transcript(args):
+    """One session's last messages (you, Claude, tool calls as one line): desk transcript <id> [max]."""
+    import glob
+    if not args: sys.exit("desk transcript <session id> [max messages]")
+    sid, most = args[0], int(args[1]) if len(args) > 1 else 300
+    path = next(iter(glob.glob(os.path.join(PROJECTS_DIR, "*", f"{sid}.jsonl"))), None)
+    if not path: sys.exit(f"no session {sid}")
+    msgs = []
+    for l in _tail(path, 4 * 1024 * 1024):
+        try: d = json.loads(l)
+        except ValueError: continue
+        if d.get("type") not in ("user", "assistant") or d.get("isMeta"): continue
+        m = d.get("message") or {}
+        t = _text(m.get("content"))
+        if not t.strip() or t.startswith("<local-command") or t.startswith("<command-") or t.startswith("<system-reminder>"): continue
+        msgs.append({"role": d["type"], "text": t[:6000], "at": (d.get("timestamp") or "")[:19] + "Z"})
+    print(json.dumps({"session": session_info(path), "messages": msgs[-most:]}))
+
+COMMANDS_EXTRA = {"slack-via-claude": cmd_slack_via_claude, "sessions": cmd_sessions, "transcript": cmd_transcript}
 SOURCES["prs"] = src_prs
 SOURCES["slack"] = src_slack_any
 
