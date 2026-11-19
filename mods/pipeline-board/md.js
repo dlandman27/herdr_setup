@@ -28,6 +28,9 @@ function runs(text) {
 }
 
 function inline(text, id, size = T.base, color = O.fg) {
+  // A long paragraph is one text block (formatting marks dropped): a block per word costs too much to draw.
+  if (text.split(/\s+/).length > 70) return div().text_size(size).line_height(1.55).text_color(color)
+    .child(runs(text).map((p) => p.text).join(""));
   const parts = runs(text);
   if (parts.length === 1 && !parts[0].bold && !parts[0].code && !parts[0].url && !parts[0].italic)
     return div().text_size(size).line_height(1.55).text_color(color).child(parts[0].text);

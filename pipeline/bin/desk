@@ -278,11 +278,27 @@ def avatar(login):
 
 # A PR leaves the inbox once Dylan has reviewed it on GitHub, or it's merged or closed. On the way, the
 # PR's author (and their avatar) go on the item.
+PR_CACHE = os.path.join(ROOT, "desk-prs.json")
+_pr_cache = None
+
+def pr_state(repo, number):
+    """`gh pr view` for one PR, remembered for 10 minutes (every gh launch costs macOS a code check)."""
+    import time
+    global _pr_cache
+    if _pr_cache is None: _pr_cache = read_json(PR_CACHE, {})
+    key = f"{repo}#{number}"
+    hit = _pr_cache.get(key)
+    if hit and time.time() - hit["t"] < 600: return hit["pr"]
+    r = subprocess.run(["gh", "pr", "view", str(number), "--repo", repo, "--json", "state,author,reviews,title"], capture_output=True, text=True, timeout=30)
+    if r.returncode != 0: return None
+    pr = json.loads(r.stdout)
+    _pr_cache[key] = {"t": time.time(), "pr": pr}
+    return pr
+
 def still_needs_review(it):
     m = it["meta"]
-    r = subprocess.run(["gh", "pr", "view", str(m["number"]), "--repo", m["repo"], "--json", "state,author,reviews,title"], capture_output=True, text=True, timeout=30)
-    if r.returncode != 0: return True
-    pr = json.loads(r.stdout)
+    pr = pr_state(m["repo"], m["number"])
+    if pr is None: return True
     login = (pr.get("author") or {}).get("login")
     if pr.get("state") != "OPEN" or login == ME_GH: return False
     m["author"] = login
@@ -306,6 +322,14 @@ def gh_prs(*query):
     return out
 
 def gh_review_requests():
+    import time
+    cache = read_json(os.path.join(ROOT, "desk-search.json"), {})
+    if cache.get("items") is not None and time.time() - cache.get("t", 0) < 120: return cache["items"]
+    items = gh_review_requests_now()
+    write_json(os.path.join(ROOT, "desk-search.json"), {"t": time.time(), "items": items})
+    return items
+
+def gh_review_requests_now():
     """The team's open PRs (the thread's PR List) and anything that asks Dylan himself for a review. Not
     review-requested:@me: that counts every team he's in (dependabot, other teams' code owners)."""
     from concurrent.futures import ThreadPoolExecutor
@@ -326,6 +350,7 @@ def src_prs():
     from concurrent.futures import ThreadPoolExecutor
     vals = list(items.values())
     with ThreadPoolExecutor(max_workers=8) as pool: keep = list(pool.map(still_needs_review, vals))
+    if _pr_cache is not None: write_json(PR_CACHE, _pr_cache)
     return [it for it, k in zip(vals, keep) if k]
 
 def src_slack_any():
@@ -400,6 +425,7 @@ def act_approve(iid, rest):
     r = subprocess.run(["gh", "pr", "review", str(m["number"]), "--repo", m["repo"], "--approve"] + (["--body", rest[0]] if rest else []),
                        capture_output=True, text=True)
     if r.returncode != 0: sys.exit((r.stderr or "gh pr review failed").strip())
+    cache = read_json(PR_CACHE, {}); cache.pop(f"{m['repo']}#{m['number']}", None); write_json(PR_CACHE, cache)
     act_reviewed(iid, [])
 
 def act_reply(iid, rest):

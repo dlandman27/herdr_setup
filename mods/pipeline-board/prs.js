@@ -12,7 +12,7 @@ import { markdown } from "./md.js";
 
 const NEUTRAL = { 950: "#0a0a0a", 900: "#171717", 800: "#262626", 700: "#404040" };
 const ADD = "#16a34a", DEL = "#dc2626";
-const MAX_LINES = 2500;
+const MAX_LINES = 1200;
 
 function ago(iso) {
   if (!iso) return "";
@@ -199,7 +199,9 @@ function conversationView(d) {
 
 function filesView(view, p) {
   let budget = MAX_LINES;
-  const shut = (view.prShut ??= new Set());
+  // Files after the first five start folded (a big diff is a lot to draw); a click opens one.
+  if (view.prShutFor !== p.id) { view.prShutFor = p.id; view.prShut = new Set((p.files ?? []).slice(5).map((f) => f.path)); }
+  const shut = view.prShut;
   return v_flex().children((p.files ?? []).map((f, fi) => {
     const closed = shut.has(f.path);
     const lines = closed ? [] : f.lines.slice(0, Math.max(0, budget));
@@ -213,7 +215,7 @@ function filesView(view, p) {
         .child(div().font_family(MONO).text_size(T.xs).text_color(DEL).child(`−${f.del}`)))
       .children(lines.map((l, li) => diffLine(view, p, f, l, `${fi}-${li}`)))
       .when(!closed && lines.length < f.lines.length, (el) => el.child(div().px(12).py(6).text_size(T.sm).text_color(O.passive)
-        .child("Too long to show here: open it on GitHub.")));
+        .child("The rest is too long to draw here: open it on GitHub.")));
   }));
 }
 

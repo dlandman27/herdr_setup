@@ -434,7 +434,7 @@ export default class PipelineBoard extends View {
     // Home's inbox: the main board syncs every source once a minute (desk sync), then reads the list.
     if (props()?.part === "main") {
       cx.spawn(async (cx) => { await loadDesk(this); cx.notify(); await loadDesk(this, true); cx.notify(); });
-      cx.timer.every(60000, (cx) => cx.spawn(async (cx) => { await loadDesk(this, true); cx.notify(); }));
+      cx.timer.every(120000, (cx) => cx.spawn(async (cx) => { await loadDesk(this, true); cx.notify(); }));
     }
     this.tickets = [];
     this.stages = { phases: [], stages: {} };
@@ -3489,7 +3489,7 @@ export default class PipelineBoard extends View {
 
   prsPane(t, name, cards, cx) {
     const rows = this.prsOf(name, cards);
-    const stale = rows.filter((r) => !r.gh || Date.now() - r.gh.at > 120000).map((r) => r.pr.url);
+    const stale = rows.filter((r) => !r.gh || Date.now() - r.gh.at > 600000).map((r) => r.pr.url);
     if (stale.length && !this.prLoading && cx) this.loadPrs(stale, cx);
     if (cx) this.findPrs(name, cards, cx);
     const order = { OPEN: 0, DRAFT: 1, MERGED: 2, CLOSED: 3 };
@@ -4471,10 +4471,10 @@ export default class PipelineBoard extends View {
 
   // The board's PRs' states, kept fresh (stale after 5 minutes) while the board shows.
   freshenPrs(cards) {
-    if (this.prLoading || !this.renderCx || props()?.part !== "main") return;
-    if (Date.now() - (this.prSweep ?? 0) < 60000) return;
+    if (this.prLoading || !this.renderCx || props()?.part !== "main" || this.pageOf() !== "board") return;
+    if (Date.now() - (this.prSweep ?? 0) < 120000) return;
     this.prSweep = Date.now();
-    const stale = cards.flatMap((c) => (c.prs ?? []).map((p) => p.url)).filter((u) => u && Date.now() - (this.prState?.[u]?.at ?? 0) > 300000);
+    const stale = cards.flatMap((c) => (c.prs ?? []).map((p) => p.url)).filter((u) => u && Date.now() - (this.prState?.[u]?.at ?? 0) > 600000);
     if (stale.length) this.loadPrs([...new Set(stale)].slice(0, 24), this.renderCx);
   }
 
