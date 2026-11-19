@@ -9,12 +9,18 @@
 Each show is ~/.claude/pipeline/shows/<id>.json; the board watches that folder and opens it in the
 right panel. Prints the id.
 """
-import argparse, datetime, glob, json, os, sys, uuid
+import argparse, datetime, glob, json, os, re, sys, tempfile, uuid
 
 ROOT = os.environ.get("PIPELINE_ROOT") or os.path.expanduser("~/.claude/pipeline")
 SHOWS = os.path.join(ROOT, "shows")
 MAX_BODY = 200_000
 KEEP = 30
+ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+
+
+def check_id(i, cmd):
+    if not ID_RE.match(i):
+        sys.exit(f"hive {cmd}: bad id {i!r} (letters, digits, . _ - ; up to 64; must start with a letter or digit)")
 
 
 def now():
@@ -35,19 +41,30 @@ def prune(keep=KEEP):
 def write(rec):
     os.makedirs(SHOWS, exist_ok=True)
     path = os.path.join(SHOWS, f"{rec['id']}.json")
-    tmp = path + ".tmp"
-    with open(tmp, "w") as f: json.dump(rec, f)
-    os.replace(tmp, path)
+    fd, tmp = tempfile.mkstemp(dir=SHOWS, suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f: json.dump(rec, f)
+        os.replace(tmp, path)
+    except BaseException:
+        try: os.remove(tmp)
+        except OSError: pass
+        raise
     prune()
 
 
 def show(a):
     if bool(a.md) == bool(a.url): sys.exit("hive show: give --md FILE|- or --url URL")
+    if a.id: check_id(a.id, "show")
     cwd = os.getcwd()
     rec = {"id": a.id or uuid.uuid4().hex[:10], "title": a.title, "session": os.environ.get("CLAUDE_CODE_SESSION_ID"),
            "agent": a.agent or agent_name(cwd), "cwd": cwd, "at": now()}
     if a.md:
-        body = sys.stdin.read() if a.md == "-" else open(a.md).read()
+        if a.md == "-": body = sys.stdin.read()
+        else:
+            try:
+                with open(a.md, encoding="utf-8") as f: body = f.read()
+            except OSError:
+                sys.exit(f"hive show: no such file: {a.md}")
         if len(body) > MAX_BODY: body = body[:MAX_BODY] + "\n\n_(cut at 200 KB)_"
         rec.update(kind="md", body=body)
     else:
@@ -73,7 +90,8 @@ def main(argv=None):
     a = p.parse_args(argv)
     if a.cmd == "show":
         i = show(a); print(i); return i
-    if not close(a.id): print(f"hive: no show named {a.id}", file=sys.stderr)
+    check_id(a.id, "close")
+    if not close(a.id): sys.exit(f"hive: no show named {a.id}")
     return a.id
 
 

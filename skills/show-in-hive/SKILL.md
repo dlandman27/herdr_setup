@@ -9,6 +9,7 @@ description: Show Dylan a document, link or live progress in Hive's right panel 
 
 - Markdown: write it to a temp file (or pipe it) and run `hive show --title "<title>" --md <file|->`.
 - A link: `hive show --title "<title>" --url <url> --note "<one line on why it matters>"`.
+- Always add `--agent "<who you are>"` (your role and ticket, or a short name): many sessions share a folder, and it's what Dylan sees on the panel.
 - Live: pick an id and keep rewriting it: `hive show --id <slug> --title "<title>" --md -` after each step.
 - Done with it: `hive close <id>`.
 

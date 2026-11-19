@@ -20,7 +20,7 @@ import { homeInbox, loadDesk } from "./home.js";
 import { prList, prPage, prItems } from "./prs.js";
 import { linearEmoji } from "./linear-icons.js";
 import { markdown } from "./md.js";
-import { watchShows, showPage, showHead, SHOWS } from "./shows.js";
+import { watchShows, showPage, showHead, SHOWS, ID_RE } from "./shows.js";
 import { sessionsPage, loadSessions, openSession, transcriptPage, bindTerm } from "./sessions.js";
 
 const ROOT = `${home()}/.claude/pipeline`;
@@ -984,7 +984,7 @@ export default class PipelineBoard extends View {
     if (props()?.part === "chats") return this.chatList(props().side ?? "right");
     if (props()?.part === "agents") return this.agentsList(props().side ?? "left");
     if (props()?.part === "prs") return prList(this);
-    if (props()?.part === "show") return showPage(this, props().show);
+    if (props()?.part === "show") return showPage(this, props().show, props().side);
     if (props()?.part === "session") return v_flex().id("session-pane").size_full().min_h(0).bg(NEUTRAL[900]).rounded_b(18).font_family(SANS).text_color(O.fg)
       .child(transcriptPage(this, cx, props().session, { pane: true }));
     if (props()?.chatBar) return this.chatBar(props().chatBar);
@@ -1100,7 +1100,7 @@ export default class PipelineBoard extends View {
     if (props()?.part === "chats") return this.chatList(props().side ?? "right");
     if (props()?.part === "agents") return this.agentsList(props().side ?? "left");
     if (props()?.part === "prs") return prList(this);
-    if (props()?.part === "show") return showPage(this, props().show);
+    if (props()?.part === "show") return showPage(this, props().show, props().side);
     if (props()?.part === "session") return v_flex().id("session-pane").size_full().min_h(0).bg(NEUTRAL[900]).rounded_b(18).font_family(SANS).text_color(O.fg)
       .child(transcriptPage(this, cx, props().session, { pane: true }));
     // The bottom bar on its own (under an agent's session in the centre).
@@ -1519,20 +1519,29 @@ export default class PipelineBoard extends View {
     return side === "left" ? edge.left(0) : edge.right(0);
   }
 
-  // The right panel back: what it last showed (a chat whose bot is gone doesn't count), at `px` wide;
-  // nothing to show yet, the picker of what to open.
-  // An agent's show (hive show): into the right panel, unless Dylan hid it; then the rail gets a dot.
+  // An agent's show (hive show), new to the board: into the right panel, unless Dylan hid it; then the
+  // rail gets a dot (a count of distinct new shows).
   presentShow(s) {
-    if (!dockOpen()) { setShared("pipeline.showsUnseen", (shared("pipeline.showsUnseen") ?? 0) + 1); return; }
+    if (!dockOpen()) {
+      (this.unseenShows ??= new Set()).add(s.id);
+      setShared("pipeline.showsUnseen", this.unseenShows.size);
+      return;
+    }
     const cur = shared("pipeline.side.right");
     if (cur?.kind === "show" && cur.id === s.id) return; // the open one redraws by itself
     this.openSide("right", { kind: "show", id: s.id, title: s.title });
   }
 
+  // The right panel back: the newest show if one came in while it was hidden, else what it last showed
+  // (a chat whose bot is gone doesn't count), at `px` wide; nothing to show yet, the picker of what to open.
   reopenRight(px = null) {
+    const newest = (shared("pipeline.shows") ?? [])[0];
+    const unseen = (shared("pipeline.showsUnseen") ?? 0) > 0;
+    this.unseenShows?.clear();
     setShared("pipeline.showsUnseen", 0);
     let last = shared("pipeline.side.right");
-    if (!last) { const n = shared("pipeline.shows")?.[0]; if (n) last = { kind: "show", id: n.id, title: n.title }; }
+    if (unseen && newest) last = { kind: "show", id: newest.id, title: newest.title };
+    else if (!last && newest) last = { kind: "show", id: newest.id, title: newest.title };
     const alive = last && (last.kind !== "chat" || liveBots().has(last.agent?.addr));
     if (!alive) { this.islandMenu = "pick-right"; return; }
     this.openSide("right", last);
@@ -1963,12 +1972,13 @@ export default class PipelineBoard extends View {
       body: { mod: "pipeline-board", props: { part: "chats", side } },
     };
     // PRs: the review list; a click shows the PR in the centre.
-    // A Claude Code session beside the page: the live chat when it runs in a Herdr terminal (resumed
-    // there), else its conversation (read, with the reply box that resumes it).
+    // An agent's show (hive show): a markdown panel or a link card.
     if (view.kind === "show") return {
       bar: { mod: "pipeline-board", props: { paneBar: view, docked: true, side } },
       body: { mod: "pipeline-board", props: { part: "show", show: view.id, side } },
     };
+    // A Claude Code session beside the page: the live chat when it runs in a Herdr terminal (resumed
+    // there), else its conversation (read, with the reply box that resumes it).
     if (view.kind === "session") {
       return {
         bar: { mod: "pipeline-board", props: { paneBar: view, docked: true, side } },
@@ -2576,7 +2586,7 @@ export default class PipelineBoard extends View {
   }
 
   paneBar(view, side) {
-    if (view.kind === "show") return showHead(this, view.id, side, () => { exec("rm", ["-f", `${SHOWS}/${view.id}.json`]); this.closeSide(side); });
+    if (view.kind === "show") return showHead(this, view.id, side, () => { if (ID_RE.test(view.id)) exec("rm", ["-f", `${SHOWS}/${view.id}.json`]); this.closeSide(side); });
     if (view.kind === "chats" || view.kind === "agents" || view.kind === "prs" || view.kind === "session") {
       const b = (id, icon, tip, onClick) => div().id(id).size(28).flex_none().rounded_full().flex().items_center().justify_center()
         .text_color(O.mutedFg).cursor_pointer().hover((st) => st.bg(NEUTRAL[800]).text_color(O.fg)).tooltip(tip)

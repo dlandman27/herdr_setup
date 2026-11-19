@@ -19,6 +19,7 @@ for f in bin roles memory stages.json repos.json config.json bot-settings.json a
   ln -sfn "$REPO/pipeline/$f" "$PIPE_HOME/$f"
 done
 chmod +x "$REPO/pipeline/bin/"*
+mkdir -p "$HOME/.local/bin"
 ln -sf "$PIPE_HOME/bin/pipe" "$HOME/.local/bin/pipe"
 ln -sf "$PIPE_HOME/bin/ship" "$HOME/.local/bin/ship"
 ln -sf "$REPO/pipeline/bin/hive" "$HOME/.local/bin/hive"
@@ -32,8 +33,7 @@ done
 
 # ── Work skills (standup, …): outside the pipeline, for Dylan and the bots ──────
 say "skills → ~/.claude/skills"
-mkdir -p "$HOME/.claude/skills" "$HOME/.local/bin"
-ln -sfn "$REPO/skills/show-in-hive" "$HOME/.claude/skills/show-in-hive"
+mkdir -p "$HOME/.claude/skills"
 for d in "$REPO"/skills/*/; do
   ln -sfn "${d%/}" "$HOME/.claude/skills/$(basename "$d")"
 done
