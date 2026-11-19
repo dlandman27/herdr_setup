@@ -68,10 +68,12 @@ function parseDiff(text) {
   return files;
 }
 
-export function loadPr(view, item, cx) {
+// `drawing`: called while the page draws (it already shows "Loading"), so no redraw is asked for now:
+// cx.notify() isn't allowed during render. The fetch's own notify, later, redraws.
+export function loadPr(view, item, cx, drawing = false) {
   if (!item) return;
   view.pr = { id: item.id, loading: true };
-  cx.notify();
+  if (!drawing) cx.notify();
   cx.spawn(async (cx) => {
     const [v, d] = await Promise.all([
       exec("gh", ["pr", "view", item.url, "--json", FIELDS], { timeout: 60000 }),
@@ -130,7 +132,7 @@ export function prPage(view, cx) {
   const item = items.find((i) => i.id === selId) ?? (view.pr?.item?.id === selId ? view.pr.item : null);
   if (!item) return v_flex().flex_1().items_center().justify_center().text_size(T.base).text_color(O.passive)
     .child(items.length ? "Pick a PR in the panel on the left." : "Nothing to review right now.");
-  if (view.pr?.id !== item.id && cx) loadPr(view, item, cx);
+  if (view.pr?.id !== item.id && cx) loadPr(view, item, cx, true);
   const p = view.pr ?? {};
   const d = p.data;
   const tab = view.prTab ?? "conversation";

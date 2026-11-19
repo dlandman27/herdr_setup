@@ -308,10 +308,9 @@ def gh_prs(*query):
 def gh_review_requests():
     """The team's open PRs (the thread's PR List) and anything that asks Dylan himself for a review. Not
     review-requested:@me: that counts every team he's in (dependabot, other teams' code owners)."""
-    out = gh_prs("user-review-requested:@me")
-    for login in TEAM:
-        out += gh_prs("--owner", "ChalkboardHQ", "--owner", "cb-libs", "--author", login)
-    return out
+    from concurrent.futures import ThreadPoolExecutor
+    queries = [("user-review-requested:@me",)] + [("--owner", "ChalkboardHQ", "--owner", "cb-libs", "--author", login) for login in TEAM]
+    with ThreadPoolExecutor(max_workers=len(queries)) as pool: return [it for found in pool.map(lambda q: gh_prs(*q), queries) for it in found]
 
 def src_prs():
     """The Slack review threads' PRs plus GitHub's review requests, one item per PR, minus reviewed ones."""
@@ -323,7 +322,11 @@ def src_prs():
                 else: items[it["id"]] = it
         except Exception as e: errors.append(str(e))
     if errors and not items: raise RuntimeError("; ".join(errors))
-    return [it for it in items.values() if still_needs_review(it)]
+    # One gh call per PR: in parallel, so a sync takes seconds, not one call after another.
+    from concurrent.futures import ThreadPoolExecutor
+    vals = list(items.values())
+    with ThreadPoolExecutor(max_workers=8) as pool: keep = list(pool.map(still_needs_review, vals))
+    return [it for it, k in zip(vals, keep) if k]
 
 def src_slack_any():
     return src_slack() if has_token() else slack_via_claude()
