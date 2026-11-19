@@ -1347,7 +1347,12 @@ export default class PipelineBoard extends View {
         const open = this.navOpen.has(key);
         const row = h_flex().id(`nav-${key}`).h(34).px(10).gap(10).items_center().rounded(R.md).cursor_pointer()
           .hover((st) => st.bg(O.fg + "0f"))
-          .on_click((_e, cx) => { if (open) this.navOpen.delete(key); else this.navOpen.add(key); cx.notify(); })
+          // Agents' heading opens All sessions when you're elsewhere; once there it opens and shuts.
+          .on_click((_e, cx) => {
+            if (key === "agents" && place !== "agents") { this.navOpen.add(key); setShared("pipeline.sessSel", null); onClick(); }
+            else if (open) this.navOpen.delete(key); else this.navOpen.add(key);
+            cx.notify();
+          })
           .child(svg(`mods/${icon}.svg`).size(16).flex_none().text_color(tintOf(key)))
           .child(div().flex_1().text_size(T.base).font_semibold().text_color(O.fg + "e6").child(label))
           .when(n > 0, (el) => el.child(count(n, alert)))
