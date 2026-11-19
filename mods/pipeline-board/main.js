@@ -1263,7 +1263,7 @@ export default class PipelineBoard extends View {
     };
     // Collapsed (the rail): each place's icon; hovering it opens a small menu of what's inside (the
     // same rows as the open nav), so a sub-page is one click away without opening the panel.
-    if (compact) return v_flex().id("nav").size_full().items_center().gap(6).pt(14).overflow_y_scrollbar()
+    if (compact) return v_flex().id("nav").size_full().items_center().gap(6).pt(14)
       .children(PLACES.map(([key, label, icon, n, alert, onClick]) => HoverCard.new(`navm-${key}`).anchor("left_center").open_delay(120).close_delay(220)
         .trigger(div().id(`nav-${key}`).size(46).relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
           // The menu slides out and fades in a frame after it opens; leaving (unless onto the menu),
@@ -1289,7 +1289,15 @@ export default class PipelineBoard extends View {
           // (A long list stops at 12 rows: the menu clips to its rounded shape instead of scrolling.)
           .children((this.navTint = tintOf(key), inside[key]().slice(0, 12).map((r) => r.pl(10))))
           .when(inside[key]().length > 12, (el) => el.child(div().px(10).py(4).text_size(T.xs).text_color(O.mutedFg)
-            .child(`and ${inside[key]().length - 12} more: open the panel`))))));
+            .child(`and ${inside[key]().length - 12} more: open the panel`))))))
+      // Settings, at the bottom of the rail too.
+      .child(div().flex_1().min_h(12))
+      .child(this.railHover("left", "nav-settings", "Settings", div().id("nav-settings").size(46).relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
+        .when(scope === "settings", (el) => el.bg(O.ink + "14").child(wavyOutline(46, 46, O.ink + "d9", { r: 9, inset: 1.5, amp: 1.1, period: 10 })))
+        .when(scope !== "settings", (el) => el.hover((st) => st.bg(O.ink + "12")))
+        .on_click((_e, cx) => { go("settings", "settings"); cx.notify(); })
+        .child(svg("mods/workspace-chrome/settings.svg").size(18).text_color(scope === "settings" ? O.ink : O.ink + "b3"))))
+      .child(div().h(10));
 
     return v_flex().id("nav").size_full().px(8).pt(10).pb(10).gap(2).overflow_y_scrollbar().text_color(O.fg)
       .child(this.spaceMark(false))
