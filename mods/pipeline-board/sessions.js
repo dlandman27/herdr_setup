@@ -310,7 +310,8 @@ function commandMatches(view, cwd, text) {
 }
 
 // The chat's playful colours: tool calls lagoon, more/latest sky, moving around (earlier, subagents) plum.
-const TOOLS = "#34d3c4", MORE = "#7dd3fc", NAV = "#c084fc";
+// (Tool calls faded: a washed-out lagoon, quieter than the things you click.)
+const TOOLS = "#7f9e9b", MORE = "#7dd3fc", NAV = "#c084fc";
 // Each tool's icon (a run of tool calls shows the kinds it used; each call its own).
 const TOOL_ICON = { Bash: "workspace-chrome/terminal", BashOutput: "workspace-chrome/terminal", Read: "workspace-chrome/file-text",
   Edit: "workspace-chrome/square-pen", MultiEdit: "workspace-chrome/square-pen", Write: "workspace-chrome/square-pen", NotebookEdit: "workspace-chrome/square-pen",
@@ -431,17 +432,17 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
     if (m.tools) {
       const open = view.trOpen.has(key);
       return v_flex().id(`tm-${i}`).gap(6).items_start()
-        .child(squiggled(h_flex().id(`tmt-${i}`).h(26).px(12).gap(6).items_center().rounded_full().cursor_pointer().bg(TOOLS + "14")
+        .child(squiggled(h_flex().id(`tmt-${i}`).h(26).px(12).gap(6).items_center().rounded_full().cursor_pointer().bg(TOOLS + "0d")
           .text_size(T.xs).font_family(MONO).text_color(TOOLS).hover((st) => st.bg(TOOLS + "2b"))
           .on_click((_e, cx) => { if (open) view.trOpen.delete(key); else view.trOpen.add(key); cx.notify(); })
           .children([...new Set(m.tools.map((l) => toolOf(l).icon))].slice(0, 5).map((ic) => svg(`mods/${ic}.svg`).size(12).flex_none().text_color(TOOLS)))
-          .child(`${m.tools.length} tool call${m.tools.length === 1 ? "" : "s"}`).child(open ? "▾" : "▸"), `tc-${key}`, view.bubSz, TOOLS + "b3", { r: 13, amp: 1, period: 10 }))
+          .child(`${m.tools.length} tool call${m.tools.length === 1 ? "" : "s"}`).child(open ? "▾" : "▸"), `tc-${key}`, view.bubSz, TOOLS + "80", { r: 13, amp: 1, period: 10 }))
         .when(open, (el) => el.child(railed(v_flex().id(`tmr-${i}`).ml(10).gap(4).max_w(760)
           .children(m.tools.map((l, j) => { const t = toolOf(l); return h_flex().id(`tml-${i}-${j}`).gap(8).items_center().min_w(0)
             .child(svg(`mods/${t.icon}.svg`).size(12).flex_none().text_color(TOOLS))
             .child(div().flex_none().font_family(MONO).text_size(T.xs).font_semibold().text_color(O.fg).child(t.name))
             .child(div().flex_1().min_w(0).truncate().text_size(T.xs).text_color(O.mutedFg).child(t.what)); })),
-          `tr-${key}`, view.bubSz, TOOLS + "8c")));
+          `tr-${key}`, view.bubSz, TOOLS + "66")));
     }
     // A slash command you ran, and what it printed (they don't go to Claude, so no bubble of their own).
     if (m.kind === "command") return h_flex().id(`tm-${i}`).w_full().justify_end()
