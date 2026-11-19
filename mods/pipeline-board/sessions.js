@@ -253,7 +253,8 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
     // The rounded frame keeps a 6px inset the scrolling content never enters (Herdr clips to
     // rectangles, so content scrolled into the corners would square them off).
     .child(v_flex().id("ss-tr-frame").flex_1().min_h(0).p(6).rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge)
-      .child(header)
+      // (In the side panel its own header names the session: no second one here.)
+      .when(!pane, (el) => el.child(header))
       .child(v_flex().id("ss-tr").flex_1().min_h(0).px(10).py(10).gap(12).overflow_y_scrollbar()
       .when(view.tr?.loading, (el) => el.child(div().text_size(T.base).text_color(O.mutedFg).child("Reading the conversation…")))
       .when(Boolean(view.tr?.error), (el) => el.child(div().text_size(T.base).text_color(O.failed).child(view.tr.error)))
