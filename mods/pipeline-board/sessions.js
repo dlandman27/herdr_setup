@@ -231,9 +231,10 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
     const c = clip(m.text, key);
     const tip = when(m.at);
     return m.role === "user"
-      ? h_flex().id(`tm-${i}`).justify_end().child(v_flex().id(`tmb-${i}`).max_w(640).px(14).py(10).rounded(R.lg).bg(O.working + "26")
+      // (min_w 0: a bubble narrower than its text wraps it instead of running off the panel.)
+      ? h_flex().id(`tm-${i}`).w_full().min_w(0).justify_end().child(v_flex().id(`tmb-${i}`).min_w(0).max_w(pane ? 340 : 640).flex_shrink().px(14).py(10).rounded(R.lg).bg(O.working + "26")
         .when(Boolean(tip), (el) => el.tooltip(`You · ${tip}`)).child(markdown(c.text, `tm-${i}-md`)).when(c.more, (el) => el.child(moreBtn(key))))
-      : v_flex().id(`tm-${i}`).max_w(760).when(Boolean(tip), (el) => el.tooltip(`Claude · ${tip}`)).child(markdown(c.text, `tm-${i}-md`)).when(c.more, (el) => el.child(moreBtn(key)));
+      : v_flex().id(`tm-${i}`).w_full().min_w(0).max_w(760).when(Boolean(tip), (el) => el.tooltip(`Claude · ${tip}`)).child(markdown(c.text, `tm-${i}-md`)).when(c.more, (el) => el.child(moreBtn(key)));
   };
   // Reply: a quiet session resumes in Herdr with this as its next message (then the live chat takes
   // over); one active elsewhere can't be typed into from here.
