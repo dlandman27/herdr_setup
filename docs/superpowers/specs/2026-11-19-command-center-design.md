@@ -115,3 +115,20 @@ everything waiting on him, lets him act on it, and keeps the project boards one 
 4. Calendar and Today.
 5. Pings and badges.
 6. Notion Docs (read, then edit).
+
+## Additions (2026-11-19, agreed while building)
+
+- **PRs come from the daily Slack thread**, not all of GitHub: the newest "PR review thread" in #platform
+  (C0BM1L5F284, posted 09:00 by "Daily PR Review Platform"). Each PR link in a reply is an item, unless
+  Dylan posted it. It leaves the inbox once Dylan has a review on GitHub, or the PR is merged or closed.
+  Approve also reacts ✅ on the reply.
+- **Slack without a token:** Chalkboard needs admin approval for Slack apps. Until the token exists, a
+  headless Claude run (claude.ai's Slack connector, Haiku) reads the thread and mentions/DMs into
+  `desk-slack.json` in the background, at most every 5 minutes; ✅ and replies go the same way. With a
+  token, `desk` uses the API directly.
+- **Linear** shows only mentions (Needs a reply) and assignments (FYI).
+- **Navigation:** four places in the switcher: Home (you), Tickets (every ticket; was All boards),
+  Projects (a page of project cards; in a project the header reads Projects ▾ / <project> ▾ / page ▾),
+  Agents.
+- **Agents:** the left panel lists Running (waiting on you, working, idle) and History (ended sessions);
+  a running one opens its Claude Code session in the centre, an ended one its ticket.
