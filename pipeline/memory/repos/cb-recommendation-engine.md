@@ -12,6 +12,7 @@
 - [2026-11-17 PLAT-1112] Postgres via TypeORM replication (DB_HOST_REPLICA): DataSource.query without a runner hits the primary; find/QueryBuilder hit replicas. Read rows written just before the app's next call on the primary.
 - [2026-11-17 PLAT-1112] KYC approval time = user_verification (insert-only; 8 Socure accept, 13/14 admin verify; 12 unsuspend is not KYC). cb-dfs-api also writes an 8 row for attempts that then fail duplicate-identity, so use MAX(createdAt).
 - [2026-11-17 PLAT-1112] cb-users-api client is an optional USERS_API_HTTP upstream in InternalHttpModule (null -> callers fail open; infra PLAT-1164). cb-users-api INTERNAL_CALLERS is unset in all envs; don't suggest adding an allowlist.
+- [2026-11-19 PLAT-1112] Engine image tags per env live in infra-application services/recommendation-engine/helmrelease.yaml on branch alpha (default), beta, or master (prod; semver tag). Read with gh api repos/ChalkboardHQ/infra-application/contents/<path>?ref=<branch>; commits?sha=<branch>&path=<path> gives flux bump times. Alpha deploys run as 'Deploy to Alpha' on the engine's alpha branch.
 
 ## Team patterns
 

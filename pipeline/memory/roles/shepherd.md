@@ -34,6 +34,10 @@
 - [2026-11-17] pipe spawn refuses under the memory guard and at max_bots 12; retire a finished builder (its PR merged) to free the slot rather than PIPE_FORCE. And the active gh account can flip to Dylan's personal one (404 on ChalkboardHQ repos): ask him to 'gh auth switch --user dylan-chalkboard'; don't borrow the other token.
 - [2026-11-17] A shepherd's gh pr merge into alpha can be blocked by Claude Code's permission check; verify the merge actually happened before telling the queen or moving the stage.
 - [2026-11-17] For a dark feature (offers off), Dylan merges and releases ahead of the alpha e2e; ship-order rules (e.g. gate before offer on) go into the project's cutover checklist rather than holding merges.
+- [2026-11-19] Negative KYC checks via a Pulls-only user prove nothing when the consumer also skips users without dfs/sweeps availability; check what each side filters before writing a negative test.
+- [2026-11-19] For RMQ producer/consumer pairs, the consumer declares the queue: confirm it is live in each env before merging the producer's alpha PR or main PR.
+- [2026-11-19] Dylan may take e2e testing himself (in-app KYC from the Notion test plan); when he does, retire the QA bot instead of leaving it idle.
 
 ## Task learnings
 
+- [2026-11-19 PLAT-1112] Splitting a large approved-direction PR into a stack (reuse the original PR as the top, force-push with lease) got 3 approvals within ~15 min. Restack after each squash with rebase --onto origin/main <old parent head>. Check that the tree is byte-identical to the approved head so the approvals still cover the code. Dylan merges each PR himself via the queen; the shepherd only restacks and verifies.
