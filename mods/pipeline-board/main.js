@@ -15,6 +15,7 @@ import { layout, phaseOf, fillAsset, projectsOf, projectSlug, milestoneShort, le
 import { layoutGraph, chain, CARD } from "./graph.js";
 import * as ui from "./ui.js";
 import { blob, statusOf as blobStatus } from "./blob.js";
+import { homeInbox, loadDesk } from "./home.js";
 
 const ROOT = `${home()}/.claude/pipeline`;
 const TICKETS = `${ROOT}/tickets`;
@@ -97,7 +98,7 @@ const dockOpen = () => { const n = findNode(herdrLayout(), "dock"); return Boole
 const BOARD_VIEWS = { kanban: ["Kanban", "pipeline-board/icons/board"], list: ["List", "pipeline-board/icons/list"], graph: ["Graph", "pr-review/icons/branch"] };
 const PROJECT_PAGES = [["overview", "Overview"], ["agents", "Agents"], ["prs", "PRs"], ["releases", "Releases"], ["docs", "Docs"]];
 // Each page's icon (the same set the bars, sidebar and ticket window use).
-const PAGE_ICONS = { needs: "pr-review/icons/status-review", board: "pipeline-board/icons/board", overview: "pr-review/icons/project",
+const PAGE_ICONS = { inbox: "pipeline-board/icons/inbox", needs: "pr-review/icons/status-review", board: "pipeline-board/icons/board", overview: "pr-review/icons/project",
   agents: "pr-review/icons/service", prs: "pr-review/icons/pr", releases: "pr-review/icons/version", docs: "workspace-chrome/file-text",
   digest: "pr-review/icons/cycle", bots: "pr-review/icons/service", assistants: "pr-review/icons/estimate" };
 const ALL_PAGES = [["digest", "Digest"], ["bots", "Agents"], ["assistants", "Assistants"]];
@@ -425,6 +426,12 @@ export default class PipelineBoard extends View {
     // The queen panel's "Ask a scout" box (one panel shows at a time, so one box). Made here: an
     // input can't be created while rendering.
     this.scoutAsk = InputState.new({ placeholder: "Ask a scout: one specific question…" });
+    this.deskReply = InputState.new({ placeholder: "Reply in the thread…" });
+    // Home's inbox: the main board syncs every source once a minute (desk sync), then reads the list.
+    if (props()?.part === "main") {
+      cx.spawn(async (cx) => { await loadDesk(this); cx.notify(); await loadDesk(this, true); cx.notify(); });
+      cx.timer.every(60000, (cx) => cx.spawn(async (cx) => { await loadDesk(this, true); cx.notify(); }));
+    }
     this.tickets = [];
     this.stages = { phases: [], stages: {} };
     this.linear = null; // { issues, at } once fetched
@@ -1236,6 +1243,7 @@ export default class PipelineBoard extends View {
       .on_mouse_down("left", (_e, cx) => { if (this.showMenu) { this.showMenu = null; cx.notify(); } })
       .child(this.spaceMark(compact))
       .when(!compact, (el) => el.child(group("Boards", null)))
+      .child(wrap("home", "Home", board("home", "Home", "Your inbox: Slack, PRs, Linear, bots", 0, () => this.goScope("home"))))
       .child(wrap("board", "All boards", board("board", "All boards", `${(side.projects ?? []).length} projects`, needCount, () => this.goScope("all"))))
       .children(this.ordered("projects", Object.fromEntries((side.projects ?? []).map((p) => [p.name, () => projectRow(p)]))))
       .child(wrap("unsorted", "No project", board("unsorted", "No project", loose ? `${loose} tickets` : "Nothing here", 0, () => this.goScope("unsorted"))))
@@ -1382,6 +1390,7 @@ export default class PipelineBoard extends View {
   // which scope Needs you is filtered to ("pipeline.needsScope").
   scopeOf() {
     const v = this.currentView(), names = this.hiveNames();
+    if (v === "home") return "home";
     if (names.includes(v) || v === "unsorted") return v;
     if (v === "inbox") { const n = props()?.part === "pane" ? this.paneScope : shared("pipeline.needsScope"); return n === "unsorted" || names.includes(n) ? n : "all"; }
     return "all";
@@ -1389,6 +1398,7 @@ export default class PipelineBoard extends View {
 
   pageOf() {
     const v = this.currentView();
+    if (v === "home") return "inbox";
     if (v === "inbox") return "needs";
     if (v === "board" || v === "unsorted") return "board";
     if (this.hiveNames().includes(v)) return this.projTab?.[v] ?? "overview";
@@ -1397,6 +1407,8 @@ export default class PipelineBoard extends View {
 
   // Shows `page` in `scope`; a page the scope doesn't have falls back to its Board.
   go(scope, page) {
+    // Home: Dylan's own inbox (desk), outside the boards.
+    if (scope === "home") { this.islandMenu = null; return this.pickTab("home"); }
     const proj = this.hiveNames().includes(scope);
     const extras = proj ? PROJECT_PAGES.map(([k]) => k) : scope === "all" ? ALL_PAGES.map(([k]) => k) : [];
     if (page !== "needs" && page !== "board" && !extras.includes(page)) page = "board";
@@ -1482,7 +1494,7 @@ export default class PipelineBoard extends View {
       const bd = this.backdropOf(board);
       return this.backdropFill(bd, div().w(w).h(h).flex_none().rounded(R.sm).overflow_hidden());
     };
-    const boards = [["board", "All tickets", cards.filter((c) => c.phase !== "todo" && c.phase !== "shipped").length],
+    const boards = [["home", "Home", this.desk?.items?.length ?? 0], ["board", "All tickets", cards.filter((c) => c.phase !== "todo" && c.phase !== "shipped").length],
       ...names.map((n) => [n, n, cards.filter((c) => c.project === n && c.phase !== "todo" && c.phase !== "shipped").length]),
       ["unsorted", "No project", cards.filter((c) => !c.project).length]];
     const open = (id) => this.go(id === "board" ? "all" : id, page);
@@ -1643,7 +1655,7 @@ export default class PipelineBoard extends View {
     // The page bar, kept short: Needs you and Board, plus the page you're on when it's another one
     // (every page is in the header's page dropdown). The sidebar's button | the pages | the chat's button.
     const others = onProject ? PROJECT_PAGES : scope === "all" ? ALL_PAGES : [];
-    const pages = [["needs", "Needs you"], ["board", "Board"], ...others.filter(([k]) => k === page)];
+    const pages = scope === "home" ? [["inbox", `Inbox${this.desk?.items?.length ? ` ${this.desk.items.length}` : ""}`]] : [["needs", "Needs you"], ["board", "Board"], ...others.filter(([k]) => k === page)];
     const at = pages.findIndex(([k]) => k === page);
     const context = h_flex().id("island-context").p(4).gap(2).items_center().rounded(R.lg).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg()
       .child(sidebarBtn).child(sep())
@@ -2557,7 +2569,7 @@ export default class PipelineBoard extends View {
     const v = this.tab;
     // A pane's own project view counts before the projects have loaded (it would read as Needs you).
     if (props()?.part === "pane" && v === this.paneScope && v !== "all" && v !== "unsorted") return v;
-    if (["inbox", "digest", "board", "bots", "assistants", "unsorted"].includes(v) || (names ?? this.hiveNames()).includes(v)) return v;
+    if (["home", "inbox", "digest", "board", "bots", "assistants", "unsorted"].includes(v) || (names ?? this.hiveNames()).includes(v)) return v;
     return "inbox";
   }
 
@@ -2577,7 +2589,7 @@ export default class PipelineBoard extends View {
     // On Agents: which type of agent, a third dropdown after the page.
     const typed = page === "agents" || page === "bots", typesOpen = this.islandMenu === "atypes";
     const bview = this.boardViewOf(scope);
-    const pageName = page === "needs" ? "Needs you" : page === "board" ? "Board"
+    const pageName = page === "inbox" ? "Inbox" : page === "needs" ? "Needs you" : page === "board" ? "Board"
       : (PROJECT_PAGES.concat(ALL_PAGES).find(([k]) => k === page) ?? [null, title])[1];
     const switcher = h_flex().id("vh-scope").flex_none().gap(10).items_center().pl(4).pr(10).py(4).rounded_full().cursor_pointer()
       .when(open, (el) => el.bg(O.muted)).when(!open, (el) => el.hover((st) => st.bg(O.hover)))
@@ -2626,7 +2638,7 @@ export default class PipelineBoard extends View {
       .when(Boolean(right), (el) => el.child(right));
   }
 
-  scopeName(scope) { return scope === "all" ? "All boards" : scope === "unsorted" ? "No project" : scope.split(":")[0]; }
+  scopeName(scope) { return scope === "home" ? "Home" : scope === "all" ? "All boards" : scope === "unsorted" ? "No project" : scope.split(":")[0]; }
 
   // The board you're in, as a circle: its backdrop (the round -dot picture: Herdr clips to rectangles)
   // with its initial; All boards shows layers, No project the backlog circle.
@@ -2639,16 +2651,17 @@ export default class PipelineBoard extends View {
       .when(!SOLIDS[bd], (el) => el.child(image(`mods/pipeline-board/backdrops/${bd}-dot.png`).absolute().top(0).left(0).size(size - 4)))
       .child(div().absolute().top(0).left(0).size_full().flex().items_center().justify_center()
         .text_size(size >= 40 ? T.lg : T.base).font_bold().text_color("#ffffff")
+        .when(scope === "home", (el) => el.child(svg("mods/pipeline-board/icons/home.svg").size(glyph).text_color("#ffffff")))
         .when(scope === "all", (el) => el.child(svg("mods/workspace-chrome/layers.svg").size(glyph).text_color("#ffffff")))
         .when(scope === "unsorted", (el) => el.child(svg("mods/pr-review/icons/status-backlog.svg").size(glyph).text_color("#ffffff")))
-        .when(scope !== "all" && scope !== "unsorted", (el) => el.child([...scope][0].toUpperCase())));
+        .when(!["home", "all", "unsorted"].includes(scope), (el) => el.child([...scope][0].toUpperCase())));
   }
 
   // This board's pages, for the header's page dropdown: Needs you and Board, then the board's own.
   pagesPanel() {
     const scope = this.scopeOf(), page = this.pageOf();
     const onProject = scope !== "all" && scope !== "unsorted";
-    const pages = [["needs", "Needs you"], ["board", "Board"], ...(onProject ? PROJECT_PAGES : scope === "all" ? ALL_PAGES : [])];
+    const pages = scope === "home" ? [["inbox", "Inbox"]] : [["needs", "Needs you"], ["board", "Board"], ...(onProject ? PROJECT_PAGES : scope === "all" ? ALL_PAGES : [])];
     const need = this.cards().filter((c) => (c.you || c.stuck) && (scope === "all" || (scope === "unsorted" ? !c.project : c.project === scope))).length;
     return v_flex().id("pages-list").w(240).p(6).gap(2).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg()
       .on_click((_e, cx) => cx.stop_propagation())
@@ -2802,6 +2815,7 @@ export default class PipelineBoard extends View {
 
   mainView(t, cards, mine, hiveNeeds, phases) {
     const view = this.currentView();
+    if (view === "home") return v_flex().flex_1().min_h(0).child(this.viewHead("Inbox", "Everything waiting on you")).child(homeInbox(this, this.renderCx));
     if (view === "board") return this.columns(t, cards, phases, this.viewHead("Board", "Every ticket in flight, by stage", null, null, true));
     if (view === "unsorted") {
       const head = this.viewHead("No project", "Tickets that aren't in a Linear project", null, null, true);

@@ -97,12 +97,24 @@ def secret(name):
     if r.returncode != 0 or not r.stdout.strip(): raise RuntimeError(f"not connected: run `desk setup` ({name})")
     return r.stdout.strip()
 
+def http(url, headers, data=None):
+    """A request through curl: this Python's urllib can't verify certificates on macOS, curl uses the
+    system's. The secret goes in through stdin (a config file), never on the command line."""
+    cfg = "".join(f'header = "{k}: {v}"\n' for k, v in headers.items())
+    args = ["curl", "-sS", "--max-time", "20", "-K", "-", url]
+    if data is not None:
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", delete=False) as f: f.write(data); body = f.name
+        args += ["--data-binary", f"@{body}"]
+    r = subprocess.run(args, input=cfg, capture_output=True, text=True)
+    if data is not None: os.unlink(body)
+    if r.returncode != 0: raise RuntimeError((r.stderr or "request failed").strip()[:200])
+    return json.loads(r.stdout or "{}")
+
 def slack(method, post=False, **params):
     tok = secret("herdr-slack")
-    data = urllib.parse.urlencode(params).encode() if post else None
     url = f"https://slack.com/api/{method}" + ("" if post else "?" + urllib.parse.urlencode(params))
-    req = urllib.request.Request(url, data=data, headers={"Authorization": f"Bearer {tok}"})
-    with urllib.request.urlopen(req, timeout=20) as r: body = json.load(r)
+    body = http(url, {"Authorization": f"Bearer {tok}"}, urllib.parse.urlencode(params) if post else None)
     if not body.get("ok"): raise RuntimeError(f"slack {method}: {body.get('error')}")
     return body
 
@@ -178,9 +190,8 @@ def linear_items(nodes):
     return out
 
 def linear(query, variables=None):
-    req = urllib.request.Request("https://api.linear.app/graphql", data=json.dumps({"query": query, "variables": variables or {}}).encode(),
-                                 headers={"Content-Type": "application/json", "Authorization": secret("herdr-linear")})
-    with urllib.request.urlopen(req, timeout=20) as r: body = json.load(r)
+    body = http("https://api.linear.app/graphql", {"Content-Type": "application/json", "Authorization": secret("herdr-linear")},
+                json.dumps({"query": query, "variables": variables or {}}))
     if body.get("errors"): raise RuntimeError(f"linear: {body['errors'][0].get('message')}")
     return body["data"]
 
