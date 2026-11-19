@@ -9,6 +9,7 @@ import { O, T, R, MONO, N as NEUTRAL } from "./look.js";
 import * as ui from "./ui.js";
 import { DESK } from "./home.js";
 import { markdown } from "./md.js";
+import { wavyOutline } from "./squiggle.js";
 
 function ago(iso) {
   if (!iso) return "";
@@ -399,6 +400,8 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
   };
   const moreBtn = (key) => div().id(`tmm-${key}`).pt(4).text_size(T.sm).text_color(O.working).cursor_pointer().hover((st) => st.text_color(O.fg))
     .on_click((_e, cx) => { view.trOpen.add(key); cx.notify(); }).child("Show more");
+  view.bubSz ??= {};
+  const tint = view.placeTint?.("agents") ?? O.working;
   const bubble = (m, i) => {
     const key = `${id}-${i}`;
     if (m.tools) {
@@ -411,7 +414,7 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
     }
     // A slash command you ran, and what it printed (they don't go to Claude, so no bubble of their own).
     if (m.kind === "command") return h_flex().id(`tm-${i}`).w_full().justify_end()
-      .child(div().id(`tmc-${i}`).px(10).py(5).rounded_full().bg(NEUTRAL[800]).border(1).border_color(O.cardEdge)
+      .child(div().id(`tmc-${i}`).px(10).py(5).rounded_full().bg(tint + "1f").border(1).border_color(tint + "8c")
         .font_family(MONO).text_size(T.sm).text_color(O.fg).tooltip(when(m.at) ? `You · ${when(m.at)}` : "You").child(m.text));
     if (m.kind === "output") {
       const o = clip(m.text, key);
@@ -428,7 +431,13 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
         .child(image(src).max_w(pane ? 260 : 420).max_h(pane ? 200 : 300)))) : null;
     const msg = m.role === "user"
       // (min_w 0: a bubble narrower than its text wraps it instead of running off the panel.)
-      ? h_flex().id(`tm-${i}`).w_full().min_w(0).justify_end().child(v_flex().id(`tmb-${i}`).min_w(0).max_w(pane ? 340 : 640).flex_shrink(1).px(14).py(10).rounded(R.lg).bg(O.working + "26")
+      // Yours in the app's squiggle: a soft fill in the Agents colour with a wavy outline, sized to the bubble.
+      ? h_flex().id(`tm-${i}`).w_full().min_w(0).justify_end().child(v_flex().id(`tmb-${i}`).relative().min_w(0).max_w(pane ? 340 : 640).flex_shrink(1).px(14).py(10).rounded(R.lg).bg(tint + "1f")
+        .on_size_change((size, cx) => {
+          const o = view.bubSz[key];
+          if (!o || Math.abs(o.w - size.width) > 0.5 || Math.abs(o.h - size.height) > 0.5) { view.bubSz[key] = { w: size.width, h: size.height }; cx.notify(); }
+        })
+        .when(Boolean(view.bubSz[key]), (el) => el.child(wavyOutline(view.bubSz[key].w, view.bubSz[key].h, tint + "d9", { r: 12, inset: 1.5, amp: 1.2, period: 12 })))
         .when(Boolean(tip), (el) => el.tooltip(`You · ${tip}`)).child(markdown(c.text, `tm-${i}-md`)).when(c.more, (el) => el.child(moreBtn(key))))
       : v_flex().id(`tm-${i}`).w_full().min_w(0).max_w(760).when(Boolean(tip), (el) => el.tooltip(`Claude · ${tip}`)).child(markdown(c.text, `tm-${i}-md`)).when(c.more, (el) => el.child(moreBtn(key)));
     if (!pics) return msg;
