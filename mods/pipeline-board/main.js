@@ -1245,7 +1245,7 @@ export default class PipelineBoard extends View {
     const ico = (path) => svg(`mods/${path}.svg`).size(15).flex_none().text_color((this.navTint ?? O.fg) + "cc");
     const INBOX_ICON = { "": "pipeline-board/icons/inbox", slack: "pipeline-board/icons/slack", prs: "pr-review/icons/pr", linear: "pr-review/icons/linear", bots: "pr-review/icons/service" };
     const inside = {
-      home: () => [["", "All"], ["slack", "Slack"], ["prs", "PRs"], ["linear", "Linear"], ["bots", "Bots"]].map(([k, l]) =>
+      home: () => [["", "All"], ["slack", "Slack"], ["linear", "Linear"], ["bots", "Bots"]].map(([k, l]) =>
         sub(`in-${k || "all"}`, l, scope === "home" && (shared("pipeline.deskFilter") ?? "") === k,
           () => { setShared("pipeline.deskFilter", k); go("home", "inbox"); },
           count(k ? (shared("pipeline.deskCounts") ?? {})[k] ?? 0 : shared("pipeline.deskCount") ?? 0, k === "bots" && ((shared("pipeline.deskCounts") ?? {}).bots ?? 0) > 0),
@@ -1592,7 +1592,7 @@ export default class PipelineBoard extends View {
           .child(svg(`mods/${PLACE_ICON[board]}.svg`).size(15).text_color("#ffffff"))));
     };
     // The four places: Home (you), Tickets (every ticket), Projects, Agents.
-    const boards = [["home", "Inbox", this.desk?.items?.length ?? 0], ["board", "Tickets", cards.filter((c) => c.phase !== "todo" && c.phase !== "shipped").length],
+    const boards = [["home", "Inbox", shared("pipeline.deskCount") ?? 0], ["board", "Tickets", cards.filter((c) => c.phase !== "todo" && c.phase !== "shipped").length],
       ["prs", "PRs", prItems(this).length], ["projects", "Projects", names.length], ["agents", "Agents", (shared("pipeline.side")?.agents ?? []).filter((a) => a.role !== "shepherd").length]];
     const open = (id) => this.go(id === "board" ? "all" : id, id === "board" ? "board" : page);
     const row = ([id, label, n]) => h_flex().id(`isl-b-${projectSlug(id)}`).h(44).px(8).gap(10).items_center().rounded(R.md).cursor_pointer()
@@ -2749,7 +2749,7 @@ export default class PipelineBoard extends View {
     // On Agents: which type of agent, a third dropdown after the page.
     const typed = page === "agents" || page === "bots", typesOpen = this.islandMenu === "atypes";
     const bview = this.boardViewOf(scope);
-    const pageName = page === "settings" ? "Appearance" : page === "inbox" ? ({ slack: "Slack", prs: "PRs", linear: "Linear", bots: "Bots" }[shared("pipeline.deskFilter") ?? ""] ?? "All")
+    const pageName = page === "settings" ? "Appearance" : page === "inbox" ? ({ slack: "Slack", linear: "Linear", bots: "Bots" }[shared("pipeline.deskFilter") ?? ""] ?? "All")
       : page === "review" ? "To review" : page === "projects" ? "All projects" : page === "running" ? "Running & history" : page === "inbox" ? "Inbox" : page === "needs" ? "Needs you" : page === "board" ? "Board"
       : (PROJECT_PAGES.concat(ALL_PAGES).find(([k]) => k === page) ?? [null, title])[1];
     const switcher = h_flex().id("vh-scope").flex_none().gap(10).items_center().pl(4).pr(10).py(4).rounded_full().cursor_pointer()
