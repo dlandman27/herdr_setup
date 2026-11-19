@@ -380,11 +380,21 @@ def _text(content):
             out.append(f"⚙ {b.get('name')}: {str(what)[:140]}")
     return "\n".join(out)
 
+_running = None
+def running_sessions():
+    """Session ids a claude process has open right now: `--resume <id>` in its arguments. (A session
+    started fresh has no id there: those count as active while their transcript moved in the last 30 s.)"""
+    global _running
+    if _running is None:
+        r = subprocess.run(["ps", "-Ao", "command"], capture_output=True, text=True)
+        _running = set(re.findall(r"claude\b[^\n]*--resume[ =]([0-9a-f-]{36})", r.stdout))
+    return _running
+
 def session_info(path):
     import time
     sid = os.path.basename(path)[:-6]
     info = {"id": sid, "path": path, "title": None, "cwd": None, "branch": None, "first": None, "last": None, "at": None,
-            "active": time.time() - os.path.getmtime(path) < 120, "size": os.path.getsize(path)}
+            "active": sid in running_sessions() or time.time() - os.path.getmtime(path) < 30, "size": os.path.getsize(path)}
     for l in _head(path):
         try: d = json.loads(l)
         except ValueError: continue

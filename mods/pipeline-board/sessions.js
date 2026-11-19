@@ -4,7 +4,7 @@
 // quiet session (claude --resume) in a Herdr terminal and opens it in the centre chat view.
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input } from "gpui-base";
-import { exec, shared, setShared } from "herdr";
+import { exec, shared, setShared, terminals } from "herdr";
 import { O, T, R, MONO, N as NEUTRAL } from "./look.js";
 import * as ui from "./ui.js";
 import { DESK } from "./home.js";
@@ -76,7 +76,15 @@ function loadTranscript(view, id, cx) {
 
 // Resumes a session in a Herdr terminal (its own folder), then shows it in the centre.
 function continueSession(view, s, cx, prompt = null) {
+  // Already resumed in Herdr: open that terminal (and send the message there) instead of a second copy.
+  const mine = terminals().find((x) => x.state === "live" && x.name === `claude-${s.id.slice(0, 8)}`);
+  if (mine) {
+    if (prompt) exec("hc", ["send", mine.address, prompt]).catch(() => null);
+    view.openCenter({ key: `sess-${s.id}`, addr: mine.address, role: "assistant", who: s.title, project: null, ticket: null });
+    return;
+  }
   view.sessBusy = s.id;
+  view.sessError = null;
   cx.notify();
   cx.spawn(async (cx) => {
     const shell = ["zsh", "-lic", 'exec "$@"', "zsh"];
@@ -168,6 +176,9 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
   // Load on open; an active session refreshes every 5 s while it's shown.
   if (cx && (view.tr?.id !== id || (s.active && Date.now() - (view.tr?.at ?? 0) > 5000 && !view.tr?.loading)))
     view.trTimer = cx.timer.after(0, (cx) => loadTranscript(view, id, cx)); // (kept: a dropped timer is cancelled)
+  // Watching an active session: re-check every 5 s whether it's still running elsewhere, so the
+  // message box unlocks a few seconds after it's closed there.
+  if (cx && s.active && Date.now() - (view.sessAt ?? 0) > 5000) view.sessCheck = cx.timer.after(0, (cx) => loadSessions(view, cx, true));
   const all = view.tr?.id === id ? view.tr?.data?.messages ?? [] : [];
   // The latest 80 messages (Load earlier adds 80 more); runs of tool calls fold into one line.
   view.trShow ??= {};
@@ -206,7 +217,9 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
         .child(svg("mods/workspace-chrome/pin.svg").size(14)))
       .when(!s.active, (el) => el.child(ui.button("ss-continue", busy ? "Starting…" : "Continue in Herdr", { variant: "default", size: "xs", onClick: busy ? null : (cx) => continueSession(view, s, cx) })))
       .when(Boolean(s.active), (el) => el.child(h_flex().h(24).px(9).gap(6).flex_none().items_center().rounded_full().bg(O.ready + "26")
-        .child(div().size(6).rounded_full().bg(O.ready)).child(div().text_size(T.sm).font_semibold().text_color(O.ready).child("Active · read-only")))))
+        .tooltip("Running in another terminal (Ghostty, a tab). Close it there, or continue here anyway.")
+        .child(div().size(6).rounded_full().bg(O.ready)).child(div().text_size(T.sm).font_semibold().text_color(O.ready).child("Active")))
+        .child(ui.button("ss-take", busy ? "Starting…" : "Continue here anyway", { variant: "secondary", size: "xs", onClick: busy ? null : (cx) => continueSession(view, s, cx) }))))
     .when(Boolean(view.sessError), (el) => el.child(div().pl(40).text_size(T.sm).text_color(O.failed).child(view.sessError)));
   view.trOpen ??= new Set();
   // A long message shows its first part; Show more opens it.
@@ -247,7 +260,7 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
   const composer = h_flex().id("ss-compose").flex_none().gap(10).items_end().p(10).rounded(R.lg).bg(NEUTRAL[900] + "f2").border(1).border_color(O.cardEdge)
     .on_key_down((e, cx) => { if (e.keystroke === "enter") { cx.stop_propagation(); send(cx); } })
     .child(div().flex_1().min_h(36).child(s.active
-      ? div().py(8).px(4).text_size(T.sm).text_color(O.mutedFg).child("Running in another terminal: close it there to continue here.")
+      ? div().py(8).px(4).text_size(T.sm).text_color(O.mutedFg).child("Running in another terminal: /exit it there (or Continue here anyway) to chat here.")
       : Input.new(view.sessReply).w_full()))
     .when(!s.active, (el) => el.child(ui.button("ss-send", busy ? "Starting…" : "Send", { variant: "default", size: "xs", onClick: busy ? null : (cx) => send(cx) })));
   return v_flex().flex_1().min_h(0).when(!pane, (el) => el.px(view.narrow?.() ? 12 : 20).pt(8).pb(16)).when(pane, (el) => el.p(8)).gap(12)
