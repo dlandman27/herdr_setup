@@ -18,6 +18,7 @@ import * as ui from "./ui.js";
 import { blob, statusOf as blobStatus } from "./blob.js";
 import { homeInbox, loadDesk } from "./home.js";
 import { prList, prPage, prItems } from "./prs.js";
+import { linearEmoji } from "./linear-icons.js";
 import { markdown } from "./md.js";
 import { sessionsPage, loadSessions, openSession, transcriptPage } from "./sessions.js";
 
@@ -346,10 +347,25 @@ function wavyOutline(w, h, color, opts = {}) {
     .child(div().absolute().top(0).left(0).size_full().child(layer(Math.PI)).loop("opacity", { from: 0, to: 1, period: sway }));
 }
 
+
+// A text box that wraps long lines and grows with them (min..max rows); Enter in a box with onSend sends
+// (Shift+Enter is a new line).
+function wrapBox(placeholder, min = 1, max = 8, onSend = null) {
+  const box = TextareaState.new({ placeholder, rows: min });
+  box.set_auto_grow(min, max);
+  box.set_soft_wrap(true);
+  if (onSend) box.on("submit", (e, cx) => {
+    if (e?.shift) return;
+    box.set_value(box.value().replace(/\n$/, ""));
+    onSend(cx);
+  });
+  return box;
+}
+
 export default class PipelineBoard extends View {
   init(_props, cx) {
     // A session beside the page (the right panel): its reply box, before the copies that return early.
-    if (props()?.part === "session") { this.sessReply = InputState.new({ placeholder: "Message this session (Enter to send)…" }); this.trScroll = ScrollHandle.new(); }
+    if (props()?.part === "session") { this.sessReply = wrapBox("Message this session (Enter to send)…", 1, 8, (cx) => this.sessSend?.(cx)); this.trScroll = ScrollHandle.new(); }
     // A bot's side panel (beside its chat tab): its ticket, crew and history, from the ledger.
     if (props()?.agentPanel) {
       this.ap = props().agentPanel;
@@ -445,11 +461,13 @@ export default class PipelineBoard extends View {
     // The queen panel's "Ask a scout" box (one panel shows at a time, so one box). Made here: an
     // input can't be created while rendering.
     this.scoutAsk = InputState.new({ placeholder: "Ask a scout: one specific question…" });
-    this.deskReply = InputState.new({ placeholder: "Reply in the thread…" });
-    this.prBody = InputState.new({ placeholder: "Leave a review (optional for Approve)…" });
-    this.prLineBody = InputState.new({ placeholder: "Comment on this line…" });
+    this.deskReply = wrapBox("Reply in the thread…", 3, 10);
+    this.prBody = wrapBox("Leave a review (optional for Approve)…", 3, 10);
+    this.prLineBody = wrapBox("Comment on this line…", 2, 8);
+    this.impSearch = InputState.new({ placeholder: "Search Linear projects…" });
+    this.impSearch.on("change", (_e, cx) => cx.notify());
     this.sessSearch = InputState.new({ placeholder: "Search sessions: title, folder, last message…" });
-    this.sessReply = InputState.new({ placeholder: "Message this session (Enter to send)…" });
+    this.sessReply = wrapBox("Message this session (Enter to send)…", 1, 8, (cx) => this.sessSend?.(cx));
     this.trScroll ??= ScrollHandle.new();
     // Home's inbox: the main board syncs every source once a minute (desk sync), then reads the list.
     if (props()?.part === "main") {
@@ -1588,8 +1606,8 @@ export default class PipelineBoard extends View {
   }
 
   island(cards, needCount, side) {
-    // Agents has no bottom bar (the nav and the session are all it needs).
-    if (this.scopeOf() === "agents") return div();
+    // Agents and the Inbox have no bottom bar (the nav and the session are all it needs).
+    if (this.scopeOf() === "agents" || this.scopeOf() === "home") return div();
     const view = this.currentView();
     const names = this.hiveNames();
     // Where we are: which board (scope) and what's showing in it (page). See go().
@@ -2907,9 +2925,12 @@ export default class PipelineBoard extends View {
   scopeCircle(size, scope = this.scopeOf()) {
     const bd = this.backdropOf(scope === "all" ? "board" : scope);
     const glyph = Math.round(size * 0.42);
+    const special = ["settings", "prs", "home", "projects", "agents", "all", "unsorted"].includes(scope);
+    const lin = !special && linearEmoji(this.linearIcon(scope)?.icon) ? this.linearIcon(scope) : null;
     return div().size(size).flex_none().relative().rounded_full().border(2).border_color("#ffffff40")
-      .when(Boolean(SOLIDS[bd]), (el) => el.bg(SOLIDS[bd]))
-      .when(!SOLIDS[bd], (el) => el.child(image(`mods/pipeline-board/backdrops/${bd}-dot.png`).absolute().top(0).left(0).size(size - 4)))
+      .when(Boolean(lin), (el) => el.bg(lin.color))
+      .when(!lin && Boolean(SOLIDS[bd]), (el) => el.bg(SOLIDS[bd]))
+      .when(!lin && !SOLIDS[bd], (el) => el.child(image(`mods/pipeline-board/backdrops/${bd}-dot.png`).absolute().top(0).left(0).size(size - 4)))
       .child(div().absolute().top(0).left(0).size_full().flex().items_center().justify_center()
         .text_size(size >= 40 ? T.lg : T.base).font_bold().text_color("#ffffff")
         .when(scope === "home", (el) => el.child(svg("mods/pipeline-board/icons/inbox.svg").size(glyph).text_color("#ffffff")))
@@ -2919,7 +2940,34 @@ export default class PipelineBoard extends View {
         .when(scope === "agents", (el) => el.child(svg("mods/pipeline-board/icons/bot.svg").size(glyph).text_color("#ffffff")))
         .when(scope === "all", (el) => el.child(svg("mods/pipeline-board/icons/ticket.svg").size(glyph).text_color("#ffffff")))
         .when(scope === "unsorted", (el) => el.child(svg("mods/pr-review/icons/status-backlog.svg").size(glyph).text_color("#ffffff")))
-        .when(!["settings", "prs", "home", "projects", "agents", "all", "unsorted"].includes(scope), (el) => el.child([...scope][0].toUpperCase())));
+        .when(!["settings", "prs", "home", "projects", "agents", "all", "unsorted"].includes(scope), (el) => {
+          const li = this.linearIcon(scope), emoji = linearEmoji(li?.icon);
+          return emoji ? el.child(div().text_size(Math.round(size * 0.5)).child(emoji))
+            : li?.icon ? el.child(svg("mods/pr-review/icons/project.svg").size(glyph).text_color("#ffffff"))
+            : el.child([...scope][0].toUpperCase());
+        }));
+  }
+
+  // A project's icon and colour in Linear ({ icon, color } or null), for its circle. Every project's
+  // in one query, refreshed every 10 minutes.
+  linearIcon(name) {
+    const have = this.linIcons;
+    if ((!have || Date.now() - have.at > 600000) && !this.linIconsBusy && this.renderCx) {
+      this.linIconsBusy = true;
+      this.renderCx.spawn(async (cx) => {
+        try {
+          if (!this.key) this.key = (await exec("security", ["find-generic-password", "-s", LINEAR_KEYCHAIN, "-w"])).stdout?.trim();
+          const res = await fetch("https://api.linear.app/graphql", { method: "POST", headers: { "Content-Type": "application/json", Authorization: this.key },
+            body: JSON.stringify({ query: "{ projects(first: 250) { nodes { name icon color } } }" }) });
+          const j = await res.json();
+          this.linIcons = { at: Date.now(), by: Object.fromEntries((j.data?.projects?.nodes ?? []).map((p) => [p.name, p])) };
+        } catch { this.linIcons = { at: Date.now(), by: this.linIcons?.by ?? {} }; }
+        this.linIconsBusy = false;
+        cx.notify();
+      });
+    }
+    const linear = (this.hives ?? []).find((h) => h.project === name)?.linear ?? name;
+    return have?.by?.[linear] ?? null;
   }
 
   // This board's pages, for the header's page dropdown: Needs you and Board, then the board's own.
@@ -2999,38 +3047,124 @@ export default class PipelineBoard extends View {
   }
 
   // Projects: a card per project (its backdrop, progress, queen, what's waiting); a click opens it.
+  // Linear's projects that aren't boards yet, for Import (fetched when the menu opens).
+  loadLinearProjects(cx) {
+    if (this.linImportBusy) return;
+    this.linImportBusy = true;
+    cx.spawn(async (cx) => {
+      try {
+        if (!this.key) this.key = (await exec("security", ["find-generic-password", "-s", LINEAR_KEYCHAIN, "-w"])).stdout?.trim();
+        const res = await fetch("https://api.linear.app/graphql", { method: "POST", headers: { "Content-Type": "application/json", Authorization: this.key },
+          body: JSON.stringify({ query: "{ projects(first: 100, orderBy: updatedAt) { nodes { name icon color completedAt canceledAt progress targetDate lead { name } } } }" }) });
+        const j = await res.json();
+        const have = new Set(this.hiveNames());
+        this.linImport = (j.data?.projects?.nodes ?? []).filter((p) => !p.completedAt && !p.canceledAt && !have.has(p.name));
+        this.linImportError = j.errors?.[0]?.message ?? null;
+      } catch (e) { this.linImportError = String(e?.message ?? e); }
+      this.linImportBusy = false;
+      cx.notify();
+    });
+  }
+
+  importProject(name, cx) {
+    this.importing = name;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const r = await exec(PIPE, ["hive", "import", name]).catch((e) => ({ code: 1, stderr: String(e) }));
+      this.importing = null;
+      this.importOpen = false;
+      if (r.code !== 0) notify({ title: "Couldn't import it", body: (r.stderr || r.stdout || "").trim().split("\n").pop(), level: "error" });
+      this.refreshPlans(cx);
+      cx.notify();
+    });
+  }
+
+  // Projects: big cards (backdrop strip, name, where it's at, progress, what's moving, queen); New
+  // project and Import from Linear at the top. No page header.
   projectsView() {
     const side = shared("pipeline.side") ?? {};
     const cards = this.cards();
+    const narrow = this.narrow();
     const card = (p) => {
       const plan = this.plans[p.name], tint = BACKDROP_TINT[this.backdropOf(p.name)] ?? HIVE.honey;
-      const ms = (plan?.milestones ?? []).find((m) => m.done < m.total);
-      return v_flex().id(`pc-${projectSlug(p.name)}`).when(!this.narrow(), (el) => el.w(340)).when(this.narrow(), (el) => el.w_full()).p(16).gap(10)
-        .rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).cursor_pointer().hover((st) => st.bg(NEUTRAL[800]))
+      const ms = (plan?.milestones ?? []).filter((m) => /^M\d+/.test(m.name));
+      const cur = ms.find((m) => m.done < m.total);
+      const mine = cards.filter((c) => c.project === p.name);
+      const moving = [["build", "in build"], ["alpha", "in alpha"], ["beta", "in beta"]].map(([k, l]) => [mine.filter((c) => c.phase === k).length, l, COLUMN_COLOR[k]]).filter(([n]) => n);
+      return v_flex().id(`pc-${projectSlug(p.name)}`).when(!narrow, (el) => el.w(460)).when(narrow, (el) => el.w_full()).overflow_hidden()
+        .rounded(R.lg).bg(NEUTRAL[900] + "f0").border(1).border_color(O.cardEdge).shadow_sm().cursor_pointer().hover((st) => st.bg(NEUTRAL[800]))
         .on_click((_e, cx) => { this.go(p.name, "overview"); cx.notify(); })
-        .child(h_flex().gap(10).items_center()
-          .child(this.scopeCircle(36, p.name))
-          .child(v_flex().flex_1().min_w(0)
-            .child(div().truncate().text_size(T.md).font_semibold().text_color(O.fg).child(p.name.split(":")[0]))
-            .child(div().truncate().text_size(T.xs).text_color(O.mutedFg).child(ms ? `On ${milestoneShort(ms.name)}` : p.finished ? "Done" : plan?.phase ?? "")))
-          .when(p.needs > 0, (el) => el.child(h_flex().h(20).min_w(20).px(6).rounded_full().bg(O.needs).items_center().justify_center()
-            .text_size(T.xs).font_bold().text_color("#ffffff").child(String(p.needs)))))
-        .child(ui.progress(`pcp-${projectSlug(p.name)}`, 100 * p.done / Math.max(1, p.total), { color: p.finished ? O.ready : tint, h: 5 }))
-        .child(h_flex().gap(8).items_center().text_size(T.sm).text_color(O.mutedFg)
-          .child(queenIcon(p.queen, 18, p.state === "leading" ? "working" : "off"))
-          .child(div().flex_1().min_w(0).truncate().child(p.state === "leading" ? `${p.queen ?? "Queen"} leading` : p.state === "paused" ? `${p.queen ?? "Queen"} paused` : "No queen running"))
-          .child(div().font_family(MONO).text_size(T.xs).text_color(O.passive).child(`${p.done}/${p.total}`)));
+        // Its backdrop as a strip across the top.
+        .child(this.backdropFill(this.backdropOf(p.name), div().h(64).w_full().relative()))
+        .child(v_flex().p(20).gap(14)
+          .child(h_flex().gap(12).items_center().mt(-44)
+            .child(div().p(3).rounded_full().bg(NEUTRAL[900]).child(this.scopeCircle(48, p.name)))
+            .child(div().flex_1())
+            .when(p.needs > 0, (el) => el.child(h_flex().h(24).px(9).gap(5).rounded_full().bg(O.needs).items_center()
+              .text_size(T.sm).font_bold().text_color("#ffffff").child(`${p.needs} waiting on you`))))
+          .child(v_flex().gap(4)
+            .child(div().text_size(T.lg).font_semibold().text_color(O.fg).child(p.name.split(":")[0]))
+            .child(div().text_size(T.sm).text_color(O.mutedFg).child(cur ? `On ${cur.name}` : p.finished ? "Done" : plan?.phase === "building" ? "Building" : `Planning · ${plan?.phase ?? ""}`)))
+          .child(v_flex().gap(6)
+            .child(h_flex().text_size(T.xs).text_color(O.mutedFg).child(div().flex_1().child("Progress")).child(div().font_family(MONO).child(`${p.done}/${p.total} done`)))
+            .child(ui.progress(`pcp-${projectSlug(p.name)}`, 100 * p.done / Math.max(1, p.total), { color: p.finished ? O.ready : tint, h: 6 })))
+          .when(ms.length > 0, (el) => el.child(h_flex().gap(4).children(ms.map((m, i) => div().id(`pcm-${projectSlug(p.name)}-${i}`).flex_1().h(4).rounded_full()
+            .bg(m.done >= m.total ? O.ready : m === cur ? tint : NEUTRAL[700]).tooltip(`${m.name} · ${m.done}/${m.total}`)))))
+          .child(h_flex().gap(14).flex_wrap().text_size(T.sm)
+            .when(!moving.length, (el) => el.child(div().text_color(O.passive).child("Nothing moving right now")))
+            .children(moving.map(([n, l, c]) => h_flex().gap(6).items_center().child(ui.dot(c, 7)).child(div().text_color(O.fg).child(`${n} ${l}`)))))
+          .child(h_flex().gap(8).items_center().pt(10).border_t(1).border_color(O.border).text_size(T.sm).text_color(O.mutedFg)
+            .child(queenIcon(p.queen, 22, p.state === "leading" ? "working" : "off"))
+            .child(div().flex_1().min_w(0).truncate().child(p.state === "leading" ? `${p.queen ?? "Queen"} leading` : p.state === "paused" ? `${p.queen ?? "Queen"} paused` : "No queen running"))));
     };
     const loose = cards.filter((c) => !c.project && c.phase !== "shipped").length;
-    return v_flex().flex_1().min_h(0).child(this.viewHead("Projects", "Every project"))
-      .child(div().flex_1().min_h(0).px(this.narrow() ? 12 : 20).pt(8).pb(132).overflow_y_scrollbar()
-        .child(h_flex().flex_wrap().gap(14).items_start()
+    // Import from Linear: a modal in the middle of the page with a search box over Linear's open projects.
+    const q = (this.impSearch?.value() ?? "").trim().toLowerCase();
+    const found = (this.linImport ?? []).filter((lp) => !q || lp.name.toLowerCase().includes(q) || (lp.lead?.name ?? "").toLowerCase().includes(q));
+    const close = (cx) => { this.importOpen = false; this.impSearch?.set_value?.(""); cx.notify(); };
+    const cover = div().id("imp-cover").absolute().top(0).left(0).size_full().bg("#00000080")
+      .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); close(cx); });
+    const importModal = !this.importOpen ? null : div().absolute().top(0).left(0).size_full().flex().items_center().justify_center()
+      .child(typeof cover.occlude === "function" ? cover.occlude() : cover)
+      .child(v_flex().id("imp-modal").w(narrow ? 340 : 520).h(520).p(16).gap(12).rounded(R.lg).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg()
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .child(h_flex().items_center().gap(8)
+          .child(svg("mods/pr-review/icons/linear.svg").size(16).text_color("#5E6AD2"))
+          .child(div().flex_1().text_size(T.lg).font_semibold().text_color(O.fg).child("Import from Linear"))
+          .child(ui.button("imp-close", "Close", { variant: "ghost", size: "xs", onClick: (cx) => close(cx) })))
+        .child(h_flex().h(36).px(10).gap(8).items_center().rounded(R.md).bg(O.muted).border(1).border_color(O.border)
+          .child(svg("mods/workspace-chrome/search.svg").size(14).flex_none().text_color(O.mutedFg))
+          .child(div().flex_1().child(Input.new(this.impSearch).w_full())))
+        .child(div().id("imp-list").flex_1().min_h(0).overflow_y_scrollbar().child(v_flex().gap(2)
+          .when(this.linImportBusy, (el) => el.child(div().px(8).py(6).text_size(T.sm).text_color(O.mutedFg).child("Reading Linear…")))
+          .when(Boolean(this.linImportError), (el) => el.child(div().px(8).py(6).text_size(T.sm).text_color(O.failed).child(this.linImportError)))
+          .when(!this.linImportBusy && !found.length && !this.linImportError, (el) => el.child(div().px(8).py(6).text_size(T.sm).text_color(O.mutedFg)
+            .child(q ? "No open Linear project matches." : "Every open Linear project is already here.")))
+          .children(found.map((lp) => h_flex().id(`imp-${projectSlug(lp.name)}`).h(46).px(8).gap(10).items_center().rounded(R.md).cursor_pointer()
+            .hover((st) => st.bg(O.hover))
+            .on_click((_e, cx) => { cx.stop_propagation(); if (!this.importing) this.importProject(lp.name, cx); })
+            .child(div().size(26).flex_none().rounded_full().flex().items_center().justify_center().bg(lp.color ?? NEUTRAL[700])
+              .child(linearEmoji(lp.icon) ? div().text_size(14).child(linearEmoji(lp.icon)) : svg("mods/pr-review/icons/project.svg").size(12).text_color("#ffffff")))
+            .child(v_flex().flex_1().min_w(0)
+              .child(div().truncate().text_size(T.base).text_color(O.fg).child(lp.name))
+              .child(div().truncate().text_size(T.xs).text_color(O.mutedFg).child(`${Math.round(100 * (lp.progress ?? 0))}%${lp.lead ? ` · ${lp.lead.name}` : ""}${lp.targetDate ? ` · ${lp.targetDate}` : ""}`)))
+            .child(div().flex_none().text_size(T.sm).text_color(O.working).child(this.importing === lp.name ? "Importing…" : "Import")))))));
+    return v_flex().flex_1().min_h(0).pt(12).relative()
+      .child(h_flex().flex_none().px(narrow ? 12 : 20).pb(12).gap(8).items_center()
+        .child(div().flex_1())
+        .child(ui.button("pj-import", "Import from Linear", { variant: "secondary", size: "xs",
+          onClick: (cx) => { this.importOpen = true; this.loadLinearProjects(cx); this.impSearch?.focus?.(); cx.notify(); } }))
+        .child(ui.button("pj-new", "＋ New project", { variant: "default", size: "xs",
+          onClick: () => openModal({ mod: "pipeline-board", kind: "dialog", frame: "none", width: 560, height: 440, props: { newHive: true } }) })))
+      .child(div().flex_1().min_h(0).px(narrow ? 12 : 20).pb(132).overflow_y_scrollbar()
+        .child(h_flex().flex_wrap().gap(16).items_start()
           .children((side.projects ?? []).map(card))
-          .child(v_flex().id("pc-unsorted").when(!this.narrow(), (el) => el.w(340)).when(this.narrow(), (el) => el.w_full()).p(16).gap(6).rounded(R.lg)
+          .child(v_flex().id("pc-unsorted").when(!narrow, (el) => el.w(460)).when(narrow, (el) => el.w_full()).p(20).gap(6).rounded(R.lg)
             .bg(NEUTRAL[900] + "cc").border(1).border_color(O.cardEdge).cursor_pointer().hover((st) => st.bg(NEUTRAL[800]))
             .on_click((_e, cx) => { this.go("unsorted", "board"); cx.notify(); })
-            .child(div().text_size(T.md).font_semibold().text_color(O.fg).child("No project"))
-            .child(div().text_size(T.sm).text_color(O.mutedFg).child(`${loose} ticket${loose === 1 ? "" : "s"} outside a project`)))));
+            .child(div().text_size(T.lg).font_semibold().text_color(O.fg).child("No project"))
+            .child(div().text_size(T.sm).text_color(O.mutedFg).child(`${loose} ticket${loose === 1 ? "" : "s"} outside a project`)))))
+      .children([importModal].filter(Boolean));
   }
 
   // The Board page's views, for the header's view dropdown.
@@ -3181,7 +3315,7 @@ export default class PipelineBoard extends View {
     if (view === "projects") return this.projectsView();
     if (view === "settings") return this.settingsView();
     if (view === "reviews") return v_flex().flex_1().min_h(0).child(this.viewHead("PRs", "PRs waiting on your review")).child(prPage(this, this.renderCx));
-    if (view === "home") return v_flex().flex_1().min_h(0).child(this.viewHead("Inbox", "Everything waiting on you")).child(homeInbox(this, this.renderCx));
+    if (view === "home") return v_flex().flex_1().min_h(0).pt(12).child(homeInbox(this, this.renderCx));
     if (view === "board") return this.columns(t, cards, phases, this.viewHead("Board", "Every ticket in flight, by stage", null, null, true));
     if (view === "unsorted") {
       const head = this.viewHead("No project", "Tickets that aren't in a Linear project", null, null, true);

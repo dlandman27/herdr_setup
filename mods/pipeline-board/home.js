@@ -3,7 +3,7 @@
 // Review / FYI on the left; the open item in a reading pane on the right (the pane fills the page when
 // the centre is narrow). Done / Snooze / the quick actions run `desk act`, then refresh.
 import { div, svg, image } from "gpui-kit";
-import { v_flex, h_flex, Input } from "gpui-base";
+import { v_flex, h_flex, Input, Textarea } from "gpui-base";
 import { exec, home, setShared, shared } from "herdr";
 import { O, T, R, MONO, JOB_COLOR, N as NEUTRAL } from "./look.js";
 import * as ui from "./ui.js";
@@ -168,7 +168,7 @@ function itemPane(view, it, narrow) {
   actions.child(btn("dka-done", "Done", ["done"]));
 
   const reply = it.source === "slack" && view.deskReply
-    ? v_flex().gap(6).child(div().h(72).child(Input.new(view.deskReply).w_full()))
+    ? v_flex().gap(6).child(div().child(Textarea.new(view.deskReply).w_full().text_size(T.base).text_color(O.fg)))
       .child(h_flex().child(div().flex_1()).child(ui.button("dka-send", busy === "reply" ? "Sending…" : "Reply in thread", { variant: "default", size: "xs",
         onClick: busy ? null : (cx) => { const t = view.deskReply.value().trim(); if (!t) return; view.deskReply.set_value?.(""); deskAct(view, ["reply", it.id, t], cx); } })))
     : null;

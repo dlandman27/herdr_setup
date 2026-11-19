@@ -8,6 +8,7 @@ and replies never appeared. A failed watch was also dropped for good. This patch
   - an overflowed batch (the folder itself) wakes the pane too;
   - a failed watch is retried;
   - a 10-second re-read in case a wake is still missed;
+  - the message box wraps long lines;
   - the board's look (hive-skin.js) for the chats the board opens (props.skin "hive"): Tailwind
     neutrals like its lists and cards, and the shadcn-style light bubble for your own messages.
 
@@ -22,6 +23,11 @@ import os, sys
 MOD = os.path.join(os.environ.get("HERDR_APP_HOME", os.path.expanduser("~/.config/herdr-app")), "mods", "claude-chat")
 
 PATCHES = {
+    # Long messages wrap onto new lines as you type (the textarea scrolled sideways, out of view).
+    "composer.js": [(
+        "  input.set_auto_grow(MIN_ROWS, MAX_ROWS);\n",
+        "  input.set_auto_grow(MIN_ROWS, MAX_ROWS);\n  input.set_soft_wrap(true);\n",
+    )],
     "session.js": [(
         "export const wakesTranscript = (paths, transcript) => paths.includes(transcript);",
         """// A batch that overflowed comes back as the watched folder itself ("refresh everything"): with many bots

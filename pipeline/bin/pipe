@@ -1939,7 +1939,7 @@ def cmd_project(args):
 
 
 def cmd_hive(args):
-    """hive new NAME --idea TEXT | set NAME [--phase P] [--prd URL] [--tech URL] [--breakdown URL] [--linear NAME] |
+    """hive new NAME --idea TEXT | import NAME (an existing Linear project, already building) | set NAME [--phase P] [--prd URL] [--tech URL] [--breakdown URL] [--linear NAME] |
   need NAME TEXT [--option A]... [--from T] | clear NAME | log NAME TEXT | ls   a project's life before and around its tickets"""
     if not args:
         die("usage: pipe hive new|set|need|clear|ls …")
@@ -1969,6 +1969,13 @@ def cmd_hive(args):
                 die('usage: pipe hive new NAME --idea "what it should do"')
             h = {"project": name, "slug": slug(name), "queen": pick_queen({"project": name}), "phase": "prd", "idea": o["idea"], "created": now(), "docs": {},
                  "log": [{"at": now(), "text": "Hive started from Dylan's idea", "phase": "idea"}], "tickets": [], "milestones": []}
+        elif sub == "import":
+            # A project that already exists in Linear: its plan and tickets are there, so it starts building.
+            if h:
+                die(f"a hive named {h['project']!r} already exists")
+            h = {"project": name, "slug": slug(name), "queen": pick_queen({"project": name}), "phase": "building", "idea": "Imported from Linear",
+                 "linear": name, "created": now(), "docs": {}, "tickets": [], "milestones": [],
+                 "log": [{"at": now(), "text": "Imported from Linear", "phase": "building"}]}
         elif not h:
             die(f"no hive named {name!r} (pipe hive ls)")
         elif sub == "set":

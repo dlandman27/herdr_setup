@@ -3,7 +3,7 @@
 // few hundred messages; a session active right now refreshes as it goes). Continue in Herdr resumes a
 // quiet session (claude --resume) in a Herdr terminal and opens it in the centre chat view.
 import { div, svg, image } from "gpui-kit";
-import { v_flex, h_flex, Input } from "gpui-base";
+import { v_flex, h_flex, Input, Textarea } from "gpui-base";
 import { exec, shared, setShared, terminals, home } from "herdr";
 import { O, T, R, MONO, N as NEUTRAL } from "./look.js";
 import * as ui from "./ui.js";
@@ -317,11 +317,11 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
     view.sessReply.set_value?.("");
     continueSession(view, s, cx, text);
   };
+  view.sessSend = send;
   const composer = isSub ? null : h_flex().id("ss-compose").flex_none().gap(10).items_end().p(10).rounded(R.lg).bg(NEUTRAL[900] + "f2").border(1).border_color(O.cardEdge)
-    .on_key_down((e, cx) => { if (e.keystroke === "enter") { cx.stop_propagation(); send(cx); } })
     .child(div().flex_1().min_h(36).child(elsewhere
       ? div().py(8).px(4).text_size(T.sm).text_color(O.mutedFg).child("Running in another terminal: /exit it there (or Continue here anyway) to chat here.")
-      : Input.new(view.sessReply).w_full()))
+      : Textarea.new(view.sessReply).w_full().text_size(T.base).text_color(O.fg)))
     // Its terminal, for what the conversation can't show (a permission prompt, a menu).
     .when(Boolean(term), (el) => el.child(ui.button("ss-term", "Terminal", { variant: "ghost", size: "xs",
       onClick: () => view.openCenter({ key: `sess-${id}`, addr: term.address, role: "assistant", who: s.title }, "terminal") })))

@@ -3,7 +3,7 @@
 // Files (the diff; click a line to comment on it on GitHub), and a review bar (Approve, Request changes,
 // Comment). Approve goes through `desk act approve`, which also reacts ✅ in the Slack thread.
 import { div, svg, image } from "gpui-kit";
-import { v_flex, h_flex, Input } from "gpui-base";
+import { v_flex, h_flex, Input, Textarea } from "gpui-base";
 import { exec, shared, setShared } from "herdr";
 import { O, T, R, MONO, N as NEUTRAL } from "./look.js";
 import * as ui from "./ui.js";
@@ -164,7 +164,7 @@ export function prPage(view, cx) {
 
   const busy = view.prBusy;
   const reviewBar = v_flex().gap(8).p(12).rounded(R.lg).bg(NEUTRAL[900] + "f2").border(1).border_color(O.cardEdge)
-    .child(div().h(64).child(Input.new(view.prBody).w_full()))
+    .child(div().child(Textarea.new(view.prBody).w_full().text_size(T.base).text_color(O.fg)))
     .child(h_flex().gap(6).items_center()
       .when(Boolean(view.prError), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(O.failed).child(view.prError)))
       .when(!view.prError, (el) => el.child(div().flex_1()))
@@ -231,7 +231,7 @@ function diffLine(view, p, f, l, key) {
       .child(div().w(16).flex_none().font_family(MONO).text_size(T.sm).text_color(l.kind === "add" ? ADD : l.kind === "del" ? DEL : O.passive).child(l.kind === "add" ? "+" : l.kind === "del" ? "−" : ""))
       .child(div().flex_1().min_w(0).font_family(MONO).text_size(T.sm).text_color(O.fg).child(l.text || " ")))
     .when(here, (el) => el.child(v_flex().gap(6).p(10).ml(104).mr(12).my(4).rounded(R.md).bg(NEUTRAL[800]).border(1).border_color(O.cardEdge)
-      .child(div().h(56).child(Input.new(view.prLineBody).w_full()))
+      .child(div().child(Textarea.new(view.prLineBody).w_full().text_size(T.base).text_color(O.fg)))
       .child(h_flex().gap(6).child(div().flex_1())
         .child(ui.button(`dlc-x-${key}`, "Cancel", { variant: "ghost", size: "xs", onClick: (cx) => { view.prLine = null; cx.notify(); } }))
         .child(ui.button(`dlc-s-${key}`, view.prBusy === "line" ? "Posting…" : "Comment on line", { variant: "default", size: "xs",
