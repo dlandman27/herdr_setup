@@ -18,6 +18,14 @@ function ago(iso) {
   const h = Math.floor(m / 60);
   return h < 24 ? `${h}h` : `${Math.floor(h / 24)}d`;
 }
+// When a message was sent, for its hover: today "2:41 PM", else "Nov 18, 2:41 PM".
+const when = (iso) => {
+  if (!iso || iso === "Z") return "";
+  const d = new Date(iso);
+  if (isNaN(d)) return "";
+  const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString([], { month: "short", day: "numeric" })}, ${time}`;
+};
 const folder = (cwd) => String(cwd ?? "").split("/").filter(Boolean).slice(-1)[0] ?? "";
 
 // The list, refreshed when it's 30 s old; shared (slim) for the nav.
@@ -152,9 +160,11 @@ function transcriptPage(view, cx, id) {
         .when(open, (el) => el.children(m.tools.map((l, j) => div().id(`tml-${i}-${j}`).pl(18).truncate().font_family(MONO).text_size(T.xs).text_color(O.passive).child(l.replace(/^⚙ /, "")))));
     }
     const c = clip(m.text, key);
+    const tip = when(m.at);
     return m.role === "user"
-      ? h_flex().id(`tm-${i}`).justify_end().child(v_flex().max_w(640).px(14).py(10).rounded(R.lg).bg(O.working + "26").child(markdown(c.text, `tm-${i}-md`)).when(c.more, (el) => el.child(moreBtn(key))))
-      : v_flex().id(`tm-${i}`).max_w(760).child(markdown(c.text, `tm-${i}-md`)).when(c.more, (el) => el.child(moreBtn(key)));
+      ? h_flex().id(`tm-${i}`).justify_end().child(v_flex().id(`tmb-${i}`).max_w(640).px(14).py(10).rounded(R.lg).bg(O.working + "26")
+        .when(Boolean(tip), (el) => el.tooltip(`You · ${tip}`)).child(markdown(c.text, `tm-${i}-md`)).when(c.more, (el) => el.child(moreBtn(key))))
+      : v_flex().id(`tm-${i}`).max_w(760).when(Boolean(tip), (el) => el.tooltip(`Claude · ${tip}`)).child(markdown(c.text, `tm-${i}-md`)).when(c.more, (el) => el.child(moreBtn(key)));
   };
   // Reply: a quiet session resumes in Herdr with this as its next message (then the live chat takes
   // over); one active elsewhere can't be typed into from here.
