@@ -21,6 +21,7 @@ done
 chmod +x "$REPO/pipeline/bin/"*
 ln -sf "$PIPE_HOME/bin/pipe" "$HOME/.local/bin/pipe"
 ln -sf "$PIPE_HOME/bin/ship" "$HOME/.local/bin/ship"
+ln -sf "$REPO/pipeline/bin/hive" "$HOME/.local/bin/hive"
 
 # ── Claude Code commands ─────────────────────────────────────────────────────
 say "commands → ~/.claude/commands"
@@ -31,7 +32,8 @@ done
 
 # ── Work skills (standup, …): outside the pipeline, for Dylan and the bots ──────
 say "skills → ~/.claude/skills"
-mkdir -p "$HOME/.claude/skills"
+mkdir -p "$HOME/.claude/skills" "$HOME/.local/bin"
+ln -sfn "$REPO/skills/show-in-hive" "$HOME/.claude/skills/show-in-hive"
 for d in "$REPO"/skills/*/; do
   ln -sfn "${d%/}" "$HOME/.claude/skills/$(basename "$d")"
 done
