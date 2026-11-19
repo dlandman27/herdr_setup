@@ -75,7 +75,16 @@ function loadTranscript(view, id, cx) {
 }
 
 // The Herdr terminal a session runs in, when it was continued here.
-export const herdrTerm = (id) => terminals().find((x) => x.state === "live" && x.name === `claude-${String(id).slice(0, 8)}`) ?? null;
+// A pipeline bot (queen, shepherd, builder, QA) runs in its own terminal: the board records which one
+// when it opens the bot's session (shared, so every panel knows).
+export const herdrTerm = (id) => {
+  const addr = (shared("pipeline.sessAddr") ?? {})[id];
+  return terminals().find((x) => x.state === "live" && (x.name === `claude-${String(id).slice(0, 8)}` || (addr && x.address === addr))) ?? null;
+};
+export function bindTerm(id, addr) {
+  const all = shared("pipeline.sessAddr") ?? {};
+  if (addr && all[id] !== addr) setShared("pipeline.sessAddr", { ...all, [id]: addr });
+}
 
 // Continue: the session runs in a Herdr terminal and stays on this page, which then talks to it (the
 // box sends to the terminal; the conversation refreshes as it answers). Its raw terminal is a button away.

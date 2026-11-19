@@ -20,7 +20,7 @@ import { homeInbox, loadDesk } from "./home.js";
 import { prList, prPage, prItems } from "./prs.js";
 import { linearEmoji } from "./linear-icons.js";
 import { markdown } from "./md.js";
-import { sessionsPage, loadSessions, openSession, transcriptPage } from "./sessions.js";
+import { sessionsPage, loadSessions, openSession, transcriptPage, bindTerm } from "./sessions.js";
 
 const ROOT = `${home()}/.claude/pipeline`;
 const TICKETS = `${ROOT}/tickets`;
@@ -1482,11 +1482,17 @@ export default class PipelineBoard extends View {
     const sess = this.sessionOf(a);
     const title = `${NAME(a)} · ${a.ticket ?? (a.project ?? "").split(":")[0] ?? JOB(a.role)}`;
     const as = sess?.id ? { ...a, addr, key: `sess-${sess.id}`, session: sess.id, who: title, cwd: sess.cwd } : { ...a, addr };
+    // With a session: its conversation on Agents, like any other session (the box talks to its terminal
+    // while it runs).
+    if (sess?.id) {
+      if (addr && liveBots().has(addr)) bindTerm(sess.id, addr);
+      openSession({ id: sess.id, title, active: Boolean(addr && liveBots().has(addr)) });
+      return this.go("agents", "running");
+    }
     if (addr && liveBots().has(addr)) {
       if (props()?.part === "pane" && props()?.side) return this.openSide(props().side, { kind: "chat", agent: as });
       return this.openCenter(as);
     }
-    if (sess?.id) { openSession({ id: sess.id, title }); return this.go("agents", "running"); }
     if (a.role === "queen") return this.openQueen(a.project, cx, addr, a.queen);
     this.openChatTab(a, cx);
   }
@@ -3432,7 +3438,7 @@ export default class PipelineBoard extends View {
       const [label, color] = stat(a);
       return h_flex().id(`ag-${a.key}`).gap(10).items_center().h(38).px(6).rounded(R.sm)
         .when(i > 0, (el) => el.border_t(1).border_color(O.border))
-        .when(a.live, (el) => el.cursor_pointer().hover((st) => st.bg(O.hover)).on_click((_e, cx) => this.openAgent(a, shared("pipeline.side"), cx)))
+        .when(a.live || Boolean(this.sessionOf(a)?.id), (el) => el.cursor_pointer().hover((st) => st.bg(O.hover)).on_click((_e, cx) => this.openAgent(a, shared("pipeline.side"), cx)))
         .when(!a.live, (el) => el.opacity(0.55))
         .child(head(a))
         .child(div().w(this.narrow() ? 96 : 120).flex_none().truncate().text_size(T.base).font_medium().text_color(JOB_COLOR[a.role] ?? O.fg).child(NAME(a)))
