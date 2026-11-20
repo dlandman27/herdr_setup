@@ -5,8 +5,10 @@ description: Rebuild, install and relaunch Dylan's forked Herdr app (~/Documents
 
 # Rebuilding the Herdr fork
 
-Fork: `~/Documents/projects/herdr-app`, branch `divider-hover` (local commits: `occlude()`, divider
-hover hidden under overlays). **origin is upstream herdrdev: never push it.**
+Fork: `~/Documents/projects/herdr-app`, branch `divider-hover`, backed up to its own private repo
+**dlandman27/herdr-fork** (remote `fork`; push there with the dlandman27 token, per the
+personal-github-account-ops skill, after committing fork changes). **`origin` is upstream herdrdev:
+never push it.**
 
 1. Toolchain: rustup 1.95.0 override in the repo; Zig 0.16.0 exactly (brew's zig is too new); check
    PATH order so those win.
