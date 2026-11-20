@@ -5,7 +5,9 @@ description: Adding or restyling a page, card, list, menu or panel on Dylan's Hi
 
 # Hive's look
 
-Use what exists before inventing: `look.js` and `ui.js` in mods/pipeline-board.
+The full system is `docs/ui-system.md` (tokens, places and backdrops, light mode, squiggles,
+components, patterns): read it before designing anything. In short: use what exists before inventing,
+`look.js`, `ui.js` and `squiggle.js` in mods/pipeline-board.
 
 - **Tokens** (`look.js`): colours `O.*` (fg, mutedFg, passive, card, cardEdge, border, muted, hover,
   needs, ready, working, failed, gold, ...), neutrals `N[950|900|800|700]`, text sizes `T.xs..T.xl`
@@ -17,6 +19,8 @@ Use what exists before inventing: `look.js` and `ui.js` in mods/pipeline-board.
 - **Surfaces**: cards are `NEUTRAL[900]` (+ alpha) with a 1px `O.cardEdge` border, `R.lg` corners,
   `shadow_sm`; menus are `O.card`, `R.card`, `shadow_lg`, 6px padding, 36px rows with `O.hover`. Search
   boxes look like search boxes: icon, field, clear ×.
+- **Squiggles** (`squiggle.js`, palette `SQ` in look.js: you / quiet / more / move) mark selection,
+  what's yours and chips you can poke; content (Claude's replies, cards, lists) stays plain.
 - **Places have colours**: each nav place has a backdrop (Inbox ocean, PRs plum, Projects forest,
   Agents ember, boards volcano) and a matching tint (`BACKDROP_TINT`). Selection is a wavy outline
   (squiggle) drawn as a path in the place's tint, not a filled pill.

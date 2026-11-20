@@ -1,5 +1,5 @@
 // The board's look: shadcn/ui's neutral dark theme (ui.shadcn.com, v4), mapped onto the names the
-// board already uses. docs/ui-system.md has the rules (which token for what). Surfaces and text come from shadcn; the status colors (one per pipeline
+// board already uses. docs/ui-system.md has the rules (which token for what, and where squiggles go). Surfaces and text come from shadcn; the status colors (one per pipeline
 // state) are the board's own and stay as they were. ui.js builds shadcn's components from these.
 export const O = {
   bg: "#0a0a0a",          // background
@@ -68,6 +68,16 @@ export function statusColor(c) {
 // `ink` is text drawn straight on a page's backdrop: white in both modes (the backdrops don't change). Herdr's theme says which: its background is light or dark (it follows macOS when the
 // appearance setting is System).
 export const N = { 950: "#0a0a0a", 900: "#171717", 800: "#262626", 700: "#404040" };
+
+// The squiggle palette (docs/ui-system.md, Squiggles): what each wavy colour means. Brighter on dark,
+// deeper on light so they read on white cards. applyMode swaps them with the rest.
+//   you: your messages, your pictures waiting, the box while you type, Send
+//   quiet: tool calls and picture frames (faded, never competes with the conversation)
+//   more: show more, ↓ Latest, the working dots, Claude's pictures
+//   move: going somewhere else (load earlier, subagents, parent session)
+export const SQ = { you: "#f59e0b", quiet: "#7f9e9b", more: "#7dd3fc", move: "#c084fc" };
+const DARK_SQ = { ...SQ };
+const LIGHT_SQ = { you: "#d97706", quiet: "#5b7a77", more: "#0284c7", move: "#9333ea" };
 const DARK = { ...O, ink: "#ffffff" };
 const DARK_N = { ...N };
 const LIGHT = {
@@ -101,6 +111,7 @@ export function applyMode(light) {
   lightNow = light;
   Object.assign(O, light ? LIGHT : DARK);
   Object.assign(N, light ? LIGHT_N : DARK_N);
+  Object.assign(SQ, light ? LIGHT_SQ : DARK_SQ);
   Object.assign(COLUMN_COLOR, {
     todo: O.passive, build: O.working, alpha: O.violet, approval: O.review, beta: O.validating, ready: O.ready,
     preparing: O.review, ship: O.needs, releasing: O.working, shipped: O.passive,

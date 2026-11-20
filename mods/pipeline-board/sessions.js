@@ -5,7 +5,7 @@
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Input, Textarea, Popup } from "gpui-base";
 import { exec, shared, setShared, terminals, home } from "herdr";
-import { O, T, R, MONO, N as NEUTRAL, isLight } from "./look.js";
+import { O, T, R, MONO, N as NEUTRAL, isLight, SQ } from "./look.js";
 import * as ui from "./ui.js";
 import { DESK } from "./home.js";
 import { markdown } from "./md.js";
@@ -311,12 +311,7 @@ function commandMatches(view, cwd, text) {
   return hits.map((x) => x.c).slice(0, 8);
 }
 
-// The chat's playful colours: tool calls lagoon, more/latest sky, moving around (earlier, subagents) plum.
-// (Tool calls faded: a washed-out lagoon, quieter than the things you click.) Light mode gets deeper
-// shades of the same colours, so they still read on white cards.
-const chatColors = () => (isLight()
-  ? { TOOLS: "#5b7a77", MORE: "#0284c7", NAV: "#9333ea", EMBER: "#d97706" }
-  : { TOOLS: "#7f9e9b", MORE: "#7dd3fc", NAV: "#c084fc", EMBER: "#f59e0b" });
+// The chat's squiggle colours come from look.js's SQ (the design system's squiggle palette).
 // Each tool's icon (a run of tool calls shows the kinds it used; each call its own).
 const TOOL_ICON = { Bash: "workspace-chrome/terminal", BashOutput: "workspace-chrome/terminal", Read: "workspace-chrome/file-text",
   Edit: "workspace-chrome/square-pen", MultiEdit: "workspace-chrome/square-pen", Write: "workspace-chrome/square-pen", NotebookEdit: "workspace-chrome/square-pen",
@@ -332,7 +327,7 @@ const toolOf = (line) => {
 
 export function transcriptPage(view, cx, id, { pane = false } = {}) {
   view.bubSz ??= {}; // squiggles' measured sizes
-  const { TOOLS, MORE, NAV, EMBER } = chatColors();
+  const { you: EMBER, quiet: TOOLS, more: MORE, move: NAV } = SQ;
   const s = (view.sessions ?? []).find((x) => x.id === id) ?? view.tr?.data?.session ?? { id, title: "Session" };
   // Load on open; an active session refreshes every 5 s while it's shown.
   const every = Date.now() - (view.trFast ?? 0) < 120000 ? 1500 : 5000;
