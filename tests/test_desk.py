@@ -74,3 +74,21 @@ class Linear(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PrGroups(unittest.TestCase):
+    """The PRs page's groups, as Linear's Reviews has them."""
+    def setUp(self): self.d = load_desk(tempfile.mkdtemp())
+
+    def test_groups(self):
+        g = self.d.pr_group
+        base = {"state": "OPEN", "isDraft": False, "reviewDecision": "APPROVED", "mergeStateStatus": "CLEAN"}
+        self.assertEqual(g(base), "ready")
+        self.assertEqual(g({**base, "mergeStateStatus": "UNSTABLE"}), "ready")  # only optional checks failing
+        self.assertEqual(g({**base, "mergeStateStatus": "BEHIND"}), "ready")
+        self.assertEqual(g({**base, "mergeStateStatus": "DIRTY"}), "open")  # conflicts
+        self.assertEqual(g({**base, "mergeStateStatus": "BLOCKED"}), "open")
+        self.assertEqual(g({**base, "isDraft": True}), "open")
+        self.assertEqual(g({**base, "reviewDecision": "REVIEW_REQUIRED"}), "open")
+        self.assertEqual(g({"state": "MERGED", "mergedAt": "2026-11-01T00:00:00Z"}), "merged")
+        self.assertEqual(g({"state": "CLOSED"}), "closed")

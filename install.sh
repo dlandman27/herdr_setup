@@ -120,6 +120,8 @@ mine["layout:pipeline"] = theirs["layout:pipeline"]
 mine["layout:pipeline"]["cmd-["] = "pipeline-board.back"
 # ⌘\\: collapse or bring back the Hive sidebar.
 mine["layout:pipeline"]["cmd-\\"] = "pipeline-board.sidebar"
+# ⌘K: jump anywhere (places, tickets, PRs, sessions, bots).
+mine["layout:pipeline"]["cmd-k"] = "pipeline-board.palette"
 # [ and ]: toggle the left and right side panels, while the board has focus (so a chat or a terminal
 # still types them).
 mine.setdefault("mod:pipeline-board", {}).update({"[": "pipeline-board.sidebar", "]": "layout.toggle:dock"})
@@ -135,7 +137,7 @@ p = sys.argv[1]
 d = json.load(open(p)) if os.path.exists(p) else {}
 cmd = os.path.expanduser("~/.claude/pipeline/bin/pipe-hook")
 want = [("PreToolUse", "AskUserQuestion"), ("PostToolUse", "AskUserQuestion"), ("PermissionRequest", None),
-        ("Notification", None), ("Stop", None), ("UserPromptSubmit", None)]
+        ("Notification", None), ("Stop", None), ("UserPromptSubmit", None), ("SessionEnd", None)]
 hooks = d.setdefault("hooks", {})
 added = 0
 for event, matcher in want:

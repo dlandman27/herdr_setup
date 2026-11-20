@@ -3,6 +3,7 @@
 mentions and DMs, Linear notifications, bot questions) into desk.json for the board, and runs actions.
   desk sync                       refresh every source into desk.json (one failing source keeps its last items)
   desk list                       the visible items (done and snoozed left out), as JSON
+  desk prs [--fresh]              the PRs page: Created and To review, grouped (ready, open, merged, closed)
   desk act done|undone <id>       hide an item until something newer happens on it, or bring it back
   desk act snooze <id> <iso>      hide an item until a time
   desk setup                      store the Slack token in the keychain"""
@@ -584,7 +585,60 @@ def cmd_commands(args):
         write_json(cache_path, cache)
     print(json.dumps(with_builtins(found)))
 
-COMMANDS_EXTRA = {"slack-via-claude": cmd_slack_via_claude, "sessions": cmd_sessions, "transcript": cmd_transcript, "subagents": cmd_subagents, "commands": cmd_commands}
+# Sessions waiting on Dylan, written by pipe-hook (needs/<session id>.json). One has moved on when its
+# claude process is gone or its transcript changed after it asked (an answer, a granted permission);
+# a short grace covers Claude finishing the turn's own lines after the hook ran.
+NEEDS = os.path.join(ROOT, "needs")
+NEED_GRACE = 15
+NEED_MAX_AGE = 24 * 3600
+
+def _alive(pid):
+    try:
+        os.kill(int(pid), 0)
+        return True
+    except (OSError, ValueError, TypeError):
+        return False
+
+def need_stale(n, now=None):
+    import time
+    now = now or time.time()
+    try:
+        at = datetime.strptime(n["at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
+    except (KeyError, ValueError):
+        return True
+    if now - at > NEED_MAX_AGE:
+        return True
+    if n.get("pid") and not _alive(n["pid"]):
+        return True
+    try:
+        return os.path.getmtime(n.get("transcript") or "") > at + NEED_GRACE
+    except OSError:
+        return False
+
+def live_needs():
+    out = []
+    for f in sorted(os.listdir(NEEDS)) if os.path.isdir(NEEDS) else []:
+        if not f.endswith(".json"): continue
+        path = os.path.join(NEEDS, f)
+        n = read_json(path, None)
+        if not n or need_stale(n):
+            try: os.remove(path)
+            except OSError: pass
+            continue
+        out.append(n)
+    return sorted(out, key=lambda n: n.get("at") or "", reverse=True)
+
+def cmd_needs(args=None):
+    """Claude sessions waiting on Dylan (a question, a permission, a turn ending on a question), newest
+    first. `desk needs --drop <session id>` clears one (answered from Hive, or dismissed)."""
+    args = args or []
+    if args[:1] == ["--drop"] and len(args) > 1:
+        try: os.remove(os.path.join(NEEDS, os.path.basename(args[1]) + ".json"))
+        except OSError: pass
+        return
+    print(json.dumps(live_needs()))
+
+COMMANDS_EXTRA = {"slack-via-claude": cmd_slack_via_claude, "sessions": cmd_sessions, "transcript": cmd_transcript, "subagents": cmd_subagents, "commands": cmd_commands, "needs": cmd_needs}
 SOURCES["prs"] = src_prs
 SOURCES["slack"] = src_slack_any
 
@@ -689,6 +743,99 @@ def cmd_setup(_args=None):
     print("Saved. Run `desk sync`.")
 
 COMMANDS["setup"] = cmd_setup
+
+# ── The PRs page (Linear's Reviews): Created and To review, each in Ready to merge / Open / Merged / Closed ──
+PRBOARD = os.path.join(ROOT, "desk-prboard.json")
+ORGS = "org:ChalkboardHQ org:cb-libs"
+# Open PRs carry what decides "ready to merge"; merged and closed ones only need a row.
+OPEN_FIELDS = ("number title url state isDraft createdAt updatedAt additions deletions headRefName baseRefName "
+               "repository{nameWithOwner name} author{login} reviewDecision mergeStateStatus "
+               "commits(last:1){nodes{commit{statusCheckRollup{state}}}}")
+DONE_FIELDS = "number title url state isDraft createdAt updatedAt mergedAt closedAt additions deletions repository{nameWithOwner name} author{login}"
+
+def gh_graphql(query, **vars):
+    args = ["gh", "api", "graphql", "-f", f"query={query}"] + [x for k, v in vars.items() for x in ("-f", f"{k}={v}")]
+    r = subprocess.run(args, capture_output=True, text=True, timeout=60)
+    if r.returncode != 0: raise RuntimeError((r.stderr or r.stdout or "gh api graphql failed").strip().splitlines()[-1][:200])
+    return json.loads(r.stdout)["data"]
+
+def gh_search_prs(q, fields, first=50):
+    return [n for n in gh_graphql("query($q:String!){ search(query:$q, type:ISSUE, first:%d){ nodes{ ... on PullRequest { %s } } } }" % (first, fields), q=q)["search"]["nodes"] if n]
+
+def gh_prs_by_id(ids):
+    """Open PRs by "pr:owner/repo#n" (the review list's), in one query of aliases."""
+    parts, keys = [], {}
+    for i, iid in enumerate(ids):
+        m = re.match(r"pr:([^/]+)/([^#]+)#(\d+)$", iid)
+        if not m: continue
+        keys[f"p{i}"] = iid
+        parts.append('p%d: repository(owner:%s, name:%s){ pullRequest(number:%s){ %s } }' % (i, json.dumps(m[1]), json.dumps(m[2]), m[3], OPEN_FIELDS))
+    if not parts: return []
+    data = gh_graphql("query{ %s }" % " ".join(parts))
+    return [((data.get(k) or {}).get("pullRequest")) for k in keys if (data.get(k) or {}).get("pullRequest")]
+
+def pr_group(n):
+    """ready | open | merged | closed. Ready (as Linear has it): open, not a draft, approved, and GitHub would
+    merge it: clean, behind its base, or only optional checks failing (UNSTABLE). Not conflicts or BLOCKED."""
+    if n.get("state") == "MERGED" or n.get("mergedAt"): return "merged"
+    if n.get("state") == "CLOSED": return "closed"
+    if not n.get("isDraft") and n.get("reviewDecision") == "APPROVED" and n.get("mergeStateStatus") in ("CLEAN", "UNSTABLE", "BEHIND", "HAS_HOOKS"): return "ready"
+    return "open"
+
+def pr_row(n):
+    rollup = (((n.get("commits") or {}).get("nodes") or [{}])[0].get("commit") or {}).get("statusCheckRollup") or {}
+    repo = n["repository"]["nameWithOwner"]; login = (n.get("author") or {}).get("login")
+    checks = {"SUCCESS": "pass", "FAILURE": "fail", "ERROR": "fail", "PENDING": "pending", "EXPECTED": "pending"}.get(rollup.get("state"))
+    # Only optional checks failing: GitHub would still merge it.
+    if checks == "fail" and n.get("mergeStateStatus") in ("UNSTABLE", "CLEAN"): checks = "warn"
+    return {"id": f"pr:{repo}#{n['number']}", "url": n["url"], "repo": repo, "where": f"{n['repository']['name']} #{n['number']}", "number": n["number"],
+            "title": n.get("title") or "", "group": pr_group(n), "draft": bool(n.get("isDraft")), "checks": checks,
+            "review": n.get("reviewDecision"), "merge": n.get("mergeStateStatus"), "add": n.get("additions"), "del": n.get("deletions"),
+            "head": n.get("headRefName"), "base": n.get("baseRefName"), "author": login, "avatar": avatar(login),
+            "at": n.get("mergedAt") or n.get("closedAt") or n.get("updatedAt"), "created": n.get("createdAt")}
+
+GROUP_ORDER = {"ready": 0, "open": 1, "merged": 2, "closed": 3}
+
+def pr_board_now():
+    from concurrent.futures import ThreadPoolExecutor
+    since = datetime.fromtimestamp(datetime.now().timestamp() - 30 * 86400).strftime("%Y-%m-%d")
+    review_ids = [it["id"] for it in read_json(DESK, {}).get("items", []) if it.get("source") == "prs"]
+    jobs = {
+        "c_open": lambda: gh_search_prs(f"is:pr is:open author:{ME_GH} {ORGS} sort:updated-desc", OPEN_FIELDS),
+        "c_done": lambda: gh_search_prs(f"is:pr is:closed author:{ME_GH} {ORGS} closed:>={since} sort:updated-desc", DONE_FIELDS, 60),
+        "r_need": lambda: gh_prs_by_id(review_ids),
+        "r_open": lambda: gh_search_prs(f"is:pr is:open reviewed-by:{ME_GH} -author:{ME_GH} {ORGS} sort:updated-desc", OPEN_FIELDS, 30),
+        "r_done": lambda: gh_search_prs(f"is:pr is:closed reviewed-by:{ME_GH} -author:{ME_GH} {ORGS} closed:>={since} sort:updated-desc", DONE_FIELDS, 40),
+    }
+    with ThreadPoolExecutor(max_workers=len(jobs)) as pool: got = dict(zip(jobs, pool.map(lambda f: f(), jobs.values())))
+    def rows(*keys):
+        seen, out = set(), []
+        for k in keys:
+            for n in got[k]:
+                r = pr_row(n)
+                if r["id"] in seen: continue
+                seen.add(r["id"]); out.append(r)
+        return out
+    def newest_first(lst): return sorted(lst, key=lambda r: (GROUP_ORDER[r["group"]], -(datetime.fromisoformat(r["at"].replace("Z", "+00:00")).timestamp() if r["at"] else 0)))
+    need = set(review_ids)
+    review = newest_first(rows("r_need", "r_open", "r_done"))
+    for r in review: r["needsMe"] = r["id"] in need
+    return {"at": now_iso(), "created": newest_first(rows("c_open", "c_done")), "review": review}
+
+def cmd_prs(args):
+    """desk prs [--fresh]: the PRs page's lists, cached for 90 s."""
+    import time
+    cache = read_json(PRBOARD, {})
+    if "--fresh" not in args and cache.get("created") is not None and time.time() - cache.get("t", 0) < 90:
+        print(json.dumps(cache)); return
+    try: board = pr_board_now()
+    except Exception as e:
+        if cache.get("created") is not None: print(json.dumps({**cache, "error": str(e)})); return
+        sys.exit(str(e))
+    write_json(PRBOARD, {**board, "t": time.time()})
+    print(json.dumps(board))
+
+COMMANDS["prs"] = cmd_prs
 
 if __name__ == "__main__":
     a = sys.argv[1:]

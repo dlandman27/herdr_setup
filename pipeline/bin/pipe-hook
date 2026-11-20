@@ -1,19 +1,22 @@
 #!/usr/bin/env python3
-"""Claude Code hook: a pipeline bot waiting on Dylan raises a ✋ on the board, and loses it when answered.
+"""Claude Code hook: a session waiting on Dylan shows in Hive's Needs you, and drops out when answered.
 
-Installed for every Claude session (install.sh), but it only acts in terminals labelled by
-`pipe agent`/`pipe spawn` (pipe.ticket), so ordinary sessions are untouched. It doesn't rely on
-Herdr's agent status, which Claude Code doesn't always report.
+Installed for every Claude session (install.sh). A ticket bot (a terminal labelled pipe.ticket by
+`pipe agent`/`pipe spawn`) raises a ✋ on its ticket. Any other session, in Herdr or not, writes
+needs/<session id>.json, which `desk needs` lists (queens, captains and scouts are left out: they ask
+through `pipe hive need`). It doesn't rely on Herdr's agent status, which Claude Code doesn't always report.
 
   PreToolUse AskUserQuestion   the question and its options
   Notification                 a permission prompt or other dialog waiting in the session
   Stop                         the turn ended on a question (last paragraph has a "?")
-  UserPromptSubmit / PostToolUse AskUserQuestion   answered: clear the ✋ this session raised
+  UserPromptSubmit / PostToolUse AskUserQuestion / SessionEnd   answered: clear what this session raised
 """
-import json, os, subprocess, sys
+import json, os, subprocess, sys, time
 
 PIPE = os.path.join(os.path.dirname(os.path.realpath(__file__)), "pipe")
-TICKETS = os.path.expanduser("~/.claude/pipeline/tickets")
+ROOT = os.environ.get("PIPELINE_ROOT") or os.path.expanduser("~/.claude/pipeline")
+TICKETS = os.path.join(ROOT, "tickets")
+NEEDS = os.path.join(ROOT, "needs")
 
 
 def labels(addr):
@@ -86,6 +89,25 @@ def what(tool, inp):
         return tool or ""
 
 
+def hive_of(addr):
+    """What a terminal is to a hive: ("queen", project, None), ("captain", project, None), ("scout", project,
+    scout id), or (None, None, None)."""
+    d = os.path.join(ROOT, "projects")
+    for n in (os.listdir(d) if os.path.isdir(d) else []):
+        try:
+            h = json.load(open(os.path.join(d, n)))
+        except Exception:
+            continue
+        if h.get("lead") == addr:
+            return "queen", h.get("project"), None
+        if addr in (h.get("captains") or {}).values():
+            return "captain", h.get("project"), None
+        scout = next((r["id"] for r in h.get("research") or [] if r.get("addr") == addr), None)
+        if scout:
+            return "scout", h.get("project"), scout
+    return None, None, None
+
+
 def remember_session(addr, lab, ev):
     """Keep each bot's Claude session id in the ledger (or its queen's hive), so it can be reopened
     after Herdr restarts. Only writes when it changed."""
@@ -102,18 +124,9 @@ def remember_session(addr, lab, ev):
     tid, role, proj = lab.get("pipe.ticket"), lab.get("pipe.role"), lab.get("pipe.project")
     scout = None
     if not proj and not tid:
-        # A queen: her terminal is a hive's lead.
-        for n in os.listdir(os.path.join(os.path.dirname(TICKETS), "projects")):
-            try:
-                h = json.load(open(os.path.join(os.path.dirname(TICKETS), "projects", n)))
-            except Exception:
-                continue
-            if h.get("lead") == addr:
-                proj = h.get("project")
-                break
-            scout = next((r["id"] for r in h.get("research") or [] if r.get("addr") == addr), None)
-            if scout:
-                break
+        # A queen (her terminal is a hive's lead), a captain or a scout.
+        kind, hive, scout = hive_of(addr)
+        proj = hive if kind == "queen" else None
     args = None
     if not tid and scout:
         args = [PIPE, "session", "--research", scout, "--id", sid]
@@ -130,19 +143,7 @@ def remember_session(addr, lab, ev):
         f.write(key + "\n")
 
 
-def main():
-    addr = os.environ.get("HC_TERMINAL_ID")
-    if not addr:
-        return
-    try:
-        ev = json.load(sys.stdin)
-    except Exception:
-        return
-    lab = labels(addr)
-    tid = lab.get("pipe.ticket")
-    remember_session(addr, lab, ev)
-    if not tid:
-        return
+def ticket_need(tid, addr, lab, ev):
     who = lab.get("pipe.robot") or lab.get("pipe.role") or "bot"
     name, tool = ev.get("hook_event_name"), ev.get("tool_name")
 
@@ -168,6 +169,132 @@ def main():
             raise_need(tid, addr, who, q)
     elif name == "UserPromptSubmit" or (name == "PostToolUse" and tool == "AskUserQuestion"):
         clear_need(tid, addr)
+
+
+def session_title(transcript):
+    """The session's title (its ai-title or custom title), read from the end of its transcript."""
+    try:
+        with open(transcript, "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 400_000))
+            lines = f.read().decode("utf-8", "replace").splitlines()
+    except Exception:
+        return None
+    for line in reversed(lines):
+        if '"ai-title"' not in line and '"custom-title"' not in line:
+            continue
+        try:
+            e = json.loads(line)
+        except Exception:
+            continue
+        t = e.get("customTitle") or e.get("aiTitle")
+        if t:
+            return t
+    return None
+
+
+def claude_pid():
+    """The claude process running this hook (an ancestor), so `desk needs` can tell when it has gone."""
+    try:
+        out = subprocess.run(["ps", "-Ao", "pid=,ppid=,comm="], capture_output=True, text=True, timeout=5).stdout
+    except Exception:
+        return None
+    procs = {}
+    for line in out.splitlines():
+        parts = line.split(None, 2)
+        if len(parts) == 3 and parts[0].isdigit() and parts[1].isdigit():
+            procs[int(parts[0])] = (int(parts[1]), parts[2])
+    pid = os.getppid()
+    for _ in range(8):
+        if pid not in procs:
+            return None
+        ppid, comm = procs[pid]
+        if os.path.basename(comm).startswith("claude"):
+            return pid
+        pid = ppid
+    return None
+
+
+def need_path(sid):
+    return os.path.join(NEEDS, f"{sid}.json")
+
+
+def read_need(sid):
+    try:
+        return json.load(open(need_path(sid)))
+    except Exception:
+        return None
+
+
+def write_need(addr, ev, kind, text, questions=None, detail=None, dialog=False):
+    sid = ev.get("session_id")
+    os.makedirs(NEEDS, exist_ok=True)
+    transcript = ev.get("transcript_path") or ""
+    need = {"id": sid, "addr": addr, "pid": claude_pid(), "cwd": ev.get("cwd"), "transcript": transcript,
+            "title": session_title(transcript), "kind": kind, "text": text, "questions": questions or [],
+            "detail": detail, "dialog": dialog, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    tmp = need_path(sid) + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(need, f)
+    os.replace(tmp, need_path(sid))
+
+
+def drop_need(sid):
+    try:
+        os.remove(need_path(sid))
+    except OSError:
+        pass
+
+
+def session_need(addr, ev):
+    """Any other session waiting on Dylan: its question (with the options a dialog offers), the permission
+    it wants, or the question its turn ended on."""
+    sid = ev.get("session_id")
+    if not sid:
+        return
+    name, tool = ev.get("hook_event_name"), ev.get("tool_name")
+    if name == "PreToolUse" and tool == "AskUserQuestion":
+        qs = [{"question": q.get("question", ""), "header": q.get("header"), "multiSelect": bool(q.get("multiSelect")),
+               "options": [{"label": o.get("label", ""), "description": o.get("description")} for o in q.get("options") or []]}
+              for q in (ev.get("tool_input") or {}).get("questions") or []]
+        if qs:
+            write_need(addr, ev, "question", qs[0]["question"] or "has a question", questions=qs, dialog=True)
+    elif name == "PermissionRequest":
+        write_need(addr, ev, "permission", f"wants permission to use {tool or 'a tool'}", detail=what(tool, ev.get("tool_input")))
+    elif name == "Notification":
+        kind = ev.get("notification_type", "")
+        if kind == "permission_prompt":
+            have = read_need(sid)
+            if not (have and have.get("kind") == "permission"):
+                write_need(addr, ev, "permission", ev.get("message") or "wants a permission")
+        elif kind != "idle_prompt" and not read_need(sid):  # idle: done and waiting for a next prompt, not a question
+            write_need(addr, ev, "waiting", ev.get("message") or "is waiting in its session")
+    elif name == "Stop" and not ev.get("stop_hook_active"):
+        q = last_question(ev.get("transcript_path", ""))
+        if q:
+            write_need(addr, ev, "question", q)
+        else:
+            drop_need(sid)
+    elif name in ("UserPromptSubmit", "SessionEnd") or (name == "PostToolUse" and tool == "AskUserQuestion"):
+        drop_need(sid)
+
+
+def main():
+    try:
+        ev = json.load(sys.stdin)
+    except Exception:
+        return
+    addr = os.environ.get("HC_TERMINAL_ID")
+    lab = labels(addr) if addr else {}
+    if addr:
+        remember_session(addr, lab, ev)
+    tid = lab.get("pipe.ticket")
+    if tid:
+        return ticket_need(tid, addr, lab, ev)
+    # Queens, captains and scouts ask through `pipe hive need`; other pipeline terminals stay quiet too.
+    if addr and (any(k.startswith("pipe.") for k in lab) or hive_of(addr)[0]):
+        return
+    session_need(addr, ev)
 
 
 if __name__ == "__main__":

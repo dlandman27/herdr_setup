@@ -51,7 +51,7 @@ export function prList(view, wavy) {
 }
 
 // ── Loading a PR ────────────────────────────────────────────────────────────────────────────────
-const FIELDS = "number,title,body,author,state,isDraft,baseRefName,headRefName,headRefOid,additions,deletions,changedFiles,statusCheckRollup,reviews,comments,reviewDecision,url,createdAt,mergeable";
+const FIELDS = "number,title,body,author,state,isDraft,baseRefName,headRefName,headRefOid,additions,deletions,changedFiles,statusCheckRollup,reviews,comments,reviewDecision,url,createdAt,mergeable,mergeStateStatus,latestReviews,reviewRequests";
 
 function parseDiff(text) {
   const files = [];
@@ -104,7 +104,9 @@ function prAct(view, cx, kind, extra = {}) {
   cx.notify();
   cx.spawn(async (cx) => {
     let r;
-    if (kind === "approve") r = await exec(DESK, ["act", "approve", it.id, ...(body ? [body] : [])], { timeout: 180000 });
+    // Approve through desk when the PR came from it (it also reacts ✅ in the Slack thread), else gh.
+    if (kind === "approve" && prItems(view).some((i) => i.id === it.id)) r = await exec(DESK, ["act", "approve", it.id, ...(body ? [body] : [])], { timeout: 180000 });
+    else if (kind === "approve") r = await exec("gh", ["pr", "review", it.url, "--approve", ...(body ? ["--body", body] : [])]);
     else if (kind === "changes") r = await exec("gh", ["pr", "review", it.url, "--request-changes", "--body", body || "Changes requested."]);
     else if (kind === "comment") r = await exec("gh", ["pr", "review", it.url, "--comment", "--body", body]);
     else if (kind === "line") {
@@ -118,7 +120,7 @@ function prAct(view, cx, kind, extra = {}) {
       if (kind !== "line") view.prBody?.set_value?.("");
       view.prLine = null;
       view.prLineBody?.set_value?.("");
-      if (kind === "approve") await loadDesk(view);
+      if (kind === "approve") { await loadDesk(view); loadBoard(view, cx, true); }
       loadPr(view, it, cx);
     }
     cx.notify();
@@ -236,4 +238,270 @@ function diffLine(view, p, f, l, key) {
         .child(ui.button(`dlc-x-${key}`, "Cancel", { variant: "ghost", size: "xs", onClick: (cx) => { view.prLine = null; cx.notify(); } }))
         .child(ui.button(`dlc-s-${key}`, view.prBusy === "line" ? "Posting…" : "Comment on line", { variant: "default", size: "xs",
           onClick: view.prBusy ? null : (cx) => { const b = view.prLineBody.value().trim(); if (b) prAct(view, cx, "line", { body: b, path: f.path, line, side }); } })))));
+}
+
+// ── The PRs page, after Linear's Reviews ─────────────────────────────────────────────────────────
+// One frame: the list on the left (Created / To review, each grouped Ready to merge, Open, Merged,
+// Closed; `desk prs`), the PR on the right (a header bar, Overview with its properties and
+// description, Diff). Merging and reviewing go through gh (Approve through desk, for Slack's ✅).
+const GREEN = "#22c55e", PURPLE = "#a78bfa", GREY = "#8a8f98", INDIGO = "#5e6ad2";
+const GROUP_LOOK = { ready: ["Ready to merge", GREEN], open: ["Open", GREEN], merged: ["Merged", PURPLE], closed: ["Closed", GREY] };
+const ICON = (p) => `mods/${p}.svg`;
+const TICKET_RE = /\b([a-z]{2,6}-\d{2,5})\b/i;
+const ticketOf = (pr, d) => (TICKET_RE.exec(pr?.title ?? "") ?? TICKET_RE.exec(pr?.head ?? d?.headRefName ?? "") ?? [])[1]?.toUpperCase() ?? null;
+
+// Linear's ages: minutes, hours, days, then weeks and months.
+function age(iso) {
+  if (!iso) return "";
+  const m = Math.floor((Date.now() - Date.parse(iso)) / 60000);
+  if (m < 60) return `${Math.max(1, m)}m`;
+  const h = Math.floor(m / 60), d = Math.floor(h / 24);
+  return h < 24 ? `${h}h` : d < 14 ? `${d}d` : d < 60 ? `${Math.floor(d / 7)}w` : `${Math.floor(d / 30)}mo`;
+}
+
+// The lists, from `desk prs` (cached 90 s there); kept fresh every 2 minutes while the page shows.
+export function loadBoard(view, cx, fresh = false, drawing = false) {
+  if (view.prBoardBusy) return;
+  if (!fresh && Date.now() - (view.prBoardAt ?? 0) < 120000) return;
+  view.prBoardBusy = true;
+  view.prBoardAt = Date.now();
+  if (!drawing) cx.notify();
+  cx.spawn(async (cx) => {
+    const r = await exec(DESK, ["prs", ...(fresh ? ["--fresh"] : [])], { timeout: 120000 }).catch((e) => ({ code: 1, stderr: String(e) }));
+    view.prBoardBusy = false;
+    if (r.code === 0) { try { view.prBoard = JSON.parse(r.stdout); view.prBoardErr = view.prBoard.error ?? null; } catch (e) { view.prBoardErr = String(e); } }
+    else view.prBoardErr = (r.stderr || "desk prs failed").trim().split("\n").pop();
+    cx.notify();
+  });
+}
+
+const prIcon = (group, size = 15) => svg(ICON(group === "closed" ? "pr-review/icons/pr-closed" : "pr-review/icons/pr")).size(size).flex_none()
+  .text_color((GROUP_LOOK[group] ?? GROUP_LOOK.open)[1]);
+const checkMark = (c, size = 14) => (c === "pass" ? svg(ICON("workspace-chrome/check")).size(size).flex_none().text_color(GREEN)
+  : c === "fail" ? svg(ICON("workspace-chrome/x")).size(size).flex_none().text_color(O.failed)
+  : c === "warn" ? svg(ICON("workspace-chrome/check")).size(size).flex_none().text_color(O.needs)
+  : c === "pending" ? svg(ICON("workspace-chrome/clock")).size(size).flex_none().text_color(O.validating) : null);
+
+function listPane(view, lists, tab, sel) {
+  const rows = lists[tab] ?? [];
+  view.prFold ??= { merged: true, closed: true };
+  const live = (l) => l.filter((r) => r.group === "ready" || r.group === "open").length;
+  const tabChip = (k, label, n) => {
+    const on = tab === k;
+    return h_flex().id(`prtab-${k}`).h(28).px(12).gap(7).items_center().rounded_full().cursor_pointer().text_size(T.sm).font_medium()
+      .border(1).border_color(on ? O.border : "#00000000")
+      .when(on, (el) => el.bg(O.fg + "14").text_color(O.fg)).when(!on, (el) => el.text_color(O.mutedFg).hover((st) => st.bg(O.hover)))
+      .on_click((_e, cx) => { view.prList = k; cx.notify(); })
+      .child(div().child(label)).child(div().text_color(O.passive).child(n > 99 ? "99+" : String(n)));
+  };
+  const kids = [];
+  for (const g of ["ready", "open", "merged", "closed"]) {
+    const list = rows.filter((r) => r.group === g);
+    if (!list.length) continue;
+    const shut = Boolean(view.prFold[g]);
+    kids.push(h_flex().id(`prg-${g}`).flex_none().h(34).mt(kids.length ? 4 : 0).px(12).gap(7).items_center().rounded(R.md).cursor_pointer()
+      .bg(O.fg + "0a").hover((st) => st.bg(O.fg + "12")).text_size(T.sm).text_color(O.mutedFg)
+      .on_click((_e, cx) => { view.prFold[g] = !shut; cx.notify(); })
+      .child(div().text_color(O.fg + "d9").child(GROUP_LOOK[g][0])).child(div().text_color(O.passive).child(String(list.length)))
+      .child(svg(ICON(shut ? "workspace-chrome/chevron-right" : "workspace-chrome/chevron-down")).size(12).text_color(O.passive)));
+    if (shut) continue;
+    for (const r of list) {
+      const on = r.id === sel;
+      kids.push(h_flex().id(`prr-${r.id}`).flex_none().h(40).px(12).gap(10).items_center().rounded(R.md).cursor_pointer()
+        .when(on, (el) => el.bg(O.fg + "14")).when(!on, (el) => el.hover((st) => st.bg(O.hover)))
+        .on_click((_e, cx) => { setShared("pipeline.prSel", r.id); view.prTab = "overview"; cx.notify(); })
+        .child(prIcon(r.group))
+        .child(div().flex_1().min_w(0).overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(T.sm).text_color(O.fg).child(r.title))
+        // Waiting on your review: a dot, as the nav marks what needs you.
+        .when(Boolean(r.needsMe) && r.group !== "merged" && r.group !== "closed", (el) => el.child(ui.dot(O.needs, 7)))
+        .when(r.group === "ready" || r.group === "open", (el) => el.child(checkMark(r.checks) ?? div()))
+        .child(div().flex_none().w(30).text_right().text_size(T.sm).text_color(O.passive).child(age(r.at))));
+    }
+  }
+  return v_flex().id("prs-list").w(400).flex_none().h_full().min_h(0).border_r(1).border_color(O.border)
+    .child(h_flex().flex_none().h(52).px(16).gap(8).items_center().border_b(1).border_color(O.border)
+      .child(div().flex_1().text_size(T.base).font_semibold().text_color(O.fg).child("Reviews"))
+      .when(Boolean(view.prBoardErr), (el) => el.child(div().max_w(180).truncate().text_size(T.xs).text_color(O.failed).child(view.prBoardErr)))
+      .child(h_flex().id("prs-refresh").size(28).rounded(R.md).items_center().justify_center().cursor_pointer().hover((st) => st.bg(O.hover))
+        .tooltip("Refresh").on_click((_e, cx) => loadBoard(view, cx, true))
+        .child(svg(ICON("pr-review/icons/refresh")).size(14).text_color(view.prBoardBusy ? O.validating : O.mutedFg))))
+    .child(h_flex().flex_none().px(12).pt(12).pb(8).gap(6)
+      .child(tabChip("created", "Created", live(lists.created ?? [])))
+      .child(tabChip("review", "To review", live(lists.review ?? []))))
+    .child(v_flex().id("prs-rows").flex_1().min_h(0).px(8).pb(10).gap(1).overflow_y_scrollbar()
+      .when(!view.prBoard, (el) => el.child(div().px(12).py(10).text_size(T.sm).text_color(O.passive).child(view.prBoardErr ? "Couldn't load PRs." : "Loading PRs…")))
+      .when(Boolean(view.prBoard) && !rows.length, (el) => el.child(div().px(12).py(10).text_size(T.sm).text_color(O.passive).child(tab === "created" ? "You haven't opened any PRs lately." : "Nothing to review.")))
+      .children(kids));
+}
+
+// Merge (squash), two clicks: the first asks.
+function mergePr(view, cx, pr) {
+  if (view.prMergeAsk !== pr.id) { view.prMergeAsk = pr.id; view.prMergeT = cx.timer.after(4000, (cx) => { view.prMergeAsk = null; cx.notify(); }); cx.notify(); return; }
+  view.prMergeAsk = null;
+  view.prBusy = "merge";
+  view.prError = null;
+  cx.notify();
+  cx.spawn(async (cx) => {
+    const r = await exec("gh", ["pr", "merge", pr.url, "--squash"], { timeout: 120000 });
+    view.prBusy = null;
+    if (r.code !== 0) view.prError = (r.stderr || r.stdout || "merge failed").trim().split("\n").pop();
+    else { loadBoard(view, cx, true); loadPr(view, { ...pr, id: pr.id }, cx); }
+    cx.notify();
+  });
+}
+
+const prop = (label, value, right = null) => h_flex().min_h(36).gap(16).items_center()
+  .child(div().w(130).flex_none().text_size(T.sm).text_color(O.mutedFg).child(label))
+  .child(div().flex_1().min_w(0).child(value))
+  .when(Boolean(right), (el) => el.child(right));
+const inline = (...kids) => h_flex().gap(8).items_center().min_w(0).text_size(T.sm).text_color(O.fg).children(kids.filter(Boolean));
+
+function detailPane(view, cx, pr, mine) {
+  if (!pr) return v_flex().flex_1().items_center().justify_center().text_size(T.base).text_color(O.passive).child("Pick a PR on the left.");
+  if (view.pr?.id !== pr.id && cx) loadPr(view, pr, cx, true);
+  const p = view.pr?.id === pr.id ? view.pr : { loading: true };
+  const d = p.data;
+  const group = d ? (d.state === "MERGED" ? "merged" : d.state === "CLOSED" ? "closed" : pr.group) : pr.group;
+  const tab = view.prTab === "files" ? "files" : "overview";
+  const ticket = ticketOf(pr, d);
+  const tk = ticket && (shared("pipeline.paletteTickets") ?? []).find((x) => x.id === ticket);
+  const open = group === "ready" || group === "open";
+  const busy = view.prBusy;
+  const add = d?.additions ?? pr.add, del = d?.deletions ?? pr.del;
+
+  const action = !open ? null
+    : mine ? (group === "ready"
+      ? h_flex().id("pr-merge").h(30).px(14).gap(7).items_center().rounded_full().cursor_pointer().bg(INDIGO).hover((st) => st.bg("#6e79e0"))
+        .text_size(T.sm).font_medium().text_color("#ffffff").on_click((_e, cx) => { if (!busy) mergePr(view, cx, pr); })
+        .child(prIcon("merged", 14).text_color("#ffffff"))
+        .child(div().child(busy === "merge" ? "Merging…" : view.prMergeAsk === pr.id ? "Confirm squash & merge" : "Squash & merge"))
+      : null)
+    : ui.button("pr-approve-top", busy === "approve" ? "Approving…" : "Approve", { variant: "default", size: "xs", onClick: busy ? null : (cx) => prAct(view, cx, "approve") });
+
+  // The bar: ticket › PR, its size; where it lives and GitHub on the right.
+  const bar = h_flex().flex_none().h(52).px(16).gap(10).items_center().border_b(1).border_color(O.border).text_size(T.sm)
+    .when(Boolean(ticket), (el) => el
+      .child(h_flex().id("pr-tk").gap(6).items_center().flex_none().cursor_pointer().text_color(O.fg).hover((st) => st.text_color(O.ink))
+        .on_click(() => setShared("pipeline.openTicket", { id: ticket }))
+        .child(svg(ICON("pr-review/icons/status-started")).size(14).text_color(O.needs)).child(div().font_medium().child(ticket)))
+      .child(svg(ICON("workspace-chrome/chevron-right")).size(12).flex_none().text_color(O.passive)))
+    .child(prIcon(group, 14))
+    .child(div().flex_1().min_w(0).overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(O.fg).child(d?.title ?? pr.title))
+    .when(add != null, (el) => el.child(h_flex().flex_none().gap(5).font_family(MONO).text_size(T.xs)
+      .child(div().text_color(GREEN).child(`+${add}`)).child(div().text_color(O.failed).child(`-${del}`))))
+    .child(h_flex().flex_none().gap(6).items_center().pl(8).font_family(MONO).text_size(T.xs).text_color(O.mutedFg)
+      .child(prIcon("open", 12).text_color(O.mutedFg)).child(div().child(`${pr.repo.split("/").pop()}#${pr.number}`)))
+    .child(ui.button("pr-gh", "GitHub ↗", { variant: "ghost", size: "xs", onClick: () => exec("open", [pr.url]) }));
+
+  const tabs = h_flex().flex_none().px(16).pt(12).pb(4).gap(6).items_center()
+    .children([["overview", "Overview"], ["files", `Diff${d ? ` ${d.changedFiles}` : ""}`]].map(([k, l]) =>
+      h_flex().id(`prdt-${k}`).h(30).px(13).items_center().rounded_full().cursor_pointer().text_size(T.sm).font_medium()
+        .when(tab === k, (el) => el.bg(O.fg + "14").text_color(O.fg)).when(tab !== k, (el) => el.text_color(O.mutedFg).hover((st) => st.bg(O.hover)))
+        .on_click((_e, cx) => { view.prTab = k; cx.notify(); }).child(l)))
+    .child(div().flex_1())
+    .when(Boolean(view.prError), (el) => el.child(div().max_w(260).truncate().text_size(T.xs).text_color(O.failed).child(view.prError)))
+    .when(Boolean(action), (el) => el.child(action));
+
+  const body = p.loading ? div().p(24).text_size(T.sm).text_color(O.passive).child("Loading the PR…")
+    : p.error ? div().p(24).text_size(T.sm).text_color(O.failed).child(p.error)
+    : tab === "files" ? filesView(view, p) : overview(view, pr, d, group, ticket, tk, mine);
+
+  // Reviewing someone else's open PR: the review box under the page.
+  const reviewBox = !mine && open && tab === "overview" && v_flex().flex_none().mx(16).mb(14).gap(8).p(10).rounded(R.lg).bg(O.fg + "08").border(1).border_color(O.border)
+    .child(div().child(Textarea.new(view.prBody).w_full().text_size(T.sm).text_color(O.fg)))
+    .child(h_flex().gap(6).items_center().child(div().flex_1())
+      .child(ui.button("pr-comment", busy === "comment" ? "Sending…" : "Comment", { variant: "ghost", size: "xs", onClick: busy ? null : (cx) => prAct(view, cx, "comment") }))
+      .child(ui.button("pr-changes", busy === "changes" ? "Sending…" : "Request changes", { variant: "secondary", size: "xs", onClick: busy ? null : (cx) => prAct(view, cx, "changes") }))
+      .child(ui.button("pr-approve", busy === "approve" ? "Approving…" : "Approve", { variant: "default", size: "xs", onClick: busy ? null : (cx) => prAct(view, cx, "approve") })));
+
+  return v_flex().flex_1().min_w(0).h_full().min_h(0)
+    .child(bar).child(tabs)
+    .child(v_flex().id("pr-scroll").flex_1().min_h(0).overflow_y_scrollbar().child(body))
+    .when(Boolean(reviewBox), (el) => el.child(reviewBox));
+}
+
+function overview(view, pr, d, group, ticket, tk, mine) {
+  if (!d) return div();
+  const author = d.author?.login ?? pr.author;
+  const avatar = pr.avatar ? image(pr.avatar).size(20).flex_none().rounded_full() : div().size(20).flex_none().rounded_full().bg(NEUTRAL[700]);
+  // Status: what it is, then what it's waiting on.
+  const waiting = group === "ready" ? "Ready for merge" : group === "open" ? (d.isDraft ? "Draft" : d.reviewDecision === "CHANGES_REQUESTED" ? "Changes requested"
+    : d.mergeStateStatus === "DIRTY" ? "Has conflicts" : d.reviewDecision === "APPROVED" ? "Approved" : "Review required") : null;
+  const status = inline(prIcon(group, 15), div().child(group === "merged" ? "Merged" : group === "closed" ? "Closed" : d.isDraft ? "Draft" : "Open"),
+    waiting && div().text_color(O.mutedFg).child(waiting));
+  // Reviewers: who reviewed (✓ approved, ✗ changes) and who's still asked.
+  const REV = { APPROVED: ["workspace-chrome/check", GREEN], CHANGES_REQUESTED: ["workspace-chrome/x", O.failed], COMMENTED: ["pr-review/icons/status-review", O.mutedFg] };
+  const reviewers = [...(d.latestReviews ?? []).map((r) => [r.author?.login, r.state]), ...(d.reviewRequests ?? []).map((r) => [r.login ?? r.name ?? r.slug, "REQUESTED"])]
+    .filter(([who]) => who && who !== author);
+  const revEl = reviewers.length ? h_flex().gap(14).flex_wrap().children(reviewers.map(([who, st]) => inline(
+    div().size(20).flex_none().rounded_full().bg(O.fg + "1a").flex().items_center().justify_center().text_size(10).font_semibold().text_color(O.fg).child(who.slice(0, 2).toUpperCase()),
+    div().child(who), REV[st] ? svg(ICON(REV[st][0])).size(13).text_color(REV[st][1]) : div().text_size(T.xs).text_color(O.passive).child("requested"))))
+    : div().text_size(T.sm).text_color(O.passive).child("No reviewers");
+  // Checks: what failed by name, else a count.
+  const runs = d.statusCheckRollup ?? [];
+  const st = (x) => x.conclusion || x.state || x.status;
+  const failed = runs.filter((x) => ["FAILURE", "ERROR", "TIMED_OUT", "CANCELLED"].includes(st(x)));
+  const pending = runs.filter((x) => ["PENDING", "IN_PROGRESS", "QUEUED", "EXPECTED"].includes(st(x)) || (!x.conclusion && x.status && x.status !== "COMPLETED"));
+  const passed = runs.filter((x) => st(x) === "SUCCESS");
+  const checksEl = !runs.length ? div().text_size(T.sm).text_color(O.passive).child("No checks")
+    : inline(checkMark(failed.length ? (d.mergeStateStatus === "UNSTABLE" || d.mergeStateStatus === "CLEAN" ? "warn" : "fail") : pending.length ? "pending" : "pass"),
+      div().min_w(0).truncate().child(failed.length ? failed.map((x) => x.name ?? x.context).join(", ") : pending.length ? `${pending.length} running` : `${passed.length} passing`),
+      failed.length && div().flex_none().text_color(O.mutedFg).child(`${passed.length} passing`));
+  const BRANCH = { BEHIND: `Behind ${d.baseRefName}`, CLEAN: "Up to date", UNSTABLE: "Up to date", DIRTY: "Conflicts", BLOCKED: "Blocked", DRAFT: "Draft", HAS_HOOKS: "Up to date" };
+  const branchEl = inline(svg(ICON("pr-review/icons/branch")).size(14).text_color(d.mergeStateStatus === "DIRTY" ? O.failed : O.mutedFg),
+    div().child(BRANCH[d.mergeStateStatus] ?? (group === "merged" ? `Merged into ${d.baseRefName}` : d.mergeStateStatus?.toLowerCase() ?? "")));
+  const resolves = ticket && h_flex().id("pr-resolves").gap(8).items_center().min_w(0).cursor_pointer().text_size(T.sm).text_color(O.fg)
+    .on_click(() => setShared("pipeline.openTicket", { id: ticket }))
+    .child(svg(ICON("pr-review/icons/status-started")).size(14).flex_none().text_color(O.needs))
+    .child(div().flex_none().text_color(O.mutedFg).child(ticket))
+    .child(div().min_w(0).truncate().child(tk?.title ?? ""));
+
+  const REVIEW = { APPROVED: ["approved", GREEN], CHANGES_REQUESTED: ["requested changes", O.failed], COMMENTED: ["commented", O.passive] };
+  const activity = [
+    ...(d.reviews ?? []).filter((r) => r.body || r.state !== "COMMENTED").map((r, i) => ({ at: r.submittedAt, who: r.author?.login, text: r.body, tag: REVIEW[r.state] ?? [r.state?.toLowerCase(), O.passive], id: `rv-${i}` })),
+    ...(d.comments ?? []).map((c, i) => ({ at: c.createdAt, who: c.author?.login, text: c.body, tag: ["commented", O.passive], id: `cm-${i}` })),
+  ].sort((a, b) => String(a.at).localeCompare(String(b.at)));
+
+  return v_flex().px(24).pt(14).pb(28).gap(18).max_w(980)
+    .child(v_flex().gap(8)
+      .child(div().text_size(T.xl + 4).font_semibold().line_height(1.25).text_color(O.ink).child(d.title))
+      .child(h_flex().gap(8).items_center().min_w(0).text_size(T.sm).text_color(O.mutedFg)
+        .child(avatar).child(div().text_color(O.fg).child(author ?? ""))
+        .child(div().text_color(O.passive).child("·"))
+        .child(div().min_w(0).truncate().font_family(MONO).text_size(T.xs).child(`${d.baseRefName} ← ${d.headRefName}`))))
+    .child(v_flex()
+      .child(prop("Status", status))
+      .child(prop("Reviewers", revEl))
+      .child(prop("Checks", checksEl))
+      .when(group === "ready" || group === "open", (el) => el.child(prop("Branch", branchEl)))
+      .when(Boolean(resolves), (el) => el.child(prop("Resolves", resolves))))
+    .child(v_flex().gap(8).pt(6).child(markdown(d.body || "_No description._", `prd-${pr.id}`)))
+    .when(activity.length > 0, (el) => el.child(v_flex().gap(10).pt(10).border_t(1).border_color(O.border)
+      .child(div().text_size(T.base).font_semibold().text_color(O.fg).child("Activity"))
+      .children(activity.map((a) => v_flex().id(a.id).gap(6)
+        .child(h_flex().gap(8).items_center().text_size(T.sm)
+          .child(div().font_semibold().text_color(O.fg).child(a.who ?? "?"))
+          .child(div().text_color(a.tag[1]).child(a.tag[0] ?? ""))
+          .child(div().text_color(O.passive).child(age(a.at))))
+        .when(Boolean(a.text), (el) => el.child(div().pl(2).child(markdown(a.text, `${a.id}-md`))))))));
+}
+
+export function reviewsPage(view, cx) {
+  if (cx) loadBoard(view, cx, false, true);
+  const b = view.prBoard ?? {};
+  // Desk's review items before `desk prs` comes back (and any it doesn't list): open, waiting on you.
+  const desk = prItems(view).map((it) => ({ id: it.id, url: it.url, repo: it.meta?.repo ?? "", number: it.meta?.number, where: it.where, title: it.title,
+    group: "open", needsMe: true, author: it.meta?.author ?? it.who, avatar: it.meta?.avatar, at: it.at }));
+  const review = b.review ? [...b.review, ...desk.filter((x) => !b.review.some((r) => r.id === x.id))] : desk;
+  const lists = { created: b.created ?? [], review };
+  const all = [...lists.created, ...lists.review];
+  let sel = shared("pipeline.prSel");
+  // The list shows where the picked PR is (picked from the nav, ⌘K or a ticket).
+  if (sel && sel !== view.prSelSeen) { view.prSelSeen = sel; if (lists.created.some((r) => r.id === sel)) view.prList = "created"; else if (lists.review.some((r) => r.id === sel)) view.prList = "review"; }
+  const tab = view.prList ?? (lists.created.some((r) => r.group === "ready" || r.group === "open") || !review.length ? "created" : "review");
+  const pr = all.find((r) => r.id === sel) ?? (lists[tab] ?? []).find((r) => r.group === "ready" || r.group === "open") ?? lists[tab]?.[0] ?? null;
+  return v_flex().flex_1().min_h(0).px(view.narrow?.() ? 8 : 14).pt(8).pb(14)
+    .child(h_flex().id("prs-frame").flex_1().min_h(0).items_start().rounded(R.lg).overflow_hidden().bg(NEUTRAL[900] + "f2").border(1).border_color(O.cardEdge).text_color(O.fg)
+      .child(listPane(view, lists, tab, pr?.id))
+      .child(detailPane(view, cx, pr, lists.created.some((r) => r.id === pr?.id))));
 }
