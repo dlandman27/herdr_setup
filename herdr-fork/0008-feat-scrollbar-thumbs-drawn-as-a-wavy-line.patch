@@ -1,0 +1,51 @@
+From dae0068d494c40dfc600c929e8df2d9337c19095 Mon Sep 17 00:00:00 2001
+From: Dylan Landman <dylan.landman@chalkboard.io>
+Date: Wed, 18 Nov 2026 12:34:49 -0500
+Subject: [PATCH 08/13] feat: scrollbar thumbs drawn as a wavy line
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ vendor/gpui-kit/crates/base/src/scrollbar.rs | 27 +++++++++++++++++---
+ 1 file changed, 24 insertions(+), 3 deletions(-)
+
+diff --git a/vendor/gpui-kit/crates/base/src/scrollbar.rs b/vendor/gpui-kit/crates/base/src/scrollbar.rs
+index 456addb..0969063 100644
+--- a/vendor/gpui-kit/crates/base/src/scrollbar.rs
++++ b/vendor/gpui-kit/crates/base/src/scrollbar.rs
+@@ -1633,9 +1633,30 @@ impl Element for Scrollbar {
+                             border_style: BorderStyle::default(),
+                         });
+ 
+-                        cx.paint_quad(
+-                            fill(painted_thumb_bounds, painted_thumb_bg).corner_radii(radius),
+-                        );
++                        // The thumb is a wavy line along its length (Herdr's squiggle), not a bar.
++                        let _ = radius;
++                        let b = painted_thumb_bounds;
++                        let (long, short) = if is_vertical { (b.size.height, b.size.width) } else { (b.size.width, b.size.height) };
++                        let stroke = (f32::from(short) * 0.45).clamp(1.5, 3.0);
++                        let amp = ((f32::from(short) - stroke) / 2.0).clamp(1.0, 3.0);
++                        let period = 10.0_f32;
++                        let mid = if is_vertical { f32::from(b.center().x) } else { f32::from(b.center().y) };
++                        let start = if is_vertical { f32::from(b.top()) } else { f32::from(b.left()) };
++                        let end = start + f32::from(long);
++                        let at = |along: f32, off: f32| if is_vertical { point(px(mid + off), px(along)) } else { point(px(along), px(mid + off)) };
++                        let mut path = gpui::PathBuilder::stroke(px(stroke));
++                        let (mut along, mut side) = (start + stroke / 2.0, 1.0_f32);
++                        path.move_to(at(along, 0.0));
++                        while along + period / 2.0 <= end - stroke / 2.0 {
++                            path.curve_to(at(along + period / 2.0, 0.0), at(along + period / 4.0, amp * side));
++                            along += period / 2.0;
++                            side = -side;
++                        }
++                        if let Ok(path) = path.build() {
++                            cx.paint_path(path, painted_thumb_bg);
++                        } else {
++                            cx.paint_quad(fill(painted_thumb_bounds, painted_thumb_bg).corner_radii(radius));
++                        }
+                     });
+ 
+                     window.on_mouse_event({
+-- 
+2.54.0 (Apple Git-157)
+

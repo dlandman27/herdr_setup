@@ -1,0 +1,179 @@
+From bbee6e5b255b0aa235a692fba87cbaa517edef62 Mon Sep 17 00:00:00 2001
+From: Dylan Landman <dylan.landman@chalkboard.io>
+Date: Wed, 18 Nov 2026 12:11:31 -0500
+Subject: [PATCH 03/13] feat: layout snap stops for resizable nodes (jump
+ between stops, close below a size)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/layout.rs            | 40 ++++++++++++++++++++++++++++++++++++++++
+ src/window.rs            | 32 ++++++++++++++++++++++++++++----
+ src/window/drag_tests.rs |  2 +-
+ 3 files changed, 69 insertions(+), 5 deletions(-)
+
+diff --git a/src/layout.rs b/src/layout.rs
+index efe3cd6..55391e5 100644
+--- a/src/layout.rs
++++ b/src/layout.rs
+@@ -94,6 +94,30 @@ pub struct Line {
+     pub hover: Option<LineHover>,
+ }
+ 
++#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
++pub struct Snap {
++    pub stops: Vec<f32>,
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub close_below: Option<f32>,
++}
++
++impl Snap {
++    /// Where a dragged size `v` lands, and whether letting go there closes the node.
++    pub fn place(&self, v: f32) -> (f32, bool) {
++        let mut stops = self.stops.clone();
++        stops.sort_by(|a, b| a.total_cmp(b));
++        let (Some(&first), Some(&last)) = (stops.first(), stops.last()) else { return (v, false) };
++        if self.close_below.is_some_and(|c| v < c) { return (first, true); }
++        if v >= last { return (v, false); }
++        let near = stops.iter().copied().min_by(|a, b| (a - v).abs().total_cmp(&(b - v).abs())).unwrap_or(first);
++        (near, false)
++    }
++
++    pub fn largest(&self) -> Option<f32> {
++        self.stops.iter().copied().reduce(f32::max)
++    }
++}
++
+ /// How a divider shows the pointer coming near: `reach` px away it starts to show, and it is fully
+ /// shown on the divider (and while it's dragged).
+ #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+@@ -374,6 +398,10 @@ pub struct Node {
+     pub min: Option<f32>,
+     #[serde(default, skip_serializing_if = "Option::is_none")]
+     pub max: Option<f32>,
++    /// Sizes a drag snaps to (px): between two stops it jumps to the nearer; past the last it's free.
++    /// Let go under `close_below` and the node hides (and comes back at its largest stop).
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub snap: Option<Snap>,
+     #[serde(default, skip_serializing_if = "is_false")]
+     pub hidden: bool,
+     /// A name for people: tab captions use it.
+@@ -450,6 +478,7 @@ impl Node {
+             size: None,
+             min: None,
+             max: None,
++            snap: None,
+             hidden: false,
+             title: None,
+             background: None,
+@@ -815,6 +844,17 @@ mod tests {
+         Node::block(id, Content::Terminal { terminal: format!("t-{id}") })
+     }
+ 
++    #[test]
++    fn snap_jumps_between_stops_and_closes_below() {
++        let s = Snap { stops: vec![268.0, 76.0], close_below: Some(50.0) };
++        assert_eq!(s.place(40.0), (76.0, true));
++        assert_eq!(s.place(60.0), (76.0, false));
++        assert_eq!(s.place(150.0), (76.0, false));
++        assert_eq!(s.place(200.0), (268.0, false));
++        assert_eq!(s.place(400.0), (400.0, false));
++        assert_eq!(s.largest(), Some(268.0));
++    }
++
+     #[test]
+     fn divider_hover_reads_with_defaults_and_writes_back() {
+         let json = r#"{ "id": "root", "type": "row", "divider": { "width": 1, "hover": { "style": "wave", "reach": 40 } },
+diff --git a/src/window.rs b/src/window.rs
+index ac9e9bd..1fc75f6 100644
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -431,6 +431,8 @@ struct Drag {
+     container: String,
+     index: usize,
+     axis: Axis,
++    /// A node with `snap` dragged under its `close_below`: hidden when the drag ends.
++    close: Option<String>,
+ }
+ 
+ #[derive(Default)]
+@@ -4616,7 +4618,7 @@ impl AppWindow {
+                         cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                             if let Some(space) = this.model.space_of(&container)
+                                 && this.require_document(space.machine.as_deref()).is_err() { return; }
+-                            this.drag = Some(Drag { container: container.clone(), index, axis });
++                            this.drag = Some(Drag { container: container.clone(), index, axis, close: None });
+                             cx.stop_propagation();
+                         }),
+                     ),
+@@ -4625,6 +4627,15 @@ impl AppWindow {
+         sep.into_any_element()
+     }
+ 
++    /// A drag let go under a snapping node's `close_below`: hide it, to come back at its largest stop.
++    fn close_snapped(&mut self, d: Drag) {
++        let Some(id) = d.close else { return };
++        if let Some(n) = self.find_node_mut(&id) {
++            if let Some(px) = n.snap.as_ref().and_then(|s| s.largest()) { n.size = Some(Span::Px { px }); }
++            n.hidden = true;
++        }
++    }
++
+     fn drag_to(&mut self, pos: Point<Pixels>) {
+         let Some(d) = &self.drag else { return };
+         let (container, index, axis) = (d.container.clone(), d.index, d.axis);
+@@ -4656,7 +4667,19 @@ impl AppWindow {
+         if let Some(max) = a.max {
+             new_a = new_a.min(max);
+         }
+-        let new_a = new_a.min(total - 24.0);
++        let mut new_a = new_a.min(total - 24.0);
++        // A node with snap stops jumps between them, never resting in between.
++        let mut closing = None;
++        if let Some(s) = &a.snap {
++            let (v, close) = s.place(new_a);
++            new_a = v.min(total - 24.0);
++            if close { closing = Some(a.id.clone()); }
++        } else if let Some(s) = &b.snap {
++            let (v, close) = s.place(total - new_a);
++            new_a = (total - v).max(24.0);
++            if close { closing = Some(b.id.clone()); }
++        }
++        if let Some(d) = self.drag.as_mut() { d.close = closing; }
+         let (a_id, b_id) = (a.id.clone(), b.id.clone());
+         let (sa, sb) = (a.size, b.size);
+         let Some(parent) = self.find_node_mut(&container) else { return };
+@@ -5340,7 +5363,7 @@ impl Render for AppWindow {
+                     return;
+                 }
+                 if ev.pressed_button != Some(MouseButton::Left) {
+-                    this.drag = None;
++                    if let Some(d) = this.drag.take() { this.close_snapped(d); }
+                     this.save();
+                     this.publish(cx);
+                     return;
+@@ -5350,7 +5373,8 @@ impl Render for AppWindow {
+             }))
+             .on_mouse_up(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                 this.drag_from = None;
+-                if this.drag.take().is_some() {
++                if let Some(d) = this.drag.take() {
++                    this.close_snapped(d);
+                     this.save();
+                     // Mods see the new sizes (the sidebar picks its rail by width).
+                     this.publish(cx);
+diff --git a/src/window/drag_tests.rs b/src/window/drag_tests.rs
+index cd5309f..66daee4 100644
+--- a/src/window/drag_tests.rs
++++ b/src/window/drag_tests.rs
+@@ -40,7 +40,7 @@ fn squeezed_layout_drag(cx: &mut gpui::TestAppContext) {
+                         let total = f32::from(bounds[&a.id].size.height + bounds[&b.id].size.height) / super::settings::zoom();
+                         drop(bounds);
+                         let before = serde_json::to_value(parent).unwrap();
+-                        this.drag = Some(super::Drag { container: container.into(), index, axis: super::Axis::Column });
++                        this.drag = Some(super::Drag { container: container.into(), index, axis: super::Axis::Column, close: None });
+                         this.drag_to(point(px(100.0), px(y)));
+                         let after = this.chrome.find(container).unwrap();
+                         if container == "sidebar" || total <= 48.0 {
+-- 
+2.54.0 (Apple Git-157)
+

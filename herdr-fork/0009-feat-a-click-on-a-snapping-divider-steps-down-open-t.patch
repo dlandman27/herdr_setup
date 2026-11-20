@@ -1,0 +1,31 @@
+From 14ef191c7a01ace2be83fc9d223593f64c3c812b Mon Sep 17 00:00:00 2001
+From: Dylan Landman <dylan.landman@chalkboard.io>
+Date: Wed, 18 Nov 2026 12:40:24 -0500
+Subject: [PATCH 09/13] feat: a click on a snapping divider steps down: open,
+ then smallest stop, then closed
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/window.rs | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/src/window.rs b/src/window.rs
+index fd2a7fa..9c85452 100644
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -4667,9 +4667,10 @@ impl AppWindow {
+         let Some(n) = self.find_node_mut(&id) else { return };
+         let (Some(snap), Some(Span::Px { px: from })) = (n.snap.clone(), n.size) else { return };
+         let (to, close) = if d.moved { snap.place(from) } else {
+-            // A click: open (at or past the largest stop) goes to the smallest, anything else opens.
++            // A click steps down: open (at or past the largest stop) goes to the smallest stop, and from
++            // there it closes (when it can: close_below). Showing it again brings it back open.
+             let (small, big) = (snap.stops.iter().copied().reduce(f32::min).unwrap_or(from), snap.largest().unwrap_or(from));
+-            (if from >= big - 0.5 { small } else { big }, false)
++            if from >= big - 0.5 { (small, false) } else if snap.close_below.is_some() { (small, true) } else { (big, false) }
+         };
+         let to = if close { n.min.unwrap_or(24.0) } else { to };
+         if (to - from).abs() < 0.5 && !close { return; }
+-- 
+2.54.0 (Apple Git-157)
+
