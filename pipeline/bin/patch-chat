@@ -146,16 +146,29 @@ function wavyPath(w, h, { r = 12, inset = 1.5, amp = 1.2, period = 12, width = 1
   return path;
 }
 // Your message in the squiggle: a soft fill with a wavy outline sized to the bubble (measured, so the
-// first frame has the fill alone).
+// first frame has the fill alone). If drawing it throws, the message falls back to the plain bubble
+// (never "Unreadable row") and the error goes to shared "pipeline.skinError" for debugging.
 const SIZES = new Map();
+const plainBubble = (t, maxW, child) => div().max_w(maxW).px(14).py(9).rounded(14).bg(t.solid).text_color(t.solid_foreground).text_size(14).child(child);
 export const squiggleBubble = (id, t, maxW, child) => {
-  const sz = SIZES.get(id);
-  return div().id(`sq-${id}`).relative().max_w(maxW).px(14).py(9).rounded(14).bg(t.squiggle + "1f").text_color(t.foreground).text_size(14)
-    .on_size_change((size, cx) => {
-      if (!sz || Math.abs(sz.w - size.width) > 0.5 || Math.abs(sz.h - size.height) > 0.5) { SIZES.set(id, { w: size.width, h: size.height }); cx.notify(); }
-    })
-    .when(Boolean(sz) && sz.w > 8 && sz.h > 8, (el) => el.child(window.paint_path(wavyPath(sz.w, sz.h), t.squiggle + "d9").absolute().top(0).left(0).w(Math.round(sz.w)).h(Math.round(sz.h))))
-    .child(child);
+  try {
+    const sz = SIZES.get(id);
+    let el = div().id(`sq-${id}`).relative().max_w(maxW).px(14).py(9).rounded(14).bg(t.squiggle + "1f").text_color(t.foreground).text_size(14);
+    // The chat draws each row twice: off screen to measure it (measuring is allowed there) and in its
+    // virtual list (where on_size_change throws). The off-screen pass records the size; the list's
+    // pass draws the squiggle from it.
+    try {
+      el = el.on_size_change((size, cx) => {
+        const o = SIZES.get(id);
+        if (!o || Math.abs(o.w - size.width) > 0.5 || Math.abs(o.h - size.height) > 0.5) { SIZES.set(id, { w: size.width, h: size.height }); cx.notify(); }
+      });
+    } catch {}
+    if (sz && sz.w > 8 && sz.h > 8) el = el.child(window.paint_path(wavyPath(sz.w, sz.h), t.squiggle + "d9").absolute().top(0).left(0).w(Math.round(sz.w)).h(Math.round(sz.h)));
+    return el.child(child);
+  } catch (e) {
+    try { setShared("pipeline.skinError", { at: Date.now(), error: String(e?.stack ?? e) }); } catch {}
+    return plainBubble(t, maxW, child);
+  }
 };
 export const hiveEdge = (el, p) => (!p?.docked ? el : el.rounded_b(18).on_mouse_up("left", () => {
   const drag = shared("pipeline.drag");
