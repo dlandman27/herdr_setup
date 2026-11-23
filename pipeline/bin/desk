@@ -6,6 +6,7 @@ mentions and DMs, Linear notifications, bot questions) into desk.json for the bo
   desk prs [--fresh]              the PRs page: Created and To review, grouped (ready, open, merged, closed)
   desk act done|undone <id>       hide an item until something newer happens on it, or bring it back
   desk act snooze <id> <iso>      hide an item until a time
+  desk rename <session> <title>   name a Claude Code session (shows in Hive and in claude --resume)
   desk setup                      store the Slack token in the keychain"""
 import json, os, re, subprocess, sys, urllib.parse, urllib.request
 from datetime import datetime, timezone
@@ -396,6 +397,7 @@ def session_info(path):
     sid = os.path.basename(path)[:-6]
     info = {"id": sid, "path": path, "title": None, "cwd": None, "branch": None, "first": None, "last": None, "at": None,
             "active": sid in running_sessions() or time.time() - os.path.getmtime(path) < 30, "size": os.path.getsize(path)}
+    custom = None
     for l in _head(path):
         try: d = json.loads(l)
         except ValueError: continue
@@ -406,11 +408,13 @@ def session_info(path):
     for l in reversed(_tail(path)):
         try: d = json.loads(l)
         except ValueError: continue
+        # A name you gave it (Claude Code's /rename, or Hive's) beats the one Claude made up.
+        if not custom and d.get("type") == "custom-title": custom = d.get("customTitle")
         if not info["title"] and d.get("type") == "ai-title": info["title"] = d.get("aiTitle")
-        if not info["title"] and d.get("type") == "custom-title": info["title"] = d.get("customTitle")
         if not info["last"] and d.get("type") == "last-prompt": info["last"] = str(d.get("lastPrompt") or "")[:200]
         if not info["at"] and d.get("timestamp"): info["at"] = d["timestamp"][:19] + "Z"
-        if info["title"] and info["last"] and info["at"]: break
+        if (custom or info["title"]) and info["last"] and info["at"]: break
+    info["title"] = custom or session_titles().get(sid) or info["title"]
     if not info["at"]: info["at"] = datetime.fromtimestamp(os.path.getmtime(path), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     info["title"] = info["title"] or (info["first"] or "Untitled session")[:80]
     sub = os.path.join(path[:-6], "subagents")
@@ -432,6 +436,27 @@ def subagent_list(sid):
                     "at": datetime.fromtimestamp(os.path.getmtime(f), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                     "active": time.time() - os.path.getmtime(f) < 30, "lines": n, "background": meta.get("requestShape") == "background"})
     return sorted(out, key=lambda x: x["at"], reverse=True)
+
+# Names given from Hive, kept here too: a long session's custom-title line can fall out of the tail read.
+SESSION_TITLES = os.path.join(ROOT, "session-titles.json")
+_titles = None
+def session_titles():
+    global _titles
+    if _titles is None: _titles = read_json(SESSION_TITLES, {})
+    return _titles
+
+def cmd_rename(args):
+    """Name a session: Claude Code's own custom-title line (so /resume shows it) and Hive's list."""
+    import glob
+    if len(args) < 2 or not args[1].strip(): sys.exit("desk rename <session id> <title>")
+    sid, title = args[0], " ".join(args[1:]).strip()[:120]
+    path = next(iter(glob.glob(os.path.join(PROJECTS_DIR, "*", f"{sid}.jsonl"))), None)
+    if not path: sys.exit(f"no session {sid}")
+    with open(path, "a") as f: f.write(json.dumps({"type": "custom-title", "customTitle": title, "sessionId": sid}) + "\n")
+    titles = read_json(SESSION_TITLES, {})
+    titles[sid] = title
+    write_json(SESSION_TITLES, titles)
+    print(json.dumps({"id": sid, "title": title}))
 
 def cmd_subagents(args):
     if not args: sys.exit("desk subagents <session id>")
@@ -499,11 +524,24 @@ def cmd_transcript(args):
         path = next(iter(glob.glob(os.path.join(PROJECTS_DIR, "*", f"{sid}.jsonl"))), None)
     if not path: sys.exit(f"no session {sid}")
     msgs = []
+    prev_at = None  # the last record's time: a thinking block took (about) the gap before it
+    def secs(a, b):
+        try: return max(1, round((datetime.fromisoformat(b.replace("Z", "+00:00")) - datetime.fromisoformat(a.replace("Z", "+00:00"))).total_seconds()))
+        except (ValueError, AttributeError): return None
     for l in _tail(path, 4 * 1024 * 1024):
         try: d = json.loads(l)
         except ValueError: continue
+        at, last_at = d.get("timestamp"), prev_at
+        if at: prev_at = at
+        # How long a turn took (Claude Code logs it when the turn ends): "Cooked for 2m 9s" in the chat.
+        if d.get("type") == "system" and d.get("subtype") == "turn_duration" and d.get("durationMs"):
+            msgs.append({"role": "assistant", "kind": "turn", "text": "", "secs": round(d["durationMs"] / 1000), "at": (at or "")[:19] + "Z"})
+            continue
         if d.get("type") not in ("user", "assistant") or d.get("isMeta"): continue
         m = d.get("message") or {}
+        # Thinking: the transcript keeps no text, only that it happened; its time is the gap before it.
+        if d["type"] == "assistant" and isinstance(m.get("content"), list) and any(isinstance(b, dict) and b.get("type") == "thinking" for b in m["content"]):
+            msgs.append({"role": "assistant", "kind": "thinking", "text": "", "secs": secs(last_at, at) if last_at and at else None, "at": (at or "")[:19] + "Z"})
         t = _text(m.get("content"))
         # Slash commands and what they printed show as such (they used to be dropped, so a command
         # looked like it did nothing).
@@ -638,7 +676,7 @@ def cmd_needs(args=None):
         return
     print(json.dumps(live_needs()))
 
-COMMANDS_EXTRA = {"slack-via-claude": cmd_slack_via_claude, "sessions": cmd_sessions, "transcript": cmd_transcript, "subagents": cmd_subagents, "commands": cmd_commands, "needs": cmd_needs}
+COMMANDS_EXTRA = {"slack-via-claude": cmd_slack_via_claude, "sessions": cmd_sessions, "transcript": cmd_transcript, "subagents": cmd_subagents, "rename": cmd_rename, "commands": cmd_commands, "needs": cmd_needs}
 SOURCES["prs"] = src_prs
 SOURCES["slack"] = src_slack_any
 

@@ -1,0 +1,31 @@
+#!/usr/bin/env python3
+"""hsend <terminal> <text>: hc send, made sure. In a long Claude Code session the Enter that hc send
+presses right after its paste can get lost: the text sits in the input box and nothing happens. So after
+sending, look at the input box; if the text is still there, press Enter (an empty box ignores Enter, so
+this never sends twice). Exits with hc send's code."""
+import subprocess, sys, time
+
+def box_holds(addr, text):
+    """The input box's line (❯ …) starts with the text's first line."""
+    head = text.strip().splitlines()[0].strip()[:40] if text.strip() else ""
+    if not head: return False
+    r = subprocess.run(["hc", "read", addr, "--lines", "12"], capture_output=True, text=True)
+    lines = [l.rstrip(" │") for l in r.stdout.splitlines()]
+    # The live box is the last ❯ line on screen (earlier ones are the conversation).
+    prompt = next((l for l in reversed(lines) if l.lstrip().startswith("❯")), "")
+    # A long or multi-line paste shows as a placeholder instead of the text.
+    return head in prompt or "[Pasted text" in prompt
+
+def main():
+    if len(sys.argv) < 3: sys.exit(__doc__)
+    addr, text = sys.argv[1], " ".join(sys.argv[2:])
+    r = subprocess.run(["hc", "send", addr, text], capture_output=True, text=True)
+    sys.stdout.write(r.stdout); sys.stderr.write(r.stderr)
+    if r.returncode != 0: sys.exit(r.returncode)
+    for wait in (0.4, 0.8, 1.5):
+        time.sleep(wait)
+        if not box_holds(addr, text): return
+        subprocess.run(["hc", "keys", addr, "enter"], capture_output=True)
+
+if __name__ == "__main__":
+    main()

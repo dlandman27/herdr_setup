@@ -68,12 +68,16 @@ export const label = (text) => div().text_size(T.xs).font_medium().text_color(O.
 export function tabs(id, items, selected, onPick, { size = "sm" } = {}) {
   return Tabs.new(id).flex().items_center().gap(4).h(HEIGHT[size] + 6)
     .children(items.map(([value, text, extra = {}], i) => Tab.new(`${id}-${i}`).selected(selected === value)
-      .h(HEIGHT[size]).px(PAD[size] + 2).rounded_full().flex().items_center().gap(6).text_size(TEXT[size]).font_medium().cursor_pointer()
-      .when(selected === value, (el) => el.bg(O.pill).text_color(O.fg))
-      .when(selected !== value, (el) => el.text_color(O.mutedFg).hover((s) => s.bg("#ffffff12").text_color("#b0b5be")))
+      .h(HEIGHT[size]).flex_none().px(PAD[size] + 2).rounded_full().flex().items_center().gap(6).text_size(TEXT[size]).font_medium().cursor_pointer()
+      // Selected: a lighter pill with a faint outline and bolder words (O.pill alone vanished on a card).
+      .when(selected === value, (el) => el.bg(O.fg + "24").border(1).border_color(O.fg + "33").text_color(O.fg).font_semibold())
+      .when(selected !== value, (el) => el.border(1).border_color("#00000000").text_color(O.mutedFg).hover((s) => s.bg(O.fg + "0f").text_color(O.fg)))
       .on_click((_e, cx) => { onPick(value, cx); })
       .when(Boolean(extra.dot), (el) => el.child(div().size(6).rounded_full().bg(extra.dot)))
-      .child(text)));
+      .child(text)
+      // A count after the label, as a small badge (red when `alert`).
+      .when(Boolean(extra.count), (el) => el.child(div().flex_none().min_w(18).h(18).px(5).rounded_full().flex().items_center().justify_center()
+        .bg(extra.alert ? O.needs : O.fg + "14").text_size(T.xs).font_semibold().text_color(extra.alert ? "#ffffff" : O.mutedFg).child(String(extra.count))))));
 }
 
 // Progress: a muted track and a filled indicator, announced as `pct`.

@@ -10,21 +10,22 @@ import { View, div, svg, image } from "gpui-kit";
 import { wavyLine, wavyOutline } from "./squiggle.js";
 import { O, T, R, SANS, MONO, COLUMN_COLOR, JOB_COLOR, statusColor, N as NEUTRAL, applyMode, themeIsLight, isLight } from "./look.js";
 import { ScrollHandle } from "gpui-base";
-import { v_flex, h_flex, Scrollbar, HoverCard, TextareaState, Textarea, TextView, InputState, Input } from "gpui-base";
+import { v_flex, h_flex, Scrollbar, HoverCard, TextareaState, Textarea, TextView, InputState, Input, Popup } from "gpui-base";
 import { nextCommand, exec, home, agents, terminals, panes, spaces, focused, layout as herdrLayout, window as herdrWindow, run, theme, props, openOverlay, closeOverlay, watchFolder, shared, setShared, notify, playSound } from "herdr";
 import * as fs from "fs/promises";
 import { layout, phaseOf, fillAsset, projectsOf, projectSlug, milestoneShort, ledgerPhase } from "./hive.js";
 import { layoutGraph, chain, CARD } from "./graph.js";
 import * as ui from "./ui.js";
 import { blob, statusOf as blobStatus } from "./blob.js";
-import { homeInbox, loadDesk } from "./home.js";
+import { loadDesk, HSEND } from "./home.js";
 import { prList, prPage, prItems, reviewsPage } from "./prs.js";
 import { linearEmoji } from "./linear-icons.js";
 import { markdown } from "./md.js";
 import { watchShows, showPage, showHead, SHOWS, ID_RE } from "./shows.js";
-import { sessionsPage, loadSessions, openSession, transcriptPage, bindTerm } from "./sessions.js";
+import { sessionsPage, loadSessions, openSession, transcriptPage, bindTerm, sessionTitle, titleOf } from "./sessions.js";
 import { sessionNeeds, sessionNeedItem, pollSessionNeeds } from "./needs.js";
 import { paletteInit, palettePage } from "./palette.js";
+import { recentList, recentCurrent, remember, forget, reopen, moveRecent, favorites, isFavorite, toggleFavorite, navHist, navRecord, navGo, closeCurrent } from "./recent.js";
 
 const ROOT = `${home()}/.claude/pipeline`;
 const TICKETS = `${ROOT}/tickets`;
@@ -38,18 +39,27 @@ const PROJECT_CARD_H = 262;
 // The work area is one stack: the board, or the dashboard (tabs and terminals). The Hive sidebar
 // and the agent strip on top stay put and switch it.
 const STACK = "work-stack";
+const AS_CARD = { w: 440, h: 470 }; // every assistant card the same size (the new-assistant card too)
+// An assistant's name: what it does ("Standup Bot"); its character only draws its face.
+const asName = (a) => a.label ?? `${a.title} Bot`;
+const HOME_SPACE = "Chalkboard"; // the nav's title: the space the pipeline lives in
 const COLUMN_W = 340;
 // Tailwind's neutral greys for the board: lists on neutral-950, cards neutral-800 (700 hovered).
 // Board backdrops: gradients behind the lists, picked from the switcher.
 // Gradients are PNGs from backdrops/build.py; solids are plain colors, like Trello's.
 const GRADIENTS = ["volcano", "ocean", "dusk", "forest", "sunset", "aurora", "midnight", "rose", "lagoon", "ember", "plum", "sky"];
-const SOLIDS = { none: NEUTRAL[700], slate: "#334155", blue: "#1d4ed8", teal: "#0f766e", green: "#15803d", purple: "#6d28d9", pink: "#be185d", red: "#b91c1c", orange: "#c2410c" };
+// Neutrals and muted tones first (the everyday ones), then the bright colours.
+const NEUTRALS = { black: "#0a0a0b", charcoal: "#161618", graphite: "#232326", iron: "#2e2e33", none: NEUTRAL[700], zinc: "#52525b",
+  stone: "#3a3633", espresso: "#2b231f", navy: "#151c2c", ink: "#1b2230", moss: "#2a3127", sage: "#3b463d" };
+const SOLIDS = { ...NEUTRALS, maroon: "#5c1a1a", lime: "#3f6212", grass: "#166534", slate: "#334155", blue: "#1d4ed8", teal: "#0f766e", green: "#15803d", purple: "#6d28d9", pink: "#be185d", red: "#b91c1c", orange: "#c2410c" };
 // Each backdrop's colour as a line on the dark panels (a selection's wavy outline): a gradient's
 // bright end, a solid's lighter shade.
 const BACKDROP_TINT = { volcano: "#e0703f", ocean: "#38a3e0", dusk: "#c75592", forest: "#6fbf73", sunset: "#f08a4b", aurora: "#a78bfa",
   midnight: "#6b7fd7", rose: "#e87a9a", lagoon: "#34d3c4", ember: "#f59e0b", plum: "#c084fc", sky: "#7dd3fc",
-  none: "#d4d4d4", slate: "#94a3b8", blue: "#60a5fa", teal: "#2dd4bf", green: "#4ade80", purple: "#a78bfa", pink: "#f472b6", red: "#f87171", orange: "#fb923c" };
-const BACKDROPS = [...GRADIENTS, ...Object.keys(SOLIDS)]; // a board column (and its cards): room for three-line titles
+  black: "#a1a1aa", charcoal: "#a1a1aa", graphite: "#b4b4bb", iron: "#c4c4cb", zinc: "#d4d4d8", stone: "#c8beb6", espresso: "#c9a68c",
+  navy: "#8fa3c8", ink: "#9db0cc", moss: "#9fb58f", sage: "#b3c4b0",
+  maroon: "#9c3b3b", lime: "#a3e635", grass: "#22c55e", none: "#d4d4d4", slate: "#94a3b8", blue: "#60a5fa", teal: "#2dd4bf", green: "#4ade80", purple: "#a78bfa", pink: "#f472b6", red: "#f87171", orange: "#fb923c" };
+const BACKDROPS = [...Object.keys(NEUTRALS), ...GRADIENTS, ...Object.keys(SOLIDS).filter((k) => !NEUTRALS[k])]; // a board column (and its cards): room for three-line titles
 // A modal's entrance: drawn transparent and a little low, then (once it's on screen) faded in as it
 // rises. GPUI animates the change; shown flips one frame after the modal opens.
 const fadeUp = (el, shown) => el.relative().opacity(shown ? 1 : 0).top(shown ? 0 : 18)
@@ -122,8 +132,8 @@ const PROJECT_PAGES = [["overview", "Overview"], ["agents", "Agents"], ["prs", "
 // Each page's icon (the same set the bars, sidebar and ticket window use).
 const PAGE_ICONS = { inbox: "pipeline-board/icons/inbox", needs: "pr-review/icons/status-review", board: "pipeline-board/icons/board", overview: "pr-review/icons/project",
   agents: "pipeline-board/icons/bot", prs: "pr-review/icons/pr", releases: "pr-review/icons/version", docs: "workspace-chrome/file-text",
-  digest: "pr-review/icons/cycle", bots: "pipeline-board/icons/bot", assistants: "pr-review/icons/estimate" };
-const ALL_PAGES = [["digest", "Digest"], ["assistants", "Assistants"]];
+  bots: "pipeline-board/icons/bot", assistants: "pipeline-board/icons/bot" };
+const ALL_PAGES = []; // (Assistants is its own place in the nav now)
 // Links in a bot's message: each URL in the text becomes a short name there (a PR: "repo #123"), and a
 // chip under it opens it. Bots paste raw links, which wrap and can't be clicked in plain text.
 const linkify = (text) => {
@@ -181,7 +191,7 @@ const liveBots = () => {
 };
 // A message into a bot's session, only when Claude is actually running there: typed into a bare
 // shell (Herdr restarted, the bot not reopened yet) it runs as a command and can wedge the prompt.
-const sendBot = (addr, text) => (addr && !(shared("pipeline.down") ?? []).includes(addr) ? exec("hc", ["send", addr, text]) : Promise.resolve({ code: 1, stderr: "not running" }));
+const sendBot = (addr, text) => (addr && !(shared("pipeline.down") ?? []).includes(addr) ? exec(HSEND, [addr, text]) : Promise.resolve({ code: 1, stderr: "not running" }));
 // What the board calls each agent: its job.
 const JOB = (role) => (role === "queen" ? "Queen" : ROLES_SHORT[role] ?? role);
 // What each kind of agent does (from its prompt: claude/commands, pipeline/roles), for the Agents
@@ -196,7 +206,7 @@ const JOB_ABOUT = {
   monitor: "Watches production after a release for the services it touched and says whether it's healthy. Read-only.",
   captain: "Ships one milestone as a unit: an end-to-end check in beta, a release plan across repos, then the release captains in order.",
   scout: "Researches one question for a queen or captain, reports back with sources, then ends.",
-  assistant: "Does work outside the ticket pipeline on a schedule (your standup draft, the digest).",
+  assistant: "Does work outside the ticket pipeline on a schedule (your standup draft).",
   "prd-critic": "Reviews a queen's PRD before you see it and says what would make the project go wrong.",
   "tech-critic": "Reviews a queen's tech plan before you see it and says what would break, stall or surprise the build.",
 };
@@ -241,10 +251,9 @@ const REVIEW = new Set(["review-alpha-pr", "ready-to-ship"]);
 const BOT_SETTINGS = `${home()}/.claude/pipeline/bot-settings.json`;
 const BOT = ["claude", "--permission-mode", "auto", "--settings", BOT_SETTINGS];
 const LINEAR_EVERY = 60 * 1000;
-const DIGEST_HOUR = 9;
 // The #platform Async Standup posts at 10:00 on standup days: a few minutes later, a bot drafts
 // Dylan's reply (skills/standup) as a Slack draft in the thread, once a day.
-const STANDUP_AFTER = { h: 10, m: 3 }, STANDUP_UNTIL = 12; // the morning digest is made from 9:00 local, once a day
+const STANDUP_AFTER = { h: 10, m: 3 }, STANDUP_UNTIL = 12;
 // Keychain item holding a Linear personal API key (linear.app → Settings → Security & access).
 const LINEAR_KEYCHAIN = "herdr-linear";
 const COLUMNS = ["todo", "build", "alpha", "approval", "beta", "ready", "preparing", "ship", "releasing", "shipped"];
@@ -281,7 +290,9 @@ const prLabel = (url) => `#${url.split("/").pop()}`;
 // The / menu's keys: a Textarea binds up, down, tab and escape itself and a binding beats on_key_down, so
 // the menu adds its own bindings at the same depth (later wins), live only while the menu shows
 // (the composer's key context is "HiveCmdList" then).
-const CMD_KEYS = ["up", "down", "tab", "escape"].map((k) => ({ keystroke: k, action: `hive_cmd_${k}`, context: "HiveCmdList > Input" }));
+// With no menu open, Escape interrupts the session (like Esc in the Claude Code CLI).
+const CMD_KEYS = [...["up", "down", "tab", "escape"].map((k) => ({ keystroke: k, action: `hive_cmd_${k}`, context: "HiveCmdList > Input" })),
+  { keystroke: "escape", action: "hive_interrupt", context: "HiveCompose > Input" }];
 
 function wrapBox(placeholder, min = 1, max = 8, onSend = null, onPasteImage = null, onFocus = null) {
   const box = TextareaState.new({ placeholder, rows: min });
@@ -319,16 +330,24 @@ export default class PipelineBoard extends View {
     // A window drag strip (the layout's "hive-top" / "work-top"). While a session fills the view (the
     // board hidden), it shows "← Board", and takes Back (⌘[): only one strip is ever on screen, and the
     // board, hidden, doesn't hear keys.
-    if (props()?.part === "drag") {
+    // The nav's own strip (where: "hive") only drags the window: the work side's strip does the rest.
+    if (props()?.part === "drag" && props()?.where !== "hive" && props()?.where !== "gap") {
       const dash = () => ["dash", "agent"].includes(findNode(herdrLayout(), STACK)?.active);
       this.dashShown = dash();
-      cx.timer.every(400, (cx) => { const d = dash(); if (d !== this.dashShown) { this.dashShown = d; cx.notify(); } });
+      this.navShut = hiveHidden();
+      cx.timer.every(400, (cx) => {
+        const d = dash(), shut = hiveHidden();
+        const rk = recentList().map((x) => `${x.key}|${x.title}`).join(",") + "/" + recentCurrent() + "/" + favorites().map((x) => x.key).join(",") + `/${navHist().i}:${navHist().list.length}/${dockOpen()}/${shared("pipeline.showsUnseen") ?? 0}`;
+        if (d !== this.dashShown || shut !== this.navShut || rk !== this.recentKey) { this.dashShown = d; this.navShut = shut; this.recentKey = rk; cx.notify(); }
+      });
       cx.spawn(async (cx) => {
         for (;;) {
           const c = await nextCommand();
           if (c === "back" && dash()) { showBoard(); this.dashShown = false; cx.notify(); }
           else if (c === "palette" && dash()) openPalette();
           else if (c === "sidebar") toggleHive();
+          // ctrl-W: close the top bar's current tab, landing on the one to its left.
+          else if (c === "close-tab") { closeCurrent(); cx.notify(); }
         }
       });
       return;
@@ -412,13 +431,15 @@ export default class PipelineBoard extends View {
     this.prLineBody = wrapBox("Comment on this line…", 2, 8);
     this.impSearch = InputState.new({ placeholder: "Search Linear projects…" });
     this.impSearch.on("change", (_e, cx) => cx.notify());
-    this.sessSearch = InputState.new({ placeholder: "Search sessions: title, folder, last message…" });
+    this.sessSearch = InputState.new({ placeholder: "Search chats" });
     this.sessReply = wrapBox("Message this session (Enter to send)…", 1, 8, (cx) => this.sessSend?.(cx), (cx) => this.sessPaste?.(cx), (on, cx) => { this.sessFocus = on; cx.notify(); });
     cx.bind_keys(CMD_KEYS);
     this.trScroll ??= ScrollHandle.new();
     // Home's inbox: the main board syncs every source once a minute (desk sync), then reads the list.
     if (props()?.part === "main") {
       cx.spawn(async (cx) => { await loadDesk(this); cx.notify(); await loadDesk(this, true); cx.notify(); });
+      // Recent (the top bar's chips): where you are, checked a few times a second.
+      this.recentTimer = cx.timer.every(700, () => this.trackRecent());
       // The sessions list for the nav (Agents), kept fresh every couple of minutes.
       loadSessions(this, cx, true);
       watchShows(this, cx);
@@ -452,9 +473,6 @@ export default class PipelineBoard extends View {
     });
     this.refreshLinear(cx);
     cx.timer.every(LINEAR_EVERY, (cx) => this.refreshLinear(cx));
-    // The morning digest: made once a day from 9:00 (by the copy doing the chores), read by all.
-    this.readDigest(cx);
-    cx.timer.every(5 * 60 * 1000, (cx) => this.readDigest(cx));
     this.readStandup(cx);
     // The guard (pipeline/bin/guard): every 20s while the board runs, by the chores copy; its
     // health.json drives the light in the header. launchd can run it too, independent of Herdr.
@@ -584,35 +602,132 @@ export default class PipelineBoard extends View {
     return a.character ? blob(a.character, "working", size) : ui.dot(JOB_COLOR.assistant, size / 2);
   }
 
+  // An assistant's profile card (the Assistants grid, and the left of its own page): a banner in the
+  // assistant colour, its face in a round avatar over the banner's edge, name and handle, Run now and
+  // its latest chat, About, then three numbers. (A portrait image, if it has one: a.portrait under the
+  // mod; else its drawn face.)
+    // Each assistant as a profile card: a banner in the assistant colour, its face in a round avatar
+    // over the banner's edge, name and handle, Run now and its latest chat, About, then three numbers.
+    // (A portrait image, if the assistant has one: a.portrait, a path under the mod; else its drawn face.)
+  assistantCard(a, { page = false, selected = false } = {}) {
+    const live = terminals().filter((x) => x.state === "live");
+    const tint = JOB_COLOR.assistant;
+    const W = AS_CARD.w, H = AS_CARD.h;
+    {
+      const r = this.asResults?.[a.name], runs = this.asRuns?.[a.name] ?? [];
+      const run = live.find((x) => String(x.name ?? "").startsWith(`${a.name}-`));
+      const lastChat = runs.find((x) => x.addr && live.some((t) => t.address === x.addr));
+      const drafted = runs.filter((x) => x.result?.status === "drafted").length;
+      const last = runs[0]?.started ? new Date(runs[0].started) : null;
+      const lastLabel = !last ? "—" : last.toDateString() === new Date().toDateString() ? "Today" : last.toLocaleDateString([], { month: "short", day: "numeric" });
+      const stat = (n, label) => v_flex().flex_1().gap(2).child(div().text_size(T.xl).font_medium().text_color(O.fg).child(String(n))).child(div().text_size(T.xs).text_color(O.mutedFg).child(label));
+      const AV = 96;
+      // Drawn last (on top of the panel below the banner), straddling the banner's bottom edge.
+      const avatar = div().absolute().left(24).top(8 + 120 - AV / 2 - 4).size(AV + 8).rounded_full().bg(NEUTRAL[900]).flex().items_center().justify_center()
+        .child(div().size(AV).rounded_full().overflow_hidden().bg(tint + "33").flex().items_center().justify_center()
+          .child(a.portrait ? image(`mods/pipeline-board/${a.portrait}`).size(AV) : this.asFace(a, AV - 12)));
+      return v_flex().id(`as-${a.name}`).relative().w(W).h(H).flex_none().overflow_hidden().p(8).rounded(22).bg(O.fg + "0d").border(1).border_color(O.cardEdge).shadow_sm()
+        .when(selected, (el) => el.border_2().border_color(tint + "cc"))
+        .when(!page, (el) => el.cursor_pointer().when(!selected, (e2) => e2.hover((st) => st.border_color(tint + "66")))
+          .on_click((_e, cx) => { if (this.asOpen === a.name) this.closeAs(cx); else { this.asOpen = a.name; cx.notify(); } }))
+        // The banner, the avatar over its bottom edge.
+        // (Corners baked into the picture: Herdr clips pictures to rectangles, not to rounded boxes.)
+        .child(image("mods/pipeline-board/backdrops/sunset-banner-424.png").w(W - 16).h(120).flex_none())
+        .child(v_flex().relative().flex_1().min_h(0).overflow_hidden().px(16).pt(60).pb(16).gap(14).rounded_b(16).bg(NEUTRAL[900])
+          // Details, top right (beside the avatar's overhang); the name starts below the avatar.
+          // (Its details open beside it: a click on the card.)
+          .child(h_flex().gap(10).items_center()
+            .child(v_flex().flex_1().min_w(0).gap(2)
+              .child(h_flex().gap(6).items_center()
+                .child(div().truncate().text_size(T.xl).font_semibold().text_color(O.fg).child(asName(a)))
+                .child(div().size(16).flex_none().rounded_full().bg(O.working).flex().items_center().justify_center().text_size(10).font_bold().text_color("#ffffff").child("✓")))
+              .child(div().text_size(T.sm).text_color(O.mutedFg).child(`@${a.name}`)))
+            .child(run ? h_flex().h(32).px(12).gap(6).items_center().rounded(R.md).bg(O.working + "26").text_size(T.sm).font_medium().text_color(O.working).child(div().size(7).rounded_full().bg(O.working)).child("Running")
+              : h_flex().id(`as-run-${a.name}`).h(32).px(14).gap(6).items_center().rounded(R.md).bg(O.fg).text_color(NEUTRAL[950]).text_size(T.sm).font_semibold().cursor_pointer().shadow_sm()
+                .hover((st) => st.opacity(0.9)).on_click((_e, cx) => { cx.stop_propagation(); this.runAssistant(a, "dylan").then(() => cx.notify()); }).child("▶").child("Run now"))
+            .child(div().id(`as-chat-${a.name}`).size(32).flex_none().rounded(R.md).border(1).border_color(O.input).flex().items_center().justify_center()
+              .when(Boolean(lastChat), (el) => el.cursor_pointer().hover((st) => st.bg(O.hover))
+                .on_click((_e, cx) => { cx.stop_propagation(); this.popChat({ addr: lastChat.addr, role: "assistant", who: asName(a), robot: a.character, ticket: a.title, project: null }); }))
+              .when(!lastChat, (el) => el.opacity(0.4)).tooltip(lastChat ? "Open its chat" : "No run open")
+              .child(svg("mods/pipeline-board/icons/chat.svg").size(15).text_color(O.fg))))
+          .child(v_flex().gap(6)
+            .child(div().text_size(T.sm).font_semibold().text_color(O.fg).child("About"))
+            .child(div().h(63).overflow_hidden().text_size(T.sm).line_height(1.5).text_color(O.mutedFg).child(a.about ?? ""))
+            .child(div().text_size(T.xs).text_color(O.passive).child(a.when ?? "")))
+          .child(div().flex_1())
+          .child(h_flex().child(stat(runs.length, "Runs")).child(stat(drafted, "Drafted")).child(stat(lastLabel, r?.status ? `Last · ${r.status}` : "Last run"))))
+        .child(avatar);
+    }
+  }
+
   // The Assistants page: each work bot as its character; a click opens its page.
   assistantsView() {
     const list = this.assistants ?? [];
-    const open = list.find((a) => a.name === this.asOpen);
-    if (open) return this.assistantPage(open);
-    const live = terminals().filter((x) => x.state === "live");
-    return v_flex().flex_1().min_h(0)
-      .child(this.viewHead("Assistants", "Work bots outside the ticket pipeline"))
-      .child(v_flex().flex_1().min_h(0).px(20).py(16).gap(12).overflow_y_scrollbar()
-        // Today's standup draft, until it's marked sent: open the thread, copy it, or mark it sent.
-        .children(this.standupCard())
-        .when(!list.length, (el) => el.child(ui.emptyState("as-none", "No assistants yet", "Add one to pipeline/assistants.json with its skill in skills/.")))
-        .children(list.map((a) => {
-          const r = this.asResults?.[a.name];
-          const run = live.find((x) => String(x.name ?? "").startsWith(`${a.name}-`));
-          return ui.card(`as-${a.name}`, { wash: JOB_COLOR.assistant }).p(16).gap(6).cursor_pointer().hover((st) => st.bg(O.cardHover))
-            .on_click((_e, cx) => { this.asOpen = a.name; cx.notify(); })
-            .child(h_flex().gap(12).items_center()
-              .child(ui.avatar(this.asFace(a, 44), 44))
-              .child(v_flex().flex_1().min_w(0)
-                .child(h_flex().gap(8).items_center()
-                  .child(div().text_size(T.md).font_semibold().text_color(JOB_COLOR.assistant).child(a.character ?? a.title))
-                  .child(div().text_size(T.md).text_color(O.mutedFg).child(`the ${a.title.toLowerCase()} bot`)))
-                .child(div().text_size(T.sm).text_color(O.mutedFg).truncate().child(a.about)))
-              .child(v_flex().items_end().gap(4)
-                .child(ui.badge(run ? "running" : r ? `${r.status} · ${r.date === ymd() ? "today" : r.date}` : "never run",
-                  run ? "info" : r?.status === "drafted" ? "success" : r?.status === "error" ? "needs" : "outline"))
-                .child(div().text_size(T.xs).text_color(O.passive).child(a.when))));
-        })));
+    const open = list.find((a) => a.name === this.asOpen) ?? null;
+    const tint = JOB_COLOR.assistant;
+    const W = AS_CARD.w, H = AS_CARD.h;
+    // The details slide in from the right: drawn offset and clear, then (a tick later) eased into place.
+    if (open && this.asSlidFor !== open.name) {
+      this.asSlidFor = open.name;
+      this.asSlid = false;
+      this.asSlideT = this.renderCx?.timer.after(16, (cx) => { this.asSlid = true; cx.notify(); });
+    }
+    // The cards in a grid (they reflow when the side panel is open).
+    const grid = v_flex().flex_1().min_w(0).h_full().min_h(0).gap(14).overflow_y_scrollbar().pb(16)
+      // Today's standup draft, until it's marked sent: open the thread, copy it, or mark it sent.
+      .children(this.standupCard())
+      .when(!list.length, (el) => el.child(ui.emptyState("as-none", "No assistants yet", "Add one to pipeline/assistants.json with its skill in skills/.")))
+      .child(h_flex().flex_wrap().gap(14).items_start()
+      .children(list.map((a) => this.assistantCard(a, { selected: open?.name === a.name })))
+      // A new one: a Claude session that asks what it should do and sets it up.
+      .child(v_flex().id("as-new").w(W).h(H).flex_none().rounded(22).border(2).border_dashed().border_color(O.fg + "26")
+        .items_center().justify_center().gap(8).cursor_pointer().hover((st) => st.border_color(tint + "99").bg(tint + "0d"))
+        .on_click((_e, cx) => this.newAssistant(cx))
+        .child(div().size(44).rounded_full().bg(tint + "26").flex().items_center().justify_center().text_size(24).text_color(tint).child("+"))
+        .child(div().text_size(T.md).font_semibold().text_color(O.fg).child(this.asMaking ? "Starting…" : "New assistant"))
+        .child(div().max_w(320).text_center().text_size(T.sm).text_color(O.mutedFg)
+          .child("Claude asks what it should do and when it runs, then sets it up."))));
+    const narrow = this.narrow();
+    return h_flex().flex_1().min_h(0).items_start().gap(14).px(narrow ? 12 : 20).pt(16)
+      .when(!(narrow && open), (el) => el.child(grid))
+      // The side panel: the open bot's result and runs, sliding in from the right; × shuts it.
+      .when(Boolean(open), (el) => el.child(v_flex().id("as-side").relative().when(narrow, (e2) => e2.flex_1()).when(!narrow, (e2) => e2.w(520).flex_none()).min_w(0).h_full().pb(16)
+        .left(this.asSlid ? 0 : 48).opacity(this.asSlid ? 1 : 0)
+        .transition("left", { duration: 240, easing: "ease-out" }).transition("opacity", { duration: 200, easing: "ease-out" })
+        .child(this.assistantPage(open))))
+;
+  }
+
+  // Shutting the side panel: it slides back out, then goes.
+  closeAs(cx) {
+    this.asSlid = false;
+    cx.notify();
+    this.asCloseT = cx.timer.after(240, (cx) => { this.asOpen = null; this.asSlidFor = null; cx.notify(); });
+  }
+
+  // New assistant: a Claude session in herdr_setup (named like the chats page's, so it opens there)
+  // that interviews Dylan and adds the assistant: pipeline/assistants.json and its skill in skills/.
+  newAssistant(cx) {
+    if (this.asMaking) return;
+    this.asMaking = true;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const id = ((await exec("uuidgen", []).catch(() => null))?.stdout ?? "").trim().toLowerCase();
+      const repo = `${home()}/Documents/projects/herdr_setup`;
+      const prompt = "Let's make a new work assistant for the Hive board's Assistants page. Ask me, one question at a time: what it should do, "
+        + "and when it should run (schedule, or only when I press Run now). The board calls it \"<title> Bot\" (Standup Bot); pick a character for its face yourself. "
+        + "Then add it to pipeline/assistants.json (follow its _doc and the standup entry) and write its skill in skills/<name>/SKILL.md, "
+        + "modelled on skills/standup. Show me the entry and the skill before you finish.";
+      const shell = ["zsh", "-lic", 'exec "$@"', "zsh"];
+      const r = id ? await exec("hc", ["run", "--bg", "--json", "--outlive-parent", "--name", `claude-${id.slice(0, 8)}`, "--cwd", repo, ...shell, "claude", "--session-id", id, prompt])
+        .catch(() => null) : null;
+      this.asMaking = false;
+      let ok = false;
+      try { ok = Boolean(JSON.parse(r?.stdout ?? "{}").address); } catch {}
+      if (ok) { openSession({ id, title: "New assistant", cwd: repo }); setShared("pipeline.goScope", { scope: "agents", page: "running", at: Date.now() }); }
+      else notify({ title: "Couldn't start it", body: String(r?.stderr ?? "hc run failed").trim().slice(0, 200), level: "error" });
+      cx.notify();
+    });
   }
 
   // One assistant: who it is, when it runs, Run now, and its runs (newest first) with their results.
@@ -620,41 +735,50 @@ export default class PipelineBoard extends View {
     const live = terminals().filter((x) => x.state === "live");
     const liveAddr = new Set(live.map((x) => x.address));
     const runs = this.asRuns?.[a.name] ?? [];
-    const running = live.find((x) => String(x.name ?? "").startsWith(`${a.name}-`));
-    const chat = (addr) => this.popChat({ addr, role: "assistant", who: a.character ?? a.title, robot: a.character, ticket: a.title, project: null });
-    const runRow = (x, i) => {
-      const r = x.result, alive = x.addr && liveAddr.has(x.addr);
-      const status = alive && !r ? "running" : r?.status ?? (x.error ? "error" : "ended");
-      const tone = status === "running" ? "info" : status === "drafted" ? "success" : status === "error" ? "needs" : "secondary";
-      return ui.card(`asr-${i}`).p(14).gap(8)
-        .child(h_flex().gap(8).items_center()
-          .child(ui.badge(status, tone))
-          .child(div().text_size(T.sm).child(new Date(x.started).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })))
-          .child(div().text_size(T.xs).text_color(O.passive).child(x.by === "dylan" ? "run by you" : x.by === "schedule" ? "on schedule" : ""))
-          .child(div().flex_1())
-          .when(Boolean(alive), (el) => el.child(ui.button(`asr-chat-${i}`, "Open chat", { variant: "outline", size: "xs", onClick: () => chat(x.addr) })))
-          .when(Boolean(r?.thread), (el) => el.child(ui.button(`asr-open-${i}`, "Open thread", { variant: "secondary", size: "xs", onClick: () => exec("open", [r.thread]) })))
-          .when(Boolean(r?.text), (el) => el.child(ui.button(`asr-copy-${i}`, "Copy", { variant: "ghost", size: "xs", onClick: () => exec("zsh", ["-c", `printf %s ${JSON.stringify(r.text)} | pbcopy`]) }))))
-        .when(Boolean(r?.text), (el) => el.child(div().max_w(860).text_size(T.base).line_height(1.55).child(r.text)))
-        .when(Boolean(x.error), (el) => el.child(div().text_size(T.sm).text_color(O.failed).child(x.error)))
-        .when(Boolean(r?.since), (el) => el.child(div().text_size(T.xs).text_color(O.passive).child(`covered since ${new Date(r.since).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}`)));
-    };
-    return v_flex().flex_1().min_h(0)
-      .child(h_flex().flex_none().gap(12).items_center().px(20).py(12).border_b(1).border_color(O.border)
-        .child(ui.button("as-back", "← Assistants", { variant: "ghost", size: "xs", onClick: (cx) => { this.asOpen = null; cx.notify(); } }))
-        .child(ui.avatar(this.asFace(a, 40), 40))
-        .child(v_flex().flex_1().min_w(0)
-          .child(h_flex().gap(8).items_center()
-            .child(div().text_size(T.lg).font_semibold().text_color(JOB_COLOR.assistant).child(a.character ?? a.title))
-            .child(div().text_size(T.lg).text_color(O.mutedFg).child(`the ${a.title.toLowerCase()} bot`)))
-          .child(div().text_size(T.sm).text_color(O.mutedFg).truncate().child(`${a.about} · ${a.when}`)))
-        .child(running
-          ? ui.button("as-chat", "Open chat", { variant: "outline", onClick: () => chat(running.address) })
-          : ui.button("as-run", "Run now", { variant: "default", onClick: (cx) => { this.runAssistant(a, "dylan").then(() => cx.notify()); } })))
-      .child(v_flex().flex_1().min_h(0).px(20).py(16).gap(10).overflow_y_scrollbar()
-        .child(ui.label(`RUNS · ${runs.length}`))
-        .when(!runs.length, (el) => el.child(ui.emptyState("asr-none", "No runs yet", `${a.when}, or Run now.`)))
-        .children(runs.map(runRow)));
+    const chat = (addr) => this.popChat({ addr, role: "assistant", who: asName(a), robot: a.character, ticket: a.title, project: null });
+    // A bento page: its profile card on the left; on the right the picked run's result (today's draft,
+    // say) with what you can do with it, and every run as a compact row (a click shows it above).
+    const sel = runs.find((x) => x.started === this.asRunSel?.[a.name]) ?? runs[0];
+    const statusOf = (x) => (x.addr && liveAddr.has(x.addr) && !x.result ? "running" : x.result?.status ?? (x.error ? "error" : "ended"));
+    const colorOf = (st) => (st === "running" ? O.working : st === "drafted" ? O.ready : st === "error" ? O.needs : O.passive);
+    const when = (x) => new Date(x.started).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    const panel = (id) => v_flex().id(id).rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).shadow_sm().overflow_hidden();
+    const head = (title, right = null) => h_flex().flex_none().h(48).px(16).gap(8).items_center().border_b(1).border_color(O.border)
+      .child(div().flex_1().text_size(T.base).font_semibold().text_color(O.fg).child(title)).when(Boolean(right), (el) => el.child(right));
+    const st = sel ? statusOf(sel) : null, r = sel?.result, alive = sel?.addr && liveAddr.has(sel.addr);
+    const close = div().id("as-close").size(28).flex_none().rounded_full().flex().items_center().justify_center().cursor_pointer()
+      .text_color(O.mutedFg).hover((h) => h.bg(O.hover).text_color(O.fg)).tooltip("Close")
+      .on_click((_e, cx) => this.closeAs(cx)).child(svg("mods/workspace-chrome/x.svg").size(14));
+    const result = panel("as-result").flex_1().min_h(0)
+      .child(head(`${asName(a)} · Result`, h_flex().gap(10).items_center().when(Boolean(sel), (el) => el.child(h_flex().gap(6).items_center()
+        .child(div().size(7).rounded_full().bg(colorOf(st))).child(div().text_size(T.sm).text_color(colorOf(st)).child(st))
+        .child(div().text_size(T.sm).text_color(O.passive).child(`· ${when(sel)}`)))).child(close)))
+      .child(!sel ? div().flex_1().flex().items_center().justify_center().p(24).text_size(T.sm).text_color(O.mutedFg).child(`No runs yet. ${a.when ?? ""}, or Run now.`)
+        : v_flex().flex_1().min_h(0).p(16).gap(12)
+          .child(div().flex_1().min_h(0).overflow_y_scrollbar()
+            .child(r?.text ? div().max_w(760).text_size(T.base).line_height(1.6).text_color(O.fg).child(r.text)
+              : div().text_size(T.sm).text_color(sel.error ? O.failed : O.mutedFg).child(sel.error ?? (st === "running" ? "Working on it…" : "This run left no result."))))
+          .when(Boolean(r?.since), (el) => el.child(div().text_size(T.xs).text_color(O.passive).child(`Covers since ${new Date(r.since).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}`)))
+          .child(h_flex().flex_none().gap(8)
+            .when(Boolean(r?.text), (el) => el.child(ui.button("asr-copy", "Copy", { variant: "default", size: "sm", onClick: () => exec("zsh", ["-c", `printf %s ${JSON.stringify(r.text)} | pbcopy`]) })))
+            .when(Boolean(r?.thread), (el) => el.child(ui.button("asr-thread", "Open thread", { variant: "outline", size: "sm", onClick: () => exec("open", [r.thread]) })))
+            .when(Boolean(alive), (el) => el.child(ui.button("asr-chat", "Open chat", { variant: "outline", size: "sm", onClick: () => chat(sel.addr) })))));
+    const list = panel("as-runs").flex_none().max_h(300)
+      .child(head(`Runs · ${runs.length}`))
+      .child(v_flex().min_h(0).p(6).gap(2).overflow_y_scrollbar()
+        .when(!runs.length, (el) => el.child(div().p(12).text_size(T.sm).text_color(O.mutedFg).child("Nothing yet.")))
+        .children(runs.map((x, i) => {
+          const on = x === sel, xs = statusOf(x);
+          return h_flex().id(`asr-${i}`).flex_none().h(40).px(10).gap(10).items_center().rounded(R.md).cursor_pointer()
+            .when(on, (el) => el.bg(O.fg + "14")).when(!on, (el) => el.hover((h) => h.bg(O.hover)))
+            .on_click((_e, cx) => { this.asRunSel = { ...(this.asRunSel ?? {}), [a.name]: x.started }; cx.notify(); })
+            .child(div().size(8).flex_none().rounded_full().bg(colorOf(xs)))
+            .child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(O.fg).child(when(x)))
+            .child(div().flex_none().text_size(T.xs).text_color(O.passive).child(x.by === "dylan" ? "by you" : x.by === "schedule" ? "scheduled" : ""))
+            .child(div().w(64).flex_none().text_size(T.xs).text_color(colorOf(xs)).child(xs));
+        })));
+    const narrow = this.narrow();
+    return v_flex().flex_1().min_h(0).h_full().gap(14).child(result).child(list);
   }
 
   // Today's standup draft, on the Assistants page: the text, copy, and the thread to send it in.
@@ -673,25 +797,6 @@ export default class PipelineBoard extends View {
         .child(ui.button("su-copy", "Copy", { variant: "outline", size: "xs", onClick: () => exec("zsh", ["-c", `printf %s ${JSON.stringify(s.text)} | pbcopy`]) }))
         .child(ui.button("su-done", "Sent", { variant: "ghost", size: "xs", onClick: (cx) => { try { localStorage.setItem("standupDone", today); } catch {} cx.notify(); } })))
       .child(div().max_w(860).text_size(T.base).line_height(1.55).font_family(MONO).child(s.text))];
-  }
-
-  async loadDigest() {
-    try { this.digest = JSON.parse(await fs.readFile(`${ROOT}/digest.json`, "utf8")); } catch { this.digest = null; }
-  }
-
-  readDigest(cx, force = false) {
-    cx.spawn(async (cx) => {
-      await this.loadDigest();
-      const day = (iso) => (iso ? new Date(iso).toDateString() : null);
-      const due = new Date().getHours() >= DIGEST_HOUR && day(this.digest?.at) !== new Date().toDateString();
-      if (force || (this.owner && due)) {
-        this.digestBusy = true; cx.notify();
-        await exec(PIPE, ["digest"]).catch(() => null);
-        await this.loadDigest();
-        this.digestBusy = false;
-      }
-      cx.notify();
-    });
   }
 
   reload(cx) {
@@ -904,12 +1009,41 @@ export default class PipelineBoard extends View {
 
   renderView(cx) {
     if (props()?.palette) return palettePage(this);
-    if (props()?.part === "drag") return h_flex().size_full().items_center().pl(props()?.where === "hive" ? 76 : 84)
-      .when(Boolean(this.dashShown), (el) => el.child(h_flex().id("drag-back").h(22).px(10).gap(6).items_center().rounded_full().cursor_pointer()
+    // The work side's strip clears the window buttons only when the nav is shut (they're over the nav otherwise).
+    if (props()?.part === "drag") return h_flex().size_full().items_center().gap(4).min_w(0).overflow_hidden()
+      .on_mouse_up("left", (_e, cx) => this.endChipDrag(cx)).on_hover((h, cx) => { if (!h && this.rcDrag) { this.rcDrag = null; cx.notify(); } })
+      // The top bar (where: "title") has the window buttons inside it: its chips start past them.
+      .pl(props()?.where === "hive" ? 76 : props()?.where === "work" && !this.navShut ? 12 : props()?.where === "gap" ? 0 : 88).pr(8)
+      // The top bar's first tool, just past the window buttons: open or collapse the nav (⌘\).
+      .when(props()?.where === "title", (el) => el.child(div().id("top-nav-toggle").size(28).flex_none().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
+        .hover((st) => st.bg(O.fg + "12")).tooltip(this.navShut ? "Show the sidebar (⌘\\)" : "Hide the sidebar (⌘\\)")
+        .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); toggleHive(); this.navShut = !this.navShut; cx.notify(); })
+        .child(svg("mods/workspace-chrome/panel-left.svg").size(16).text_color(O.fg + "b3")))
+        // Back and forward through where you've been (dimmed when there's nowhere to go).
+        .children([[-1, "chevron-left", "Back"], [1, "chevron-right", "Forward"]].map(([step, ic, tip]) => {
+          const h = navHist(), can = Boolean(h.list[h.i + step]);
+          return div().id(`top-nav-${step < 0 ? "back" : "fwd"}`).size(28).flex_none().rounded(R.md).flex().items_center().justify_center()
+            .when(can, (el) => el.cursor_pointer().hover((st) => st.bg(O.fg + "12")).tooltip(`${tip}: ${h.list[h.i + step].title}`))
+            .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); if (can) { navGo(step); cx.notify(); } })
+            .child(svg(`mods/workspace-chrome/${ic}.svg`).size(16).text_color(can ? O.fg + "b3" : O.fg + "40"));
+        }))
+        .child(div().w(1).h(16).mx(4).flex_none().bg(O.fg + "1f")))
+      .when(Boolean(this.dashShown), (el) => el.child(h_flex().id("drag-back").flex_none().h(22).px(10).gap(6).items_center().rounded_full().cursor_pointer()
         .bg("#0000004d").border(1).border_color("#ffffff26").text_size(T.sm).font_medium().text_color(O.fg)
         .hover((st) => st.bg("#00000080")).tooltip("Back to the board (⌘[)")
         .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); showBoard(); this.dashShown = false; cx.notify(); })
-        .child("← Board")));
+        .child("← Board")))
+      .when(props()?.where === "work" || props()?.where === "title", (el) => el.children(this.recentChips()))
+      // The right panel's button, at the bar's right end (its unread count on it): shut it, or open it again.
+      .when(props()?.where === "title", (el) => {
+        const docked = dockOpen(), unseen = shared("pipeline.showsUnseen") ?? 0;
+        return el.child(div().flex_1().min_w(8)).child(div().id("top-dock").relative().size(28).flex_none().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
+          .hover((st) => st.bg(O.fg + "12")).tooltip(docked ? "Close the right panel (])" : "Open the right panel (])")
+          .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); run("layout.toggle", { id: "dock" }); cx.notify(); })
+          .child(svg("mods/workspace-chrome/panel-right.svg").size(16).text_color(docked ? O.fg : O.fg + "b3"))
+          .when(unseen > 0, (e2) => e2.child(div().absolute().top(1).right(1).min_w(14).h(14).px(3).rounded_full().bg(O.needs).flex().items_center().justify_center()
+            .text_size(9).font_semibold().text_color("#ffffff").child(String(unseen)))));
+      });
     this.renderCx = cx;
     const t = theme();
     const sv = shared("pipeline.view");
@@ -968,10 +1102,13 @@ export default class PipelineBoard extends View {
       if (packed !== this.packedSide) { this.packedSide = packed; setShared("pipeline.side", side); }
       // Dragged narrower than COLLAPSE_AT: collapse it, and put its width back for when it returns.
       // The nav's panel: translucent, no border or shadow, a step quieter than the page's card.
-      return v_flex().id("hive-root").relative().size_full().min_h(0).pt(8).rounded(18).bg(O.rail + "d9").font_family(SANS).text_size(T.base).text_color(O.fg)
+      return v_flex().id("hive-root").relative().size_full().min_h(0).pt(8).rounded(18).overflow_hidden().bg(O.rail + "d9").font_family(SANS).text_size(T.base).text_color(O.fg)
         .on_size_change((size, cx) => {
+          // Rail or full nav: decided once the width settles (160 ms), so a slide open or shut doesn't
+          // flip between them on the way. (The timer is kept: GPUI cancels a dropped one.)
           const compact = size.width < COMPACT_AT;
-          if (compact !== this.compact) { this.compact = compact; cx.notify(); }
+          if (compact !== this.compact) this.compactT = cx.timer.after(160, (cx) => { if (this.compact !== this.wantCompact) { this.compact = this.wantCompact; cx.notify(); } });
+          this.wantCompact = compact;
           // Herdr snaps the sidebar (layout snap) and closes it itself; this only catches a layout without snap.
           if (findNode(herdrLayout(), "hive")?.snap || size.width >= COLLAPSE_AT || this.collapsing || hiveHidden()) return;
           this.collapsing = true;
@@ -1111,6 +1248,9 @@ export default class PipelineBoard extends View {
       .child(h_flex().flex_1().min_h(0).items_start()
         .when(props()?.part !== "main", (el) => el.child(this.sidebar(t, side)))
         .child(v_flex().id("main-area").flex_1().min_w(0).h_full().min_h(0).relative()
+          // Pages pad 20px each side; beside the nav that left gap stacks on the nav's own, so pull the
+          // content in toward it (the clipped strip is only padding).
+          .when(props()?.part === "main" && !hiveHidden(), (el) => el.ml(-12))
           .on_size_change((size, cx) => {
             const was = this.mainSize?.width ?? 0;
             this.mainSize = size;
@@ -1168,12 +1308,15 @@ export default class PipelineBoard extends View {
 
   sideData(cards, needCount, inFlight) {
     const agentsAll = this.agentData(cards);
-    let seen = null;
-    try { seen = localStorage.getItem("digestSeen"); } catch {}
     return {
       needCount, inFlight,
+      // Each place's colour, as the nav shows it (for ⌘K, which can't read backdrops itself).
+      tints: (() => {
+        const tt = (k) => BACKDROP_TINT[this.backdropOf(k)] ?? O.fg;
+        return { needs: tt("needs"), tickets: tt("board"), prs: tt("prs"), projects: tt("projects"), agents: tt("agents"), assistants: tt("assistants"),
+          settings: O.fg, byProject: Object.fromEntries(this.hiveNames().map((n) => [n, tt(n)])) };
+      })(),
       standupNew: this.standup?.status === "drafted" && this.standup?.date === ymd() && (() => { try { return localStorage.getItem("standupDone") !== this.standup.date; } catch { return true; } })(),
-      digestNew: Boolean(this.digest?.at) && this.digest.at !== seen && this.tab !== "digest",
       loose: cards.filter((c) => !c.project && c.phase !== "shipped").length,
       projects: this.hiveNames().map((name) => {
         const plan = this.plans[name];
@@ -1183,7 +1326,9 @@ export default class PipelineBoard extends View {
           needs: (plan?.needs ? 1 : 0) + cards.filter((c) => c.project === name && (c.you || c.stuck)).length,
           state: this.queenState(plan), lead: plan?.lead ?? null, queen: plan?.queen ?? null };
       }),
-      agents: agentsAll.filter((a) => a.live).map(({ key, project, ticket, role, who, addr, status, queen, robot, waiting, stage }) => ({ key, project, ticket, role, who, addr, status, queen, robot, waiting, stage })),
+      // (Each with its Claude session's id, so Chats can show a bot's conversation as one of its chats.)
+      agents: agentsAll.filter((a) => a.live).map(({ key, project, ticket, role, who, addr, status, queen, robot, waiting, stage }) => ({ key, project, ticket, role, who, addr, status, queen, robot, waiting, stage,
+        session: (() => { try { const x = this.sessionOf({ role, project, ticket }); return typeof x === "string" ? x : x?.id ?? null; } catch { return null; } })() })),
     };
   }
 
@@ -1197,7 +1342,7 @@ export default class PipelineBoard extends View {
     const scope = this.scopeOf(), page = this.pageOf();
     const names = this.hiveNames();
     const go = (sc, pg) => setShared("pipeline.goScope", { scope: sc, page: pg, at: Date.now() });
-    const place = names.includes(scope) || scope === "unsorted" ? "projects" : scope === "all" ? "tickets" : scope;
+    const place = names.includes(scope) || scope === "unsorted" ? "projects" : scope === "all" ? (page === "assistants" ? "assistants" : "tickets") : scope;
     const prs = shared("pipeline.deskPrs") ?? [];
     const agents = sd.agents ?? [];
     const waitingAgents = agents.filter((a) => a.status === "blocked").length;
@@ -1205,11 +1350,12 @@ export default class PipelineBoard extends View {
     const sessNeeds = sessionNeeds().length;
     const PLACES = [
       ["needs", "Needs you", "pr-review/icons/status-review", (sd.needCount ?? 0) + sessNeeds, true, () => go("needs", "needs")],
-      ["home", "Inbox", "pipeline-board/icons/inbox", shared("pipeline.deskCount") ?? 0, false, () => go("home", "inbox")],
-      ["tickets", "Tickets", "pipeline-board/icons/ticket", sd.needCount ?? 0, (sd.needCount ?? 0) > 0, () => go("all", "board")],
-      ["prs", "PRs", "pr-review/icons/pr", prs.length, false, () => go("prs", "review")],
+      ["tickets", "My issues", "pipeline-board/icons/ticket", sd.needCount ?? 0, (sd.needCount ?? 0) > 0, () => go("all", "board")],
+      ["prs", "Reviews", "pr-review/icons/pr", prs.length, false, () => go("prs", "review")],
       ["projects", "Projects", "pr-review/icons/project", names.length, false, () => go("projects", "projects")],
-      ["agents", "Agents", "pipeline-board/icons/bot", agents.length, waitingAgents > 0, () => go("agents", "running")],
+      ["agents", "Chats", "pipeline-board/icons/chat", agents.length, waitingAgents > 0, () => { setShared("pipeline.sessSel", null); go("agents", "running"); }],
+      // Assistants: scheduled helpers (the standup draft); a dot while today's draft is waiting.
+      ["assistants", "Assistants", "pipeline-board/icons/bot", sd.standupNew ? 1 : 0, Boolean(sd.standupNew), () => go("all", "assistants")],
     ];
     // Dylan's order (dragged in the nav; shared, so it's saved and the rail follows). Places it doesn't
     // name yet keep their default spot after the ones it does.
@@ -1265,61 +1411,28 @@ export default class PipelineBoard extends View {
       .when(on && Boolean(sz), (el) => el.child(wavyOutline(sz.w, sz.h, tint + "d9", { r: 8, inset: 1.5, amp: 1.1, period: 10 })))
       .when(!on, (el) => el.hover((st) => st.bg(O.fg + "0f")))
       .on_click((_e, cx) => { if (this.navDrag?.moving || this.navDragJust) return; onClick(); cx.notify(); })
-      .when(Boolean(lead), (el) => el.child(lead))
+      .when(Boolean(lead), (el) => el.child(on ? lead.text_color(tint) : lead))
       .child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(on ? O.fg : O.fg + "cc").child(label))
       .when(Boolean(right), (el) => el.child(right));
     // Each place's colour: its background's tint (Tickets → the All-tickets board, Projects → the open
     // project's). Its selection squiggles and icons take it.
     const tintOf = (key) => BACKDROP_TINT[this.backdropOf(key === "tickets" ? "board" : key === "home" ? "home" : key === "needs" ? "needs"
       : key === "projects" ? (names.includes(scope) ? scope : "projects") : key)] ?? O.fg;
-    const ico = (path) => svg(`mods/${path}.svg`).size(15).flex_none().text_color((this.navTint ?? O.fg) + "cc");
-    const INBOX_ICON = { "": "pipeline-board/icons/inbox", slack: "pipeline-board/icons/slack", prs: "pr-review/icons/pr", linear: "pr-review/icons/linear", bots: "pipeline-board/icons/bot" };
-    const NEEDS_FILTER = shared("pipeline.needsFilter") ?? "";
+    // Icons stay neutral; only the selected row's takes its place's colour (sub does that).
+    const ico = (path) => svg(`mods/${path}.svg`).size(15).flex_none().text_color(O.fg + "b3");
     const inside = {
-      // Needs you's filters: everything, the pipeline's bots and queens, or other Claude sessions.
-      needs: () => [["", "Everything", "pr-review/icons/status-review", (sd.needCount ?? 0) + sessNeeds], ["bots", "Bots & queens", "pipeline-board/icons/bot", sd.needCount ?? 0],
-        ["sessions", "Claude sessions", "workspace-chrome/terminal", sessNeeds]].map(([k, l, icon, n]) =>
-        sub(`nd-${k || "all"}`, l, scope === "needs" && NEEDS_FILTER === k, () => { setShared("pipeline.needsFilter", k); go("needs", "needs"); },
-          count(n, n > 0), ico(icon))),
-      home: () => [["", "All"], ["slack", "Slack"], ["linear", "Linear"], ["bots", "Bots"]].map(([k, l]) =>
-        sub(`in-${k || "all"}`, l, scope === "home" && (shared("pipeline.deskFilter") ?? "") === k,
-          () => { setShared("pipeline.deskFilter", k); go("home", "inbox"); },
-          count(k ? (shared("pipeline.deskCounts") ?? {})[k] ?? 0 : shared("pipeline.deskCount") ?? 0, k === "bots" && ((shared("pipeline.deskCounts") ?? {}).bots ?? 0) > 0),
-          ico(INBOX_ICON[k]))),
+      // Needs you: just the place; its tabs (Everything / Bots & queens / Claude sessions) are on the page.
+      needs: () => [],
       tickets: () => [["board", "Board"], ...ALL_PAGES].map(([k, l]) =>
         sub(`t-${k}`, l, scope === "all" && page === k, () => go("all", k), k === "needs" ? count(sd.needCount ?? 0, (sd.needCount ?? 0) > 0) : null,
           ico(PAGE_ICONS[k] ?? "pr-review/icons/project"))),
       // PRs: just the place; the PRs page has the lists (Created / To review).
       prs: () => [],
-      projects: () => [...names, "unsorted"].flatMap((n) => {
-        const open = scope === n;
-        const p = (sd.projects ?? []).find((x) => x.name === n);
-        const row = sub(`p-${projectSlug(n)}`, this.scopeName(n), open && (page === "overview" || n === "unsorted"), () => go(n, n === "unsorted" ? "board" : "overview"),
-          count(p?.needs ?? 0, (p?.needs ?? 0) > 0), this.scopeCircle(16, n), BACKDROP_TINT[this.backdropOf(n)] ?? O.fg);
-        if (!open || n === "unsorted") return [row];
-        return [row, ...[["board", "Board"], ...PROJECT_PAGES.filter(([k]) => k !== "overview")].map(([k, l]) =>
-          sub(`pp-${projectSlug(n)}-${k}`, l, page === k, () => go(n, k), null, ico(PAGE_ICONS[k] ?? "pr-review/icons/project")).pl(48))];
-      }),
-      agents: () => [
-        sub("se-all", "All sessions", scope === "agents" && !shared("pipeline.sessSel"), () => { setShared("pipeline.sessSel", null); go("agents", "running"); },
-          null, ico("workspace-chrome/layers")),
-        // Pinned, then the open tabs, then the most recent others.
-        ...(() => {
-          const pins = shared("pipeline.sessPinned") ?? [], open = shared("pipeline.sessOpen") ?? [], recent = shared("pipeline.sessions") ?? [];
-          const seen = new Set();
-          const rows = [...pins.map((x) => ({ ...x, icon: "workspace-chrome/pin" })), ...open.map((x) => ({ ...x, icon: "workspace-chrome/terminal" })),
-            ...recent.slice(0, 8).map((x) => ({ ...x, icon: "workspace-chrome/terminal" }))]
-            .filter((x) => !seen.has(x.id) && seen.add(x.id));
-          const live = new Set(recent.filter((x) => x.active).map((x) => x.id));
-          return rows.slice(0, 14).map((x) => sub(`se-${x.id}`, x.title, shared("pipeline.sessSel") === x.id,
-            () => { openSession(x); go("agents", "running"); }, live.has(x.id) ? ui.dot(O.ready, 7) : null, ico(x.icon)));
-        })(),
-        ...(agents.length ? [h_flex().id("nav-bots-h").px(36).pt(8).pb(2).child(div().text_size(T.xs).font_semibold().text_color(O.mutedFg).child("RUNNING BOTS"))] : []),
-        ...[...agents].sort((a, b) => (a.status === "blocked" ? 0 : a.status === "working" ? 1 : 2) - (b.status === "blocked" ? 0 : b.status === "working" ? 1 : 2))
-        .map((a) => sub(`ag-${a.key}`, NAME(a), false, () => setShared("pipeline.sideOp", { op: "center", view: { agent: a }, at: Date.now() }),
-          a.status === "blocked" ? ui.dot(O.needs, 7) : a.status === "working" ? ui.dot(O.working, 7) : null,
-          div().size(18).flex_none().rounded_full().overflow_hidden().child(this.face(a, 18) ?? div()))),
-      ],
+      assistants: () => [],
+      // Projects: just the place; its page lists every project.
+      projects: () => [],
+      // Chats: just the place; the Chats page lists them (no list in the nav or the rail's hover menu).
+      agents: () => [],
     };
     // Collapsed (the rail): each place's icon; hovering it opens a small menu of what's inside (the
     // same rows as the open nav), so a sub-page is one click away without opening the panel.
@@ -1361,7 +1474,7 @@ export default class PipelineBoard extends View {
         .child(svg("mods/workspace-chrome/settings.svg").size(18).text_color(scope === "settings" ? O.fg : O.fg + "b3"))))
       .child(div().h(10));
 
-    return v_flex().id("nav").size_full().px(8).pt(10).pb(10).gap(2).overflow_y_scrollbar().text_color(O.fg)
+    return v_flex().id("nav").size_full().min_w(220).pl(8).pr(4).pt(10).pb(10).gap(2).overflow_y_scrollbar().text_color(O.fg)
       .on_mouse_up("left", (_e, cx) => endDrag(cx)).on_hover((h, cx) => { if (!h && this.navDrag) { this.navDrag = null; cx.notify(); } })
       .child(this.spaceMark(false))
       .child(div().h(8))
@@ -1370,24 +1483,28 @@ export default class PipelineBoard extends View {
       .children(PLACES.flatMap(([key, label, icon, n, alert, onClick]) => {
         this.navOpen ??= new Set([place]);
         if (this.navPlace !== place) { this.navPlace = place; this.navOpen.add(place); }
-        // PRs is a plain link (its page has the lists), not an accordion: it looks selected while you're there.
-        const leaf = key === "prs";
+        // Every place is a plain link (its page has the lists/tabs), not an accordion: it looks selected while you're there.
+        const leaf = true; // every place is one click to its page (Favorites, below, is the only list)
         const open = !leaf && this.navOpen.has(key);
-        const row = h_flex().id(`nav-${key}`).h(34).px(10).gap(10).items_center().rounded(R.md).cursor_pointer()
-          .when(leaf && place === key, (el) => el.bg(tintOf(key) + "1f"))
-          .hover((st) => st.bg(O.fg + "0f"))
-          // Agents' heading opens All sessions when you're elsewhere; once there it opens and shuts.
+        // A plain link you're on looks like a selected row: the soft box with its still wavy outline.
+        const sel = leaf && place === key, lsz = this.navLeafSz;
+        const row = h_flex().id(`nav-${key}`).relative().h(34).px(10).gap(10).items_center().rounded(R.md).cursor_pointer()
+          .when(sel, (el) => el.bg(tintOf(key) + "1f").on_size_change((size, cx) => {
+            const o = this.navLeafSz;
+            if (!o || Math.abs(o.w - size.width) > 0.5 || Math.abs(o.h - size.height) > 0.5) { this.navLeafSz = { w: size.width, h: size.height }; cx.notify(); }
+          }))
+          .when(sel && Boolean(lsz), (el) => el.child(wavyOutline(lsz.w, lsz.h, tintOf(key) + "d9", { r: 8, inset: 1.5, amp: 1.1, period: 10 })))
+          .when(!sel, (el) => el.hover((st) => st.bg(O.fg + "0f")))
+          // An accordion's heading only opens or shuts it, never goes anywhere: a row inside does.
           .when(true, grab(key))
           .when(drag?.moving && drag.key === key, (el) => el.opacity(0.5))
           .on_click((_e, cx) => {
             if (dragging()) return;
             if (leaf) onClick();
-            else if (key === "agents" && place !== "agents") { this.navOpen.add(key); setShared("pipeline.sessSel", null); onClick(); }
-            else if (key === "needs" && place !== "needs") { this.navOpen.add(key); onClick(); }
             else if (open) this.navOpen.delete(key); else this.navOpen.add(key);
             cx.notify();
           })
-          .child(svg(`mods/${icon}.svg`).size(16).flex_none().text_color(tintOf(key)))
+          .child(svg(`mods/${icon}.svg`).size(16).flex_none().text_color(sel ? tintOf(key) : O.fg + "b3"))
           .child(div().flex_1().text_size(T.base).font_semibold().text_color(O.fg + "e6").child(label))
           .when(n > 0, (el) => el.child(count(n, alert)))
           .when(!leaf, (el) => el.child(div().w(12).flex_none().text_size(T.xs).text_color(O.fg + "80").child(open ? "▾" : "▸")));
@@ -1398,6 +1515,23 @@ export default class PipelineBoard extends View {
           .child(row).when(open, (el) => el.children(inside[key]()).child(div().h(6)))
           .when(Boolean(dropLine(key, true)), (el) => el.child(dropLine(key, true)))];
       }))
+      // Favorites: an accordion under the places; each starred spot is a row that drops you right back there.
+      .when(favorites().length > 0, (el) => {
+        const open = !this.navFavShut; // starts open
+        const here = recentCurrent();
+        this.navTint = O.gold;
+        return el.child(div().h(6)).child(h_flex().id("nav-favorites").h(34).px(10).gap(10).items_center().rounded(R.md).cursor_pointer()
+          .hover((st) => st.bg(O.fg + "0f"))
+          .on_click((_e, cx) => { this.navFavShut = open; cx.notify(); })
+          .child(div().w(16).flex_none().text_size(T.base).text_color(O.fg + "b3").child("★"))
+          .child(div().flex_1().text_size(T.base).font_semibold().text_color(O.fg + "e6").child("Favorites"))
+          .child(div().w(12).flex_none().text_size(T.xs).text_color(O.fg + "80").child(open ? "▾" : "▸")))
+          .when(open, (el) => el.children(favorites().map((f, i) => sub(`fav-${i}`, f.title, f.key === here, () => reopen(f),
+            div().id(`favx-${i}`).size(18).flex_none().rounded(R.sm).flex().items_center().justify_center().text_size(T.sm).text_color(O.fg + "66")
+              .hover((st) => st.bg(O.fg + "1f").text_color(O.fg)).tooltip("Remove from Favorites")
+              .on_click((_e, cx) => { cx.stop_propagation(); toggleFavorite(f); cx.notify(); }).child("×"),
+            ico(f.icon), O.gold))));
+      })
       .child(div().flex_1().min_h(16))
       // Settings, pinned at the bottom: appearance and each place's background.
       .child((this.navTint = O.fg, sub("settings", "Settings", scope === "settings", () => go("settings", "settings"), null,
@@ -1424,7 +1558,7 @@ export default class PipelineBoard extends View {
       .child(page("needs", "pr-review/icons/status-review", "Needs you"))
       .child(page("board", "pipeline-board/icons/board", "Board"))
       .when(proj, (el) => el.child(page("agents", "pipeline-board/icons/bot", "Agents")).child(page("overview", "pr-review/icons/project", "Overview")))
-      .when(scope === "all", (el) => el.child(page("bots", "pipeline-board/icons/bot", "Agents")).child(page("digest", "pr-review/icons/cycle", "Digest")))
+      .when(scope === "all", (el) => el.child(page("bots", "pipeline-board/icons/bot", "Agents")))
       .when(Boolean(queen), (el) => el.child(item("chat", "workspace-chrome/terminal", `Chat with ${queen.who}`, () => this.openSide("left", { kind: "chat", agent: queen }))));
   }
 
@@ -1589,7 +1723,7 @@ export default class PipelineBoard extends View {
     if (v === "inbox") return "needs";
     if (v === "board" || v === "unsorted") return "board";
     if (this.hiveNames().includes(v)) return this.projTab?.[v] ?? "overview";
-    return v; // digest, bots, assistants
+    return v; // bots, assistants
   }
 
   // The tickets ⌘K lists, slim, shared when they change (shipped last, capped).
@@ -1605,6 +1739,102 @@ export default class PipelineBoard extends View {
   }
 
   // Shows `page` in `scope`; a page the scope doesn't have falls back to its Board.
+  // Recent (the top bar): what's on screen right now, as a recent entry. A chat in the centre, a chat on
+  // the Chats page, a PR on Reviews, else the place and page you're on. (Tickets are recorded as they open.)
+  currentRecent() {
+    const center = shared("pipeline.center");
+    if (findNode(herdrLayout(), STACK)?.active === "agent" && center?.agent) {
+      const a = center.agent;
+      return { key: `agent:${a.key ?? a.addr}`, kind: "chat", title: a.who ?? "Chat", icon: "pipeline-board/icons/chat", open: { agent: a } };
+    }
+    const scope = this.scopeOf(), page = this.pageOf();
+    if (scope === "agents" && shared("pipeline.sessSel")) {
+      const id = shared("pipeline.sessSel");
+      const s = [...(shared("pipeline.sessOpen") ?? []), ...(shared("pipeline.sessions") ?? [])].find((x) => x.id === id);
+      const title = (shared("pipeline.sessTitles") ?? {})[id] ?? s?.title ?? "Chat";
+      return { key: `session:${id}`, kind: "chat", title, icon: "pipeline-board/icons/chat", open: { session: { id, title } } };
+    }
+    if (scope === "prs" && shared("pipeline.prSel")) {
+      const pr = (shared("pipeline.deskPrs") ?? []).find((x) => x.id === shared("pipeline.prSel"));
+      if (pr) return { key: `pr:${pr.id}`, kind: "pr", title: pr.title, icon: "pr-review/icons/pr", open: { pr: pr.id } };
+    }
+    const ICON = { needs: "pr-review/icons/status-review", prs: "pr-review/icons/pr", projects: "pr-review/icons/project", agents: "pipeline-board/icons/chat",
+      settings: "workspace-chrome/settings" };
+    const proj = this.hiveNames().includes(scope);
+    const title = scope === "all" && page === "assistants" ? "Assistants" : scope === "all" && page === "bots" ? "Agents"
+      : proj && page !== "overview" && page !== "board" ? `${this.scopeName(scope)} · ${(PROJECT_PAGES.find(([k]) => k === page) ?? [0, page])[1]}` : this.scopeName(scope);
+    const icon = scope === "all" ? (page === "assistants" || page === "bots" ? "pipeline-board/icons/bot" : "pipeline-board/icons/ticket") : ICON[scope] ?? "pr-review/icons/project";
+    return { key: `place:${scope}:${page}`, kind: "place", title, icon, open: { place: { scope, page } } };
+  }
+  // A recent entry's colour: its place's tint, as the nav uses (a chat → Chats, a ticket → My issues, a PR → Reviews).
+  recentTint(e) {
+    const o = e.open ?? {};
+    const key = o.place ? (o.place.scope === "all" ? (o.place.page === "assistants" ? "assistants" : "board") : o.place.scope)
+      : o.ticket ? "board" : o.pr ? "prs" : "agents";
+    return key === "settings" ? O.fg : BACKDROP_TINT[this.backdropOf(key)] ?? O.fg;
+  }
+  trackRecent() {
+    try { const e = this.currentRecent(); remember(e); navRecord(e); } catch {}
+  }
+  // The chips: newest first; the one you're on is lit. A click reopens it; × (on hover) drops it.
+  // Dragging a chip: press, move 5px, and a line shows where it lands; let go to drop it there.
+  endChipDrag(cx) {
+    const d = this.rcDrag;
+    this.rcDrag = null;
+    if (!d?.moving) return;
+    this.rcDragJust = true;
+    this.rcDragT = cx.timer.after(60, () => { this.rcDragJust = false; });
+    if (d.over && d.over !== d.key) moveRecent(d.key, d.over, d.after);
+    cx.notify();
+  }
+  recentChips() {
+    const list = recentList(), cur = recentCurrent(), d = this.rcDrag;
+    const line = (key, after) => (d?.moving && d.over === key && d.after === after && d.key !== key
+      ? div().w(2).h(20).flex_none().rounded_full().bg(O.fg + "cc") : null);
+    return list.flatMap((e, i) => {
+      const on = e.key === cur;
+      const tint = this.recentTint(e), sz = this.rcSz;
+      // The one you're on looks like the nav's selected row: its place's colour as a soft box, a still
+      // wavy outline (gentler, for the smaller chip) and a coloured icon. The others just hover.
+      const chip = h_flex().id(`rc-${i}`).relative().flex_shrink(1).min_w(0).max_w(200).h(28).pl(10).pr(5).gap(7).items_center().rounded(R.md).cursor_pointer()
+        .text_size(T.sm).text_color(on ? O.fg : O.fg + "a6")
+        .when(on, (el) => el.bg(tint + "1f").on_size_change((size, cx) => {
+          const o = this.rcSz;
+          if (!o || Math.abs(o.w - size.width) > 0.5 || Math.abs(o.h - size.height) > 0.5) { this.rcSz = { w: size.width, h: size.height }; cx.notify(); }
+        }))
+        .when(on && Boolean(sz), (el) => el.child(wavyOutline(sz.w, sz.h, tint + "d9", { r: 7, inset: 1.5, amp: 0.8, period: 8 })))
+        .when(!on, (el) => el.hover((st) => st.bg(O.fg + "12").text_color(O.fg)))
+        .tooltip(e.title)
+        .when(d?.moving && d.key === e.key, (el) => el.opacity(0.4))
+        // Pressing doesn't drag the window: it may start a chip drag; a click (no drag) reopens it.
+        .on_mouse_down("left", (ev, cx) => { cx.stop_propagation(); this.rcDrag = { key: e.key, x0: ev.position.x, moving: false, over: null, after: false }; })
+        .on_mouse_move((ev, cx) => {
+          const dr = this.rcDrag;
+          if (!dr) return;
+          if (!dr.moving && Math.abs(ev.position.x - dr.x0) < 5) return;
+          const after = (ev.local_position?.x ?? 0) > (ev.bounds?.width ?? 0) / 2;
+          if (dr.moving && dr.over === e.key && dr.after === after) return;
+          dr.moving = true; dr.over = e.key; dr.after = after;
+          cx.notify();
+        })
+        .on_click((_e, cx) => { if (this.rcDragJust || this.rcDrag?.moving) return; if (!on) reopen(e); cx.notify(); })
+        .child(svg(`mods/${e.icon}.svg`).size(14).flex_none().text_color(on ? tint : O.fg + "99"))
+        .child(div().flex_1().min_w(0).truncate().child(e.title))
+        // The tab you're on closes too (as ctrl-W: you land on the one to its left).
+        .when(on, (el) => el.child(div().id("rc-close").size(18).flex_none().rounded(R.sm).flex().items_center().justify_center()
+          .text_color(O.fg + "80").hover((st) => st.bg(O.fg + "1f").text_color(O.fg)).tooltip("Close tab (ctrl-W)")
+          .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); closeCurrent(); cx.notify(); })
+          .on_click((_e, cx) => cx.stop_propagation())
+          .child("×")))
+        .when(!on, (el) => el.child(div().id(`rcx-${i}`).size(18).flex_none().rounded(R.sm).flex().items_center().justify_center()
+          .text_color(O.fg + "80").hover((st) => st.bg(O.fg + "1f").text_color(O.fg))
+          .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); forget(e.key); cx.notify(); })
+          .on_click((_e, cx) => cx.stop_propagation())
+          .child("×")));
+      return [line(e.key, false), chip, line(e.key, true)].filter(Boolean);
+    });
+  }
+
   go(scope, page) {
     // Home: Dylan's own inbox (desk), outside the boards.
     if (scope === "home") { this.islandMenu = null; return this.pickTab("home"); }
@@ -1626,7 +1856,8 @@ export default class PipelineBoard extends View {
       return;
     }
     const proj = this.hiveNames().includes(scope);
-    const extras = proj ? PROJECT_PAGES.map(([k]) => k) : scope === "all" ? ALL_PAGES.map(([k]) => k) : [];
+    // Pages under All besides its listed ones: Assistants (its own place in the nav) and the bots dashboard.
+    const extras = proj ? PROJECT_PAGES.map(([k]) => k) : scope === "all" ? [...ALL_PAGES.map(([k]) => k), "assistants", "bots"] : [];
     if (page !== "needs" && page !== "board" && !extras.includes(page)) page = "board";
     this.islandMenu = null;
     if (page === "needs") { setShared("pipeline.needsScope", scope); return this.pickTab("inbox"); }
@@ -1683,7 +1914,7 @@ export default class PipelineBoard extends View {
     // Each page's icon (the same set the sidebar and ticket window use).
     const PAGE_ICON = { needs: "pr-review/icons/status-review", board: "pipeline-board/icons/board", overview: "pr-review/icons/project",
       agents: "pipeline-board/icons/bot", prs: "pr-review/icons/pr", releases: "pr-review/icons/version", docs: "workspace-chrome/file-text",
-      digest: "pr-review/icons/cycle", bots: "pipeline-board/icons/bot", assistants: "pr-review/icons/estimate" };
+      bots: "pipeline-board/icons/bot", assistants: "pipeline-board/icons/bot" };
     const tab = (id, icon, label, count) => {
       const on = page === id;
       return h_flex().id(`isl-${id}`).w(TAB_W[id]).h(36).gap(8).items_center().justify_center().rounded(R.md).cursor_pointer().relative()
@@ -1709,7 +1940,7 @@ export default class PipelineBoard extends View {
         .child(div().text_size(T.sm).font_medium().child(label))
         .when(key === "needs" && scopedNeeds > 0, (el) => el.tooltip(`${scopedNeeds} waiting on you`));
     };
-    const PLACE_ICON = { prs: "pr-review/icons/pr", home: "pipeline-board/icons/inbox", board: "pipeline-board/icons/ticket", projects: "pr-review/icons/project", agents: "pipeline-board/icons/bot" };
+    const PLACE_ICON = { prs: "pr-review/icons/pr", home: "pipeline-board/icons/inbox", board: "pipeline-board/icons/ticket", projects: "pr-review/icons/project", agents: "pipeline-board/icons/chat" };
     const thumb = (board, w = 44, h = 28) => {
       const bd = this.backdropOf(board);
       return this.backdropFill(bd, div().relative().w(w).h(h).flex_none().rounded(R.sm).overflow_hidden())
@@ -1717,8 +1948,8 @@ export default class PipelineBoard extends View {
           .child(svg(`mods/${PLACE_ICON[board]}.svg`).size(15).text_color("#ffffff"))));
     };
     // The four places: Home (you), Tickets (every ticket), Projects, Agents.
-    const boards = [["home", "Inbox", shared("pipeline.deskCount") ?? 0], ["board", "Tickets", cards.filter((c) => c.phase !== "todo" && c.phase !== "shipped").length],
-      ["prs", "PRs", prItems(this).length], ["projects", "Projects", names.length], ["agents", "Agents", (shared("pipeline.side")?.agents ?? []).filter((a) => a.role !== "shepherd").length]];
+    const boards = [["board", "My issues", cards.filter((c) => c.phase !== "todo" && c.phase !== "shipped").length],
+      ["prs", "Reviews", prItems(this).length], ["projects", "Projects", names.length], ["agents", "Chats", (shared("pipeline.side")?.agents ?? []).filter((a) => a.role !== "shepherd").length]];
     const open = (id) => this.go(id === "board" ? "all" : id, id === "board" ? "board" : page);
     const row = ([id, label, n]) => h_flex().id(`isl-b-${projectSlug(id)}`).h(44).px(8).gap(10).items_center().rounded(R.md).cursor_pointer()
       .when(scopeKey === id, (el) => el.bg(O.muted))
@@ -1732,10 +1963,10 @@ export default class PipelineBoard extends View {
     const swatches = onBoard ? v_flex().gap(6).px(8).pt(8).pb(4).border_t(1).border_color(O.border)
       .child(ui.label("BACKGROUND"))
       .child(h_flex().flex_wrap().gap(6).children(BACKDROPS.map((bd) => {
-        const on = this.backdropOf(current) === bd;
+        const on = this.appBackdrop() === bd;
         return this.backdropFill(bd, div().id(`isl-bd-${bd}`).w(44).h(30).rounded(R.sm).overflow_hidden().cursor_pointer()
           .border(2).border_color(on ? O.fg : O.cardEdge).tooltip(bd === "none" ? "grey" : bd)
-          .on_click((_e, cx) => { cx.stop_propagation(); this.setBackdrop(current, bd); cx.notify(); }));
+          .on_click((_e, cx) => { cx.stop_propagation(); this.setBackdrop("app", bd); cx.notify(); }));
       }))) : null;
     const panel = v_flex().id("boards-list").w(340).max_h(460).p(6).gap(2).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg().overflow_hidden()
       .on_click((_e, cx) => cx.stop_propagation())
@@ -1915,7 +2146,7 @@ export default class PipelineBoard extends View {
         .child(page("needs", "pr-review/icons/status-review", "Needs you"))
         .child(page("board", "pipeline-board/icons/board", "Board"))
         .when(onProject, (el) => el.child(page("overview", "pr-review/icons/project", "Overview")).child(page("agents", "pipeline-board/icons/bot", "Agents")).child(page("prs", "pr-review/icons/pr", "PRs")))
-        .when(scope === "all", (el) => el.child(page("digest", "pr-review/icons/cycle", "Digest")).child(page("bots", "pipeline-board/icons/bot", "Agents")))
+        .when(scope === "all", (el) => el.child(page("bots", "pipeline-board/icons/bot", "Agents")))
         .when(Boolean(queen), (el) => el.child(choice("queen", "workspace-chrome/terminal", `Chat with ${queen.who}`, (cx) => (side === "right" ? chatQueen(scope, cx) : this.openSide("left", { kind: "chat", agent: queen })))))
         .when(!onProject && names.length > 0, (el) => el.child(choice("queens", "workspace-chrome/terminal", "Chat with a queen…", () => { this.islandMenu = "chat"; })));
     };
@@ -1939,7 +2170,7 @@ export default class PipelineBoard extends View {
       }
       return this.risen[key];
     };
-    const barStage = stage("bar", present.bar);
+    stage("bar", false);
     if (openMenu) this.leavingMenu = this.islandMenu;
     const menuStage = stage("menu", present.menu);
     const rise = (st, el) => {
@@ -1949,9 +2180,10 @@ export default class PipelineBoard extends View {
         .child(el);
     };
     const menuEl = menuStage ? menus[menuKey] : null;
+    // No bottom bar any more (its pages are in the nav, its filters in each board's controls row, the
+    // right panel's button in the top bar); a menu something else opens still rises here.
     return v_flex().absolute().left(0).right(0).bottom(20).items_center().gap(8)
-      .when(Boolean(menuEl), (el) => el.child(rise(menuStage, menuEl)))
-      .child(v_flex().gap(8).items_center().when(Boolean(barStage), (el) => el.child(rise(barStage, filterBar))).child(context));
+      .when(Boolean(menuEl), (el) => el.child(rise(menuStage, menuEl)));
   }
 
   // An agent as the popouts and chat tabs need it: { addr, role, robot, queen, project, ticket, who }.
@@ -2322,7 +2554,7 @@ export default class PipelineBoard extends View {
     const widen = () => run("layout.resize", { id: side === "left" ? "hive" : "dock", px: side === "left" ? 420 : 420 });
     const PAGE_ICON = { needs: "pr-review/icons/status-review", board: "pipeline-board/icons/board", overview: "pr-review/icons/project",
       agents: "pipeline-board/icons/bot", prs: "pr-review/icons/pr", releases: "pr-review/icons/version", docs: "workspace-chrome/file-text",
-      digest: "pr-review/icons/cycle", bots: "pipeline-board/icons/bot", assistants: "pr-review/icons/estimate", boards: "pr-review/icons/project" };
+      bots: "pipeline-board/icons/bot", assistants: "pipeline-board/icons/bot", boards: "pr-review/icons/project" };
     const agents = (shared("pipeline.side")?.agents ?? []).filter((a) => a.role !== "shepherd");
     const live = (addr) => agents.find((x) => x.addr === addr);
     // The held thing.
@@ -2450,19 +2682,13 @@ export default class PipelineBoard extends View {
     const scope = this.scopeOf();
     const agents = (shared("pipeline.side")?.agents ?? []).filter((a) => a.role !== "shepherd" && (scope === "all" || scope === "needs" || a.project === scope));
     const working = agents.filter((a) => a.status === "working").length;
-    // The sleeping ram (hive/all-clear.png: cream, gold horns, dark outline) and the words on a dark card.
-    return v_flex().id("all-clear").w_full().items_center().pt(this.narrow() ? 24 : 60).pb(40)
-      // A squiggly outline all the way round (one drawn wavy rounded rectangle, hive/wavy-card-*.svg, made
-      // for the card's fixed size) instead of a straight border.
-      .child(v_flex().relative().items_center().justify_center().gap(8).w(this.narrow() ? 300 : 420).h(this.narrow() ? 320 : 370).flex_none().px(28)
-        .rounded(R.card).bg(NEUTRAL[900]).shadow_lg()
-        .child(svg(`mods/pipeline-board/hive/wavy-card-${this.narrow() ? "narrow" : "wide"}.svg`).absolute().top(0).left(0)
-          .w(this.narrow() ? 300 : 420).h(this.narrow() ? 320 : 370).text_color(O.fg + "4d"))
-        .child(image("mods/pipeline-board/hive/all-clear.png").w(this.narrow() ? 220 : 300).h(this.narrow() ? 133 : 182))
-        .child(div().text_size(T.xl).font_semibold().text_color(O.fg).child("All clear"))
-        .child(div().text_size(T.base).text_color(O.mutedFg).child("Nothing needs you right now."))
-        .child(div().text_size(T.sm).text_color(O.passive).text_center()
-          .child(agents.length ? `${working ? `${working} of ${agents.length}` : `${agents.length}`} agent${agents.length === 1 ? "" : "s"} ${working ? "working" : "running"} on their own. Questions land here.` : "Questions from bots and queens land here.")));
+    // The sleeping ram (hive/all-clear.png) and the words, filling the page's big box.
+    return v_flex().id("all-clear").flex_1().min_h(0).items_center().justify_center().gap(8).px(28).py(24)
+      .child(image("mods/pipeline-board/hive/all-clear.png").w(this.narrow() ? 220 : 300).h(this.narrow() ? 133 : 182))
+      .child(div().text_size(T.xl).font_semibold().text_color(O.fg).child("All clear"))
+      .child(div().text_size(T.base).text_color(O.mutedFg).child("Nothing needs you right now."))
+      .child(div().max_w(360).text_size(T.sm).text_color(O.passive).text_center()
+        .child(agents.length ? `${working ? `${working} of ${agents.length}` : `${agents.length}`} agent${agents.length === 1 ? "" : "s"} ${working ? "working" : "running"} on their own. Questions land here.` : "Questions from bots and queens land here."));
   }
 
   // A page's content eases in when you move to it (another page, or another board): drawn a little low
@@ -2482,10 +2708,14 @@ export default class PipelineBoard extends View {
       .child(content);
   }
 
-  // The backdrop follows the board you're in (any of its pages, Needs you too); All boards' is "board".
-  backdropName() {
-    const scope = this.scopeOf();
-    return this.backdropOf(scope === "all" ? "board" : scope);
+  // One backdrop for the whole app, whatever place or board you're in: the one picked in Settings (or
+  // the board switcher), else Tickets' old one. Places and projects keep their own colours for their
+  // circles, thumbnails and accents (backdropOf), but the window's background doesn't change with them.
+  backdropName() { return this.appBackdrop(); }
+  appBackdrop() {
+    try { const saved = localStorage.getItem("backdrop:app"); if (saved && BACKDROPS.includes(saved)) return saved; } catch {}
+    try { const old = localStorage.getItem("backdrop:board"); if (old && BACKDROPS.includes(old)) return old; } catch {}
+    return "volcano";
   }
 
   dockBackground() {
@@ -2662,7 +2892,7 @@ export default class PipelineBoard extends View {
       .bg(NEUTRAL[900]).border_b(1).border_color(O.border)
       .when(center, (el) => el.child(btn("sb-back", "mods/workspace-chrome/chevron-left.svg", "All sessions", back)))
       .child(v_flex().flex_1().min_w(0).gap(1)
-        .child(div().truncate().text_size(T.md).font_semibold().child(a.who ?? "Session"))
+        .child(sessionTitle(this, a.key.slice(5), titleOf({ id: a.key.slice(5), title: a.who ?? "Session" }), (el) => el.text_size(T.md).font_semibold()))
         .child(h_flex().gap(6).items_center().min_w(0).text_size(T.xs).text_color(O.mutedFg)
           .child(div().size(6).flex_none().rounded_full().bg(O.ready))
           .child(div().truncate().tooltip(a.cwd ?? "").child(`${folder}${a.branch && a.branch !== "HEAD" ? ` · ${a.branch}` : ""} · live in Herdr`))))
@@ -2881,13 +3111,17 @@ export default class PipelineBoard extends View {
 
   // The space this board is in, with its avatar as Herdr's spaces list draws it (same colour).
   spaceMark(compact = false) {
+    // Always the home space (Chalkboard), not whichever space is active: a ticket's worktree space
+    // (cb-backoffice-plat-1163) shouldn't rename the app.
     const all = spaces();
-    const w = all.find((x) => x.active) ?? all[0];
-    const name = w?.name ?? "Hive";
+    const w = all.find((x) => x.name === HOME_SPACE) ?? all.find((x) => x.active) ?? all[0];
+    const name = w?.name ?? HOME_SPACE;
     const color = (shared("space.colors") ?? {})[w?.id] ?? "ansi6";
     const fill = color.startsWith("#") ? color : SPACE_MARK[color] ?? SPACE_MARK.ansi6;
-    const tile = h_flex().size(22).flex_none().rounded(R.sm).bg(fill).items_center().justify_center()
-      .text_size(T.sm).font_bold().text_color("#ffffff").child([...name][0]?.toUpperCase() ?? "?");
+    // Chalkboard's own mark (icons/chalkboard.png, corners baked in); any other space, its letter tile.
+    const tile = name === HOME_SPACE ? image("mods/pipeline-board/icons/chalkboard.png").size(compact ? 26 : 24).flex_none()
+      : h_flex().size(22).flex_none().rounded(R.sm).bg(fill).items_center().justify_center()
+        .text_size(T.sm).font_bold().text_color("#ffffff").child([...name][0]?.toUpperCase() ?? "?");
     const grab = (el) => (props()?.part === "sidebar" ? el.id("boards-grab").cursor_grab().tooltip("Drag to swap with another column")
       .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.startDrag(cx, "Boards"); }) : el);
     if (compact) return grab(h_flex().justify_center().pt(2).pb(10).child(tile));
@@ -2901,7 +3135,7 @@ export default class PipelineBoard extends View {
     const v = this.tab;
     // A pane's own project view counts before the projects have loaded (it would read as Needs you).
     if (props()?.part === "pane" && v === this.paneScope && v !== "all" && v !== "unsorted") return v;
-    if (["home", "needs", "settings", "projects", "reviews", "inbox", "digest", "board", "bots", "assistants", "unsorted"].includes(v) || (names ?? this.hiveNames()).includes(v)) return v;
+    if (["needs", "settings", "projects", "reviews", "inbox", "board", "bots", "assistants", "unsorted"].includes(v) || (names ?? this.hiveNames()).includes(v)) return v;
     return "needs";
   }
 
@@ -2986,7 +3220,7 @@ export default class PipelineBoard extends View {
   // A place's colour (its backdrop's tint), for squiggles and accents outside the nav.
   placeTint(key) { return BACKDROP_TINT[this.backdropOf(key)] ?? O.fg; }
 
-  scopeName(scope) { return scope === "needs" ? "Needs you" : scope === "settings" ? "Settings" : scope === "prs" ? "PRs" : scope === "home" ? "Inbox" : scope === "projects" ? "Projects" : scope === "agents" ? "Agents" : scope === "all" ? "Tickets" : scope === "unsorted" ? "No project" : scope.split(":")[0]; }
+  scopeName(scope) { return scope === "needs" ? "Needs you" : scope === "settings" ? "Settings" : scope === "prs" ? "Reviews" : scope === "home" ? "Inbox" : scope === "projects" ? "Projects" : scope === "agents" ? "Chats" : scope === "all" ? "My issues" : scope === "unsorted" ? "No project" : scope.split(":")[0]; }
 
   // The board you're in, as a circle: its backdrop (the round -dot picture: Herdr clips to rectangles)
   // with its initial; All boards shows layers, No project the backlog circle.
@@ -3006,7 +3240,7 @@ export default class PipelineBoard extends View {
         .when(scope === "settings", (el) => el.child(svg("mods/workspace-chrome/settings.svg").size(glyph).text_color("#ffffff")))
         .when(scope === "prs", (el) => el.child(svg("mods/pr-review/icons/pr.svg").size(glyph).text_color("#ffffff")))
         .when(scope === "projects", (el) => el.child(svg("mods/pr-review/icons/project.svg").size(glyph).text_color("#ffffff")))
-        .when(scope === "agents", (el) => el.child(svg("mods/pipeline-board/icons/bot.svg").size(glyph).text_color("#ffffff")))
+        .when(scope === "agents", (el) => el.child(svg("mods/pipeline-board/icons/chat.svg").size(glyph).text_color("#ffffff")))
         .when(scope === "all", (el) => el.child(svg("mods/pipeline-board/icons/ticket.svg").size(glyph).text_color("#ffffff")))
         .when(scope === "unsorted", (el) => el.child(svg("mods/pr-review/icons/status-backlog.svg").size(glyph).text_color("#ffffff")))
         .when(!["needs", "settings", "prs", "home", "projects", "agents", "all", "unsorted"].includes(scope), (el) => {
@@ -3095,12 +3329,12 @@ export default class PipelineBoard extends View {
         .text_size(T.base).font_medium()
         .when(this.appearance === k, (el) => el.bg(O.card).text_color(O.fg).shadow_sm()).when(this.appearance !== k, (el) => el.text_color(O.mutedFg).hover((st) => st.text_color(O.fg)))
         .on_click((_e, cx) => setAppearance(k, cx)).child(l)));
-    const places = [["needs", "Needs you"], ["home", "Inbox"], ["board", "Tickets"], ["prs", "PRs"], ["projects", "Projects"], ["agents", "Agents"],
-      ...this.hiveNames().map((n) => [n, n.split(":")[0]])];
+    // The app's one background, then each project's colour (its card strip, circle and accents).
+    const projects = this.hiveNames().map((n) => [n, n.split(":")[0]]);
     const swatchRow = ([key, label]) => h_flex().id(`bgr-${projectSlug(key)}`).gap(14).items_center().py(8).border_t(1).border_color(O.border)
       .child(div().w(120).flex_none().truncate().text_size(T.base).text_color(O.fg).child(label))
       .child(h_flex().flex_wrap().gap(6).children(BACKDROPS.map((bd) => {
-        const on = this.backdropOf(key) === bd;
+        const on = (key === "app" ? this.appBackdrop() : this.backdropOf(key)) === bd;
         return this.backdropFill(bd, div().id(`bg-${projectSlug(key)}-${bd}`).w(34).h(22).rounded(R.sm).overflow_hidden().cursor_pointer()
           .border(2).border_color(on ? O.fg : O.cardEdge).tooltip(bd === "none" ? "grey" : bd)
           .on_click((_e, cx) => { this.setBackdrop(key, bd); cx.notify(); }));
@@ -3112,7 +3346,9 @@ export default class PipelineBoard extends View {
         .child(v_flex().w_full().max_w(760).gap(16)
           .child(card("Appearance", v_flex().gap(8).child(seg)
             .child(div().text_size(T.sm).text_color(O.mutedFg).child("System follows your Mac's Light or Dark appearance."))))
-          .child(card("Backgrounds", v_flex().children(places.map(swatchRow))))));
+          .child(card("Background", v_flex().child(swatchRow(["app", "Everywhere"]))
+            .child(div().text_size(T.sm).text_color(O.mutedFg).pt(4).child("One background behind every place and board."))))
+          .when(projects.length > 0, (el) => el.child(card("Project colours", v_flex().children(projects.map(swatchRow)))))));
   }
 
   // Projects: a card per project (its backdrop, progress, queen, what's waiting); a click opens it.
@@ -3154,37 +3390,56 @@ export default class PipelineBoard extends View {
     const side = shared("pipeline.side") ?? {};
     const cards = this.cards();
     const narrow = this.narrow();
+    // Each project as a profile card, like the assistants': its backdrop as a banner, its queen in a
+    // round avatar over the banner's edge, name and where it's at, the queen's state and a chat with her,
+    // progress by milestone, then Done / Moving / Waiting. Every card the same size; a click opens it.
+    const W = 560, H = 430, AV = 96;
     const card = (p) => {
-      const plan = this.plans[p.name], tint = BACKDROP_TINT[this.backdropOf(p.name)] ?? HIVE.honey;
+      const plan = this.plans[p.name], bd = this.backdropOf(p.name), tint = BACKDROP_TINT[bd] ?? HIVE.honey;
       const ms = (plan?.milestones ?? []).filter((m) => /^M\d+/.test(m.name));
       const cur = ms.find((m) => m.done < m.total);
       const mine = cards.filter((c) => c.project === p.name);
-      const moving = [["build", "in build"], ["alpha", "in alpha"], ["beta", "in beta"]].map(([k, l]) => [mine.filter((c) => c.phase === k).length, l, COLUMN_COLOR[k]]).filter(([n]) => n);
-      return v_flex().id(`pc-${projectSlug(p.name)}`).when(!narrow, (el) => el.w(460)).when(narrow, (el) => el.w_full()).overflow_hidden()
-        .rounded(R.lg).bg(NEUTRAL[900] + "f0").border(1).border_color(O.cardEdge).shadow_sm().cursor_pointer().hover((st) => st.bg(NEUTRAL[800]))
+      const moving = mine.filter((c) => ["build", "alpha", "beta"].includes(c.phase)).length;
+      const leading = p.state === "leading";
+      const where = cur ? `On ${cur.name}` : p.finished ? "Done" : plan?.phase === "building" ? "Building" : `Planning · ${plan?.phase ?? ""}`;
+      const stat = (n, label, color = O.fg) => v_flex().flex_1().gap(2).child(div().text_size(T.xl).font_medium().text_color(color).child(String(n))).child(div().text_size(T.xs).text_color(O.mutedFg).child(label));
+      const bw = narrow ? null : W - 16;
+      const banner = SOLIDS[bd] || narrow ? div().h(120).w_full().rounded_t(16).bg(SOLIDS[bd] ?? tint + "55")
+        : image(`mods/pipeline-board/backdrops/${bd}-banner-${bw}.png`).w(bw).h(120).flex_none();
+      const avatar = div().absolute().left(24).top(8 + 120 - AV / 2 - 4).size(AV + 8).rounded_full().bg(NEUTRAL[900]).flex().items_center().justify_center()
+        .child(div().size(AV).rounded_full().overflow_hidden().bg(tint + "33").flex().items_center().justify_center()
+          .child(p.queen ? queenIcon(p.queen, AV - 14, leading ? "working" : "off") : this.scopeCircle(AV - 20, p.name)));
+      const chatQueen = plan?.lead ? () => this.openCenter({ key: `q-${projectSlug(p.name)}`, project: p.name, role: "queen", who: plan.queen, queen: plan.queen, addr: plan.lead }) : null;
+      return v_flex().id(`pc-${projectSlug(p.name)}`).relative().when(!narrow, (el) => el.w(W)).when(narrow, (el) => el.w_full()).h(H).flex_none().overflow_hidden()
+        .p(8).rounded(22).bg(O.fg + "0d").border(1).border_color(O.cardEdge).shadow_sm().cursor_pointer().hover((st) => st.border_color(tint + "66"))
         .on_click((_e, cx) => { this.go(p.name, "overview"); cx.notify(); })
-        // Its backdrop as a strip across the top.
-        .child(this.backdropFill(this.backdropOf(p.name), div().h(64).w_full().relative()))
-        .child(v_flex().p(20).gap(14)
-          .child(h_flex().gap(12).items_center().mt(-44)
-            .child(div().p(3).rounded_full().bg(NEUTRAL[900]).child(this.scopeCircle(48, p.name)))
-            .child(div().flex_1())
-            .when(p.needs > 0, (el) => el.child(h_flex().h(24).px(9).gap(5).rounded_full().bg(O.needs).items_center()
-              .text_size(T.sm).font_bold().text_color("#ffffff").child(`${p.needs} waiting on you`))))
-          .child(v_flex().gap(4)
-            .child(div().text_size(T.lg).font_semibold().text_color(O.fg).child(p.name.split(":")[0]))
-            .child(div().text_size(T.sm).text_color(O.mutedFg).child(cur ? `On ${cur.name}` : p.finished ? "Done" : plan?.phase === "building" ? "Building" : `Planning · ${plan?.phase ?? ""}`)))
+        .child(banner)
+        .child(v_flex().relative().flex_1().min_h(0).overflow_hidden().px(16).pt(60).pb(16).gap(14).rounded_b(16).bg(NEUTRAL[900])
+          // Waiting on you, top right (beside the avatar's overhang).
+          .when(p.needs > 0, (el) => el.child(h_flex().absolute().top(12).right(16).h(24).px(9).gap(5).rounded_full().bg(O.needs).items_center()
+            .text_size(T.sm).font_bold().text_color("#ffffff").child(`${p.needs} waiting on you`)))
+          .child(h_flex().gap(10).items_center()
+            .child(v_flex().flex_1().min_w(0).gap(2)
+              .child(div().truncate().text_size(T.xl).font_semibold().text_color(O.fg).child(p.name.split(":")[0]))
+              .child(div().truncate().text_size(T.sm).text_color(O.mutedFg).child(`${where}${p.queen ? ` · led by ${p.queen}` : ""}`)))
+            .child(h_flex().h(32).px(12).gap(6).flex_none().items_center().rounded(R.md).text_size(T.sm).font_medium()
+              .bg((leading ? O.ready : O.passive) + "26").text_color(leading ? O.ready : O.mutedFg)
+              .child(div().size(7).rounded_full().bg(leading ? O.ready : O.passive))
+              .child(leading ? "Leading" : p.state === "paused" ? "Paused" : "No queen"))
+            .child(div().id(`pc-chat-${projectSlug(p.name)}`).size(32).flex_none().rounded(R.md).border(1).border_color(O.input).flex().items_center().justify_center()
+              .when(Boolean(chatQueen), (el) => el.cursor_pointer().hover((st) => st.bg(O.hover)).on_click((_e, cx) => { cx.stop_propagation(); chatQueen(); }))
+              .when(!chatQueen, (el) => el.opacity(0.4)).tooltip(chatQueen ? `Chat with ${plan.queen}` : "No queen running")
+              .child(svg("mods/pipeline-board/icons/chat.svg").size(15).text_color(O.fg))))
+          // Progress: the bar, then each milestone as a segment (done, current, to come).
           .child(v_flex().gap(6)
-            .child(h_flex().text_size(T.xs).text_color(O.mutedFg).child(div().flex_1().child("Progress")).child(div().font_family(MONO).child(`${p.done}/${p.total} done`)))
-            .child(ui.progress(`pcp-${projectSlug(p.name)}`, 100 * p.done / Math.max(1, p.total), { color: p.finished ? O.ready : tint, h: 6 })))
-          .when(ms.length > 0, (el) => el.child(h_flex().gap(4).children(ms.map((m, i) => div().id(`pcm-${projectSlug(p.name)}-${i}`).flex_1().h(4).rounded_full()
-            .bg(m.done >= m.total ? O.ready : m === cur ? tint : NEUTRAL[700]).tooltip(`${m.name} · ${m.done}/${m.total}`)))))
-          .child(h_flex().gap(14).flex_wrap().text_size(T.sm)
-            .when(!moving.length, (el) => el.child(div().text_color(O.passive).child("Nothing moving right now")))
-            .children(moving.map(([n, l, c]) => h_flex().gap(6).items_center().child(ui.dot(c, 7)).child(div().text_color(O.fg).child(`${n} ${l}`)))))
-          .child(h_flex().gap(8).items_center().pt(10).border_t(1).border_color(O.border).text_size(T.sm).text_color(O.mutedFg)
-            .child(queenIcon(p.queen, 22, p.state === "leading" ? "working" : "off"))
-            .child(div().flex_1().min_w(0).truncate().child(p.state === "leading" ? `${p.queen ?? "Queen"} leading` : p.state === "paused" ? `${p.queen ?? "Queen"} paused` : "No queen running"))));
+            .child(h_flex().text_size(T.sm).font_semibold().text_color(O.fg).child(div().flex_1().child("Progress"))
+              .child(div().font_family(MONO).text_size(T.xs).font_normal().text_color(O.mutedFg).child(`${Math.round(100 * p.done / Math.max(1, p.total))}%`)))
+            .child(ui.progress(`pcp-${projectSlug(p.name)}`, 100 * p.done / Math.max(1, p.total), { color: p.finished ? O.ready : tint, h: 6 }))
+            .when(ms.length > 0, (el) => el.child(h_flex().gap(4).children(ms.map((m, i) => div().id(`pcm-${projectSlug(p.name)}-${i}`).flex_1().h(4).rounded_full()
+              .bg(m.done >= m.total ? O.ready : m === cur ? tint : NEUTRAL[700]).tooltip(`${m.name} · ${m.done}/${m.total}`))))))
+          .child(div().flex_1())
+          .child(h_flex().child(stat(`${p.done}/${p.total}`, "Done")).child(stat(moving, "Moving")).child(stat(p.needs ?? 0, "Waiting on you", p.needs ? O.needs : O.fg))))
+        .child(avatar);
     };
     const loose = cards.filter((c) => !c.project && c.phase !== "shipped").length;
     // Import from Linear: a modal in the middle of the page with a search box over Linear's open projects.
@@ -3292,7 +3547,7 @@ export default class PipelineBoard extends View {
       .child(this.listView(t, list, phases)));
     return this.backdrop(v_flex().flex_1().min_h(0).w_full()
       .when(Boolean(head), (el) => el.child(head))
-      .child(h_flex().id("columns").flex_1().min_h(0).w_full().items_start().gap(12).px(20).pt(16).pb(132).overflow_x_scroll()
+      .child(h_flex().id("columns").flex_1().min_h(0).w_full().items_start().gap(12).px(20).pt(16).pb(16).overflow_x_scroll()
         .on_size_change((size, cx) => { if (Math.abs((this.rowH ?? 0) - size.height) > 0.5) { this.rowH = size.height; cx.notify(); } })
         .children(COLUMNS.map((col) => this.column(t, col, phases.get(col) ?? col, this.sorted(list.filter((c) => c.phase === col)))))));
   }
@@ -3348,11 +3603,11 @@ export default class PipelineBoard extends View {
 
   // Each board keeps its own backdrop: the one picked for it, else one chosen from its name.
   backdropOf(board) {
-    try { const saved = localStorage.getItem(`backdrop:${board}`); if (saved && BACKDROPS.includes(saved)) return saved; } catch {}
-    if (board === "board") return "volcano";
-    // Each place's own background until one is picked (the switcher's swatches change it).
-    const PLACE = { needs: "rose", home: "ocean", prs: "plum", projects: "forest", agents: "ember" };
+    // Each place's colour is fixed now (accents only: the window has one background), so an old saved
+    // pick doesn't recolour it. My issues is blue.
+    const PLACE = { board: "ocean", assistants: "sunset", needs: "rose", prs: "plum", projects: "grass", agents: "lime" };
     if (PLACE[board]) return PLACE[board];
+    try { const saved = localStorage.getItem(`backdrop:${board}`); if (saved && BACKDROPS.includes(saved)) return saved; } catch {}
     let h = 0;
     for (const ch of String(board)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
     return GRADIENTS[h % GRADIENTS.length];
@@ -3365,6 +3620,36 @@ export default class PipelineBoard extends View {
 
   setBackdrop(board, name) {
     try { localStorage.setItem(`backdrop:${board}`, name); } catch {}
+  }
+
+  // A board's controls, in a row over its lists: how it shows (Kanban, List; Graph on a project), the
+  // order (Priority, Newest, Milestone; not on the graph) and the milestone (a dropdown, when it has some).
+  boardControls(scope, cards, { views = true } = {}) {
+    const bview = this.boardViewOf(scope);
+    const SORTS = [["priority", "Priority"], ["recent", "Newest"], ["milestone", "Milestone"]];
+    const keys = this.msKeys(cards), open = this.msMenuOpen;
+    const msName = (k) => (k ? (k === "none" ? "No milestone" : k) : "All milestones");
+    const ms = keys.length > 1 || this.msFilter ? Popup.new("bc-ms-pop", h_flex().id("bc-ms").h(24).px(10).gap(6).items_center().rounded_full().cursor_pointer()
+        .border(1).border_color(this.msFilter ? O.fg + "33" : O.border).bg(this.msFilter ? O.fg + "24" : O.fg + "0a")
+        .text_size(T.sm).font_medium().text_color(O.fg).hover((st) => st.bg(O.fg + "14"))
+        .on_click((_e, cx) => { this.msMenuOpen = !open; cx.notify(); })
+        .child(msName(this.msFilter)).child(div().text_size(T.xs).text_color(O.mutedFg).child(open ? "▴" : "▾"))).anchor("top_left")
+      .when(Boolean(open), (el) => el.content(v_flex().id("bc-ms-menu").mt(6).w(200).p(6).gap(2).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg()
+        .on_mouse_down_out((_e, cx) => { this.msMenuOpen = false; cx.notify(); })
+        .children([["", "All milestones"], ...keys.map((k) => [k, msName(k)])].map(([k, l]) => h_flex().id(`bc-ms-${k || "all"}`).h(32).px(8).gap(8).items_center()
+          .rounded(R.md).cursor_pointer().hover((st) => st.bg(O.hover))
+          .on_click((_e, cx) => { this.msFilter = k; this.msMenuOpen = false; try { localStorage.setItem("msFilter", k); } catch {} cx.notify(); })
+          .child(div().flex_1().text_size(T.sm).text_color(O.fg).child(l))
+          .when((this.msFilter ?? "") === k, (e2) => e2.child(div().text_size(T.sm).text_color(O.fg).child("✓")))))))
+      : null;
+    const sep = () => div().w(1).h(16).mx(4).flex_none().bg(O.border);
+    return h_flex().flex_none().flex_wrap().gap(6).items_center().px(20).pt(12)
+      .when(views, (el) => el.child(ui.tabs(`bc-view-${projectSlug(scope)}`, this.boardViews(scope).map((k) => [k, BOARD_VIEWS[k][0]]), bview,
+        (k, cx) => { this.setBoardView(scope, k); cx.notify(); })))
+      .when(bview !== "graph", (el) => el.when(views, (e2) => e2.child(sep()))
+        .child(ui.tabs(`bc-sort-${projectSlug(scope)}`, SORTS, this.sortBy ?? "priority",
+          (k, cx) => { this.sortBy = k; try { localStorage.setItem("sortBy", k); } catch {} cx.notify(); })))
+      .when(Boolean(ms), (el) => el.child(sep()).child(ms));
   }
 
   // The milestone filter: "" (all), a milestone's short name (M1…), or "none" (no milestone).
@@ -3384,16 +3669,16 @@ export default class PipelineBoard extends View {
     if (view === "projects") return this.projectsView();
     if (view === "settings") return this.settingsView();
     if (view === "reviews") return reviewsPage(this, this.renderCx);
-    if (view === "home") return v_flex().flex_1().min_h(0).pt(12).child(homeInbox(this, this.renderCx));
-    if (view === "board") return this.columns(t, cards, phases, this.viewHead("Board", "Every ticket in flight, by stage", null, null, true));
+    // My issues: no title (the nav says where you are), just how it shows: Kanban or List.
+    if (view === "board") return this.columns(t, cards, phases, this.boardControls("all", cards));
     if (view === "unsorted") {
       const head = this.viewHead("No project", "Tickets that aren't in a Linear project", null, null, true);
       if (this.boardViewOf("unsorted") === "graph") return v_flex().flex_1().min_h(0).child(head).child(this.graphPane(t, null, cards));
-      return this.columns(t, cards.filter((c) => !c.project), phases, head);
+      const loose = cards.filter((c) => !c.project);
+      return this.columns(t, loose, phases, v_flex().flex_none().child(head).child(this.boardControls("unsorted", loose, { views: false })));
     }
     // Agents: every Claude Code session (this one too); a running bot opens from the nav.
-    if (view === "bots") return v_flex().flex_1().min_h(0).pt(12).child(sessionsPage(this, this.renderCx));
-    if (view === "digest") return this.digestView();
+    if (view === "bots") return v_flex().flex_1().min_h(0).child(sessionsPage(this, this.renderCx));
     if (view === "assistants") return this.assistantsView();
     if (this.hiveNames().includes(view)) return this.projectView(t, view, cards);
     if (view === "needs") return this.needsPage(t, mine, hiveNeeds);
@@ -3413,61 +3698,48 @@ export default class PipelineBoard extends View {
   }
 
   // Needs you (the place): every board's ✋s and queens' questions, then any other Claude session waiting
-  // on Dylan (needs.js), filtered from the nav. No title: the nav says where you are.
+  // on Dylan (needs.js), filtered by the tabs at the top. No title: the nav says where you are.
   needsPage(t, mine, hiveNeeds) {
     const filter = shared("pipeline.needsFilter") ?? "";
-    const bots = filter !== "sessions", sess = filter !== "bots" ? sessionNeeds() : [];
-    const count = (bots ? mine.length + hiveNeeds.length : 0) + sess.length;
-    return v_flex().flex_1().min_h(0)
-      .child(v_flex().id("needs-page").flex_1().min_h(0).px(20).py(16).gap(10).overflow_y_scrollbar()
-        .when(bots && mine.length + hiveNeeds.length > 0, (el) => el.child(this.needsStrip(t, mine, hiveNeeds)))
-        .children(sess.map((n) => sessionNeedItem(this, n)))
-        .when(!count, (el) => el.child(this.allClear())));
+    const allSess = sessionNeeds(), botN = mine.length + hiveNeeds.length;
+    const bots = filter !== "sessions", sess = filter !== "bots" ? allSess : [];
+    const count = (bots ? botN : 0) + sess.length;
+    const tab = (k, label, n) => [k, label, { count: n, alert: n > 0 }];
+    // A bento page: the big box holds what's waiting (or All clear); beside it, small boxes for what's
+    // going on meanwhile (agents, reviews, issues in flight), each a click to its page.
+    const sd = shared("pipeline.side") ?? {}, narrow = this.narrow();
+    const box = (id) => v_flex().id(id).rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).shadow_sm().overflow_hidden();
+    const go = (scope, page) => setShared("pipeline.goScope", { scope, page, at: Date.now() });
+    const agents = (sd.agents ?? []).filter((a) => a.role !== "shepherd"), working = agents.filter((a) => a.status === "working").length;
+    const prs = (shared("pipeline.deskPrs") ?? []).length;
+    const stat = (id, icon, label, n, sub, color, onClick, extra = null) => box(id).flex_none().p(16).gap(6).cursor_pointer()
+      .hover((st) => st.border_color(color + "66")).on_click((_e, cx) => { onClick(); cx.notify(); })
+      .child(h_flex().gap(8).items_center()
+        .child(svg(`mods/${icon}.svg`).size(14).text_color(color))
+        .child(div().flex_1().text_size(T.xs).font_semibold().text_color(O.mutedFg).child(label.toUpperCase()))
+        .child(div().text_size(T.xs).text_color(O.passive).child("→")))
+      .child(div().text_size(28).font_semibold().text_color(O.fg).child(String(n)))
+      .child(div().text_size(T.sm).text_color(O.mutedFg).child(sub))
+      .when(Boolean(extra), (el) => el.child(extra));
+    const tints = sd.tints ?? {};
+    const side = v_flex().when(!narrow, (el) => el.w(300).flex_none()).gap(14)
+      .child(stat("nd-agents", "pipeline-board/icons/chat", "Agents", agents.length, working ? `${working} working right now` : agents.length ? "all quiet" : "none running",
+        tints.agents ?? O.fg, () => go("agents", "running"),
+        agents.length ? h_flex().gap(4).pt(2).children(agents.slice(0, 8).map((a) => div().size(22).rounded_full().overflow_hidden().child(this.face(a, 22) ?? div()))) : null))
+      .child(stat("nd-reviews", "pr-review/icons/pr", "Reviews", prs, prs ? `PR${prs === 1 ? "" : "s"} waiting on your review` : "nothing to review", tints.prs ?? O.fg, () => go("prs", "review")))
+      .child(stat("nd-flight", "pipeline-board/icons/ticket", "In flight", sd.inFlight ?? 0, "issues being built, tested or shipped", tints.tickets ?? O.fg, () => go("all", "board")));
+    const main = box("needs-main").flex_1().min_w(0).when(!narrow, (el) => el.h_full()).min_h(0)
+      .child(count ? v_flex().id("needs-page").flex_1().min_h(0).p(12).gap(10).overflow_y_scrollbar()
+          .when(bots && mine.length + hiveNeeds.length > 0, (el) => el.child(this.needsStrip(t, mine, hiveNeeds)))
+          .children(sess.map((n) => sessionNeedItem(this, n)))
+        : this.allClear());
+    return v_flex().flex_1().min_h(0).px(narrow ? 12 : 20).pt(12).pb(16).gap(12)
+      .child(h_flex().flex_none()
+        .child(ui.tabs("needs-tabs", [tab("", "Everything", botN + allSess.length), tab("bots", "Bots & queens", botN), tab("sessions", "Claude sessions", allSess.length)],
+          filter, (k, cx) => { setShared("pipeline.needsFilter", k); cx.notify(); })))
+      .child((narrow ? v_flex().overflow_y_scrollbar() : h_flex().items_start()).flex_1().min_h(0).gap(14).child(main).child(side));
   }
   needReplyEl() { return Textarea.new(this.needReply).w_full().text_size(T.base); }
-
-  digestView() {
-    if (this.digest?.at) { try { localStorage.setItem("digestSeen", this.digest.at); } catch {} }
-    return v_flex().flex_1().min_h(0)
-      .child(this.viewHead("Digest", `Made each morning at ${DIGEST_HOUR}:00 from the last 24 hours`))
-      .child(v_flex().flex_1().min_h(0).px(20).py(16).gap(14).overflow_y_scrollbar()
-        .children(this.digest ? this.digestCard(true) : [ui.emptyState("digest-none", "No digest yet", `The first one comes at ${DIGEST_HOUR}:00.`, ui.button("dg-make", this.digestBusy ? "Making…" : "Make one now", { variant: "default", onClick: this.digestBusy ? null : (cx) => this.readDigest(cx, true) }))]));
-  }
-
-  // This morning's digest: shipped, moved, stuck, waiting on you, and each queen's day. Hide hides it
-  // until tomorrow's; Refresh makes it again now.
-  digestCard(page = false) {
-    const d = this.digest;
-    let hidden = null;
-    try { hidden = localStorage.getItem("digestHidden"); } catch {}
-    if (!d || (!page && hidden === d.at)) return [];
-    const row = (id, left, right, color) => h_flex().id(id).gap(10).items_center().min_h(24)
-      .child(div().w(84).flex_none().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(left))
-      .child(div().flex_1().min_w(0).truncate().text_size(T.base).text_color(color ?? O.fg).child(right));
-    const open = (id) => (_e, cx) => { const c = this.cards().find((x) => x.id === id); if (c) this.openTicket(c); };
-    const sec = (key, title, rows) => (rows.length ? [v_flex().gap(2).child(ui.label(title)).children(rows)] : []);
-    const when = new Date(d.at);
-    return [ui.card("digest", { wash: d.needs.length || d.stuck.length ? O.review : null }).p(16).gap(12)
-      .child(h_flex().gap(8).items_center()
-        .child(ui.cardTitle(when.toDateString() === new Date().toDateString() && when.getHours() < 12 ? "This morning" : "Digest"))
-        .child(div().text_size(T.sm).text_color(O.mutedFg).child(`last ${d.hours}h · made ${when.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`))
-        .child(div().flex_1())
-        .child(ui.button("dg-refresh", this.digestBusy ? "Making…" : "Refresh", { variant: "ghost", size: "xs", onClick: this.digestBusy ? null : (cx) => this.readDigest(cx, true) }))
-        .when(!page, (el) => el.child(ui.button("dg-hide", "Hide", { variant: "ghost", size: "xs", onClick: (cx) => { try { localStorage.setItem("digestHidden", d.at); } catch {} cx.notify(); } }))))
-      .child(h_flex().gap(8)
-        .child(ui.badge(`${d.shipped.length} shipped`, d.shipped.length ? "success" : "outline"))
-        .child(ui.badge(`${d.moved.length} moved`, d.moved.length ? "info" : "outline"))
-        .child(ui.badge(`${d.stuck.length} stuck`, d.stuck.length ? "warning" : "outline"))
-        .child(ui.badge(`${d.needs.length} waiting on you`, d.needs.length ? "needs" : "outline")))
-      .children(sec("sh", "SHIPPED", d.shipped.map((x) => row(`dg-s-${x.id}`, x.id, x.title, O.ready).cursor_pointer().on_click(open(x.id)))))
-      .children(sec("mv", "MOVED", d.moved.map((x) => row(`dg-m-${x.id}`, x.id, `${x.from} → ${x.to}${x.steps > 1 ? `  (${x.steps} steps)` : ""}`).cursor_pointer().on_click(open(x.id)))))
-      .children(sec("st", "STUCK", d.stuck.map((x) => row(`dg-k-${x.id}`, x.id, `${x.stage} for ${x.days} days · ${x.title}`, O.validating).cursor_pointer().on_click(open(x.id)))))
-      .children(sec("q", "QUEENS", d.queens.map((q, i) => h_flex().id(`dg-q-${i}`).gap(10).items_start().min_h(24)
-        .child(queenIcon(q.queen, 18))
-        .child(v_flex().flex_1().min_w(0)
-          .child(div().text_size(T.base).child(`${q.queen ?? "Queen"} · ${q.project}`))
-          .child(div().text_size(T.sm).text_color(O.mutedFg).truncate().child(q.count ? `${q.count} things · last: ${q.did[q.did.length - 1]}` : `quiet · ${q.phase}`))))))];
-  }
 
   // Every agent, by project: the same dashboard each project's Agents tab shows.
   botsView(t) {
@@ -3585,8 +3857,9 @@ export default class PipelineBoard extends View {
       const phases = new Map((this.stages.phases ?? []).map((p) => [p.key, p.label]));
       const mine = cards.filter((c) => c.project === name);
       // The board tab: the project's header sits on its backdrop, over the lists (or the graph).
-      if (this.boardViewOf(name) === "graph") return v_flex().flex_1().min_h(0).child(head).child(this.graphPane(t, name, cards));
-      return this.columns(t, mine, phases, head);
+      const controls = this.boardControls(name, mine, { views: false });
+      if (this.boardViewOf(name) === "graph") return v_flex().flex_1().min_h(0).child(head).child(controls).child(this.graphPane(t, name, cards));
+      return this.columns(t, mine, phases, v_flex().flex_none().child(head).child(controls));
     } else if (tab === "queen") body = v_flex().flex_1().min_h(0).px(20).py(16).overflow_y_scrollbar()
       .child(v_flex().w_full().max_w(760).gap(14).children(this.queenPanel(t, name, plan, state)));
     else if (tab === "graph") body = this.graphPane(t, name, cards);
@@ -5138,6 +5411,7 @@ export default class PipelineBoard extends View {
   // Opens on just the ticket; the ticket's Actions reopen it (same key, same place) with the session
   // and changes panes added or removed.
   openTicket(c, { session = false, diff: showDiff = false } = {}) {
+    remember({ key: `ticket:${c.id}`, kind: "ticket", title: c.title ? `${c.id} · ${c.title}` : c.id, icon: "pipeline-board/icons/ticket", open: { ticket: c.id } });
     const t = c.raw;
     const rules = this.repos[t?.repo] ?? {};
     const prs = t?.prs ?? [];

@@ -134,7 +134,7 @@ if status_row is not None and not status_row.get("hidden"):
     print("  pipeline layout: no status bar")
 
 # The drag strips say which they are (the board places its "← Board" button past the window buttons).
-for node_id, where in (("hive-top", "hive"), ("work-top", "work"), ("titlebar", "title")):
+for node_id, where in (("hive-top", "hive"), ("work-top", "work"), ("titlebar", "title" if find(d, "top-wrap") or parent(d, "titlebar") is d else "work")):
     n = find(d, node_id)
     if n is not None and n["content"].get("props", {}).get("where") != where:
         n["content"] = {"mod": "pipeline-board", "props": {"part": "drag", "where": where}}
@@ -233,3 +233,54 @@ if card and any(k in card for k in ("background", "border", "shadow")):
     hive["snap"] = {"stops": [76, 268], "close_below": 50}
     json.dump(d, open(p, "w"), indent=2)
     print("  pipeline layout: left panel is the nav")
+# The nav runs the full height of the window, up beside the window buttons: the title strip spans only
+# the work side (it still drags the window and holds "← Board"), and the nav column starts with its own
+# small drag strip so the nav's items sit under the window buttons, never behind them. (Replaces the
+# one-strip-across-everything step above.)
+titlebar = find(d, "titlebar")
+if titlebar is not None and parent(d, "titlebar") is d and not find(d, "top-wrap"):
+    row = find(d, "main-row")
+    d["children"] = [c for c in d["children"] if c.get("id") != "titlebar"]
+    titlebar["content"] = {"mod": "pipeline-board", "props": {"part": "drag", "where": "work"}}
+    find(d, "work")["children"].insert(0, titlebar)
+    hive = find(d, "hive")
+    if hive is not None and not find(d, "hive-top"):
+        hive["children"].insert(0, {"id": "hive-top", "type": "block", "size": {"px": 26}, "window_drag": True, "resizable": False,
+                                    "content": {"mod": "pipeline-board", "props": {"part": "drag", "where": "hive"}}})
+    json.dump(d, open(p, "w"), indent=2)
+    print("  pipeline layout: full-height nav")
+# The work side's strip matches the nav's (26px; both columns' cards then add their 10px padding), so
+# the nav and the main card start at the same height.
+titlebar = find(d, "titlebar")
+# (40px: room for the recent-tabs chips; the nav's own strip matches.)
+TOP = 40
+hive_top = find(d, "hive-top")
+if titlebar is not None and not find(d, "top-wrap") and parent(d, "titlebar") is not d and (titlebar.get("size") != {"px": TOP} or (hive_top and hive_top.get("size") != {"px": TOP})):
+    titlebar["size"] = {"px": TOP}
+    if hive_top: hive_top["size"] = {"px": TOP}
+    json.dump(d, open(p, "w"), indent=2)
+    print("  pipeline layout: work strip lines up with the nav")
+# The work side's title strip (the recent tabs) on the same near-black as the nav (Herdr's "canvas").
+titlebar = find(d, "titlebar")
+if titlebar is not None and not find(d, "top-wrap") and parent(d, "titlebar") is not d and titlebar.get("background") != "canvas":
+    titlebar["background"] = "canvas"
+    json.dump(d, open(p, "w"), indent=2)
+    print("  pipeline layout: top bar on the nav's background")
+# The top bar is a container like the nav's card: across the whole window, the window buttons inside it,
+# 10px in from the edges (a 10px drag gap above it; the nav and work cards' own 10px padding below it).
+# It holds the recent tabs. The nav column loses its own drag strip.
+if find(d, "titlebar") is not None and not find(d, "top-wrap"):
+    tb = find(d, "titlebar")
+    parent(d, "titlebar")["children"].remove(tb)
+    top_strip = find(d, "hive-top")
+    if top_strip is not None:
+        parent(d, "hive-top")["children"].remove(top_strip)
+    tb.update({"size": {"px": 40}, "radius": 18, "background": "canvas", "window_drag": True, "resizable": False,
+               "content": {"mod": "pipeline-board", "props": {"part": "drag", "where": "title"}}})
+    gap = {"id": "top-gap", "type": "block", "size": {"px": 10}, "window_drag": True, "resizable": False,
+           "content": {"mod": "pipeline-board", "props": {"part": "drag", "where": "gap"}}}
+    d["children"].insert(0, {"id": "top-wrap", "type": "column", "size": {"px": 50}, "padding": [0, 10], "resizable": False,
+                             "children": [gap, tb]})
+    d["traffic_lights"] = [26, 24]
+    json.dump(d, open(p, "w"), indent=2)
+    print("  pipeline layout: top bar container")

@@ -28,6 +28,12 @@ components, patterns): read it before designing anything. In short: use what exi
 - **Layout habits Dylan asked for**: no page title headers (the nav says where you are); no bottom
   bar on Inbox/Agents; full-height content; long text wraps (never sideways-scrolling inputs);
   times on hover; counts as small badges.
+- **Nav rules**: every place is a plain link, one click to its page (no dropdowns of chats, projects
+  or filters in the nav); it shows the squiggle selection while you're on it. Lists and filters live on
+  the page (tabs). The only accordion is Favorites, and its heading only opens or shuts it.
+  Nav icons are neutral; only the selected item's icon takes its place's colour (⌘K's rows too).
+- **One background everywhere** (Settings → Background); places and projects keep their own tint
+  only for accents (icons, selection squiggles, project circles/strips).
 - Icons are SVGs under `mods/pipeline-board/icons/`, `mods/pr-review/icons/`, `mods/workspace-chrome/`.
 
 Pair with the herdr-mod-dev skill for the render/layout rules.

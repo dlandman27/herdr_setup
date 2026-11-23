@@ -7,6 +7,7 @@ import { v_flex, h_flex, Input, Textarea } from "gpui-base";
 import { exec, shared, setShared } from "herdr";
 import { O, T, R, MONO, N as NEUTRAL } from "./look.js";
 import * as ui from "./ui.js";
+import { wavyOutline } from "./squiggle.js";
 import { DESK, loadDesk } from "./home.js";
 import { markdown } from "./md.js";
 
@@ -307,8 +308,15 @@ function listPane(view, lists, tab, sel) {
     if (shut) continue;
     for (const r of list) {
       const on = r.id === sel;
-      kids.push(h_flex().id(`prr-${r.id}`).flex_none().h(40).px(12).gap(10).items_center().rounded(R.md).cursor_pointer()
-        .when(on, (el) => el.bg(O.fg + "14")).when(!on, (el) => el.hover((st) => st.bg(O.hover)))
+      // Selected: the app's selection, in Reviews' colour (a soft box, a still wavy outline).
+      const selTint = (shared("pipeline.side") ?? {}).tints?.prs ?? O.fg, sz = view.prSelSz;
+      kids.push(h_flex().id(`prr-${r.id}`).relative().flex_none().h(40).px(12).gap(10).items_center().rounded(R.md).cursor_pointer()
+        .when(on, (el) => el.bg(selTint + "1f").on_size_change((size, cx) => {
+          const o = view.prSelSz;
+          if (!o || Math.abs(o.w - size.width) > 0.5 || Math.abs(o.h - size.height) > 0.5) { view.prSelSz = { w: size.width, h: size.height }; cx.notify(); }
+        }))
+        .when(on && Boolean(sz), (el) => el.child(wavyOutline(sz.w, sz.h, selTint + "d9", { r: 8, inset: 1.5, amp: 1.1, period: 10 })))
+        .when(!on, (el) => el.hover((st) => st.bg(O.hover)))
         .on_click((_e, cx) => { setShared("pipeline.prSel", r.id); view.prTab = "overview"; cx.notify(); })
         .child(prIcon(r.group))
         .child(div().flex_1().min_w(0).overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(T.sm).text_color(O.fg).child(r.title))
@@ -318,7 +326,7 @@ function listPane(view, lists, tab, sel) {
         .child(div().flex_none().w(30).text_right().text_size(T.sm).text_color(O.passive).child(age(r.at))));
     }
   }
-  return v_flex().id("prs-list").w(400).flex_none().h_full().min_h(0).border_r(1).border_color(O.border)
+  return v_flex().id("prs-list").w(400).flex_none().h_full().min_h(0)
     .child(h_flex().flex_none().h(52).px(16).gap(8).items_center().border_b(1).border_color(O.border)
       .child(div().flex_1().text_size(T.base).font_semibold().text_color(O.fg).child("Reviews"))
       .when(Boolean(view.prBoardErr), (el) => el.child(div().max_w(180).truncate().text_size(T.xs).text_color(O.failed).child(view.prBoardErr)))
@@ -357,7 +365,7 @@ const prop = (label, value, right = null) => h_flex().min_h(36).gap(16).items_ce
 const inline = (...kids) => h_flex().gap(8).items_center().min_w(0).text_size(T.sm).text_color(O.fg).children(kids.filter(Boolean));
 
 function detailPane(view, cx, pr, mine) {
-  if (!pr) return v_flex().flex_1().items_center().justify_center().text_size(T.base).text_color(O.passive).child("Pick a PR on the left.");
+  if (!pr) return v_flex().flex_1().h_full().items_center().justify_center().text_size(T.base).text_color(O.passive).child("Pick a PR on the left.");
   if (view.pr?.id !== pr.id && cx) loadPr(view, pr, cx, true);
   const p = view.pr?.id === pr.id ? view.pr : { loading: true };
   const d = p.data;
@@ -500,8 +508,9 @@ export function reviewsPage(view, cx) {
   if (sel && sel !== view.prSelSeen) { view.prSelSeen = sel; if (lists.created.some((r) => r.id === sel)) view.prList = "created"; else if (lists.review.some((r) => r.id === sel)) view.prList = "review"; }
   const tab = view.prList ?? (lists.created.some((r) => r.group === "ready" || r.group === "open") || !review.length ? "created" : "review");
   const pr = all.find((r) => r.id === sel) ?? (lists[tab] ?? []).find((r) => r.group === "ready" || r.group === "open") ?? lists[tab]?.[0] ?? null;
-  return v_flex().flex_1().min_h(0).px(view.narrow?.() ? 8 : 14).pt(8).pb(14)
-    .child(h_flex().id("prs-frame").flex_1().min_h(0).items_start().rounded(R.lg).overflow_hidden().bg(NEUTRAL[900] + "f2").border(1).border_color(O.cardEdge).text_color(O.fg)
-      .child(listPane(view, lists, tab, pr?.id))
-      .child(detailPane(view, cx, pr, lists.created.some((r) => r.id === pr?.id))));
+  // Two bento cards with a gap, like Chats: the lists on the left, the open PR on the right.
+  const card = (id) => v_flex().id(id).h_full().min_h(0).rounded(R.lg).overflow_hidden().bg(NEUTRAL[900] + "f2").border(1).border_color(O.cardEdge).shadow_sm().text_color(O.fg);
+  return h_flex().flex_1().min_h(0).items_start().gap(14).px(view.narrow?.() ? 12 : 20).pt(12).pb(16)
+    .child(card("prs-list-card").flex_none().child(listPane(view, lists, tab, pr?.id)))
+    .child(card("prs-detail-card").flex_1().min_w(0).child(detailPane(view, cx, pr, lists.created.some((r) => r.id === pr?.id))));
 }

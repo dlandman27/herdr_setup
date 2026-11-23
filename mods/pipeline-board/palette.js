@@ -13,7 +13,7 @@ import { projectSlug } from "./hive.js";
 import { rank, flat, remember, FILTERS } from "./palette-match.js";
 
 // Each kind's colour: its place's backdrop tint (Tickets volcano, PRs plum, Agents ember).
-const TINT = { inbox: "#38a3e0", needs: "#e0703f", tickets: "#e0703f", prs: "#c084fc", projects: "#6fbf73", agents: "#f59e0b", settings: "#94a3b8",
+const BASE_TINT = { inbox: "#38a3e0", needs: "#e0703f", tickets: "#e0703f", prs: "#c084fc", projects: "#6fbf73", agents: "#f59e0b", settings: "#94a3b8",
   ticket: "#e0703f", pr: "#c084fc", session: "#f59e0b", bot: "#f59e0b", place: "#38a3e0" };
 // Light mode: deeper shades, so tints read on white.
 const DEEP = { "#38a3e0": "#0369a1", "#e0703f": "#c2410c", "#c084fc": "#7e22ce", "#6fbf73": "#15803d", "#f59e0b": "#b45309", "#94a3b8": "#475569" };
@@ -30,23 +30,26 @@ const ROLE = (r) => (r ? r[0].toUpperCase() + r.slice(1) : "Bot");
 // What the menu can reach, from what the board and nav share.
 export function paletteItems() {
   const sd = shared("pipeline.side") ?? {};
+  // The nav's colours (the board shares them); TINT only until it has.
+  const pt = sd.tints ?? {};
+  const TINT = { ...BASE_TINT, ...pt, ticket: pt.tickets ?? BASE_TINT.ticket, pr: pt.prs ?? BASE_TINT.pr, session: pt.agents ?? BASE_TINT.session, bot: pt.agents ?? BASE_TINT.bot };
   const items = [];
   const place = (key, title, scope, page, ic, color, extra = {}) =>
     items.push({ key: `place:${key}`, kind: "place", title, icon: ic, tint: color, go: { scope, page }, ...extra });
   const sessNeeds = (shared("pipeline.sessNeeds") ?? []).length;
   place("needs", "Needs you", "needs", "needs", "pr-review/icons/status-review", TINT.needs, { count: (sd.needCount ?? 0) + sessNeeds, keywords: "waiting blocked questions" });
-  place("inbox", "Inbox", "home", "inbox", "pipeline-board/icons/inbox", TINT.inbox, { count: shared("pipeline.deskCount") ?? 0, keywords: "home slack linear" });
-  place("tickets", "Tickets", "all", "board", "pipeline-board/icons/ticket", TINT.tickets, { keywords: "board kanban" });
-  place("prs", "PRs", "prs", "review", "pr-review/icons/pr", TINT.prs, { count: (shared("pipeline.deskPrs") ?? []).length, keywords: "pull requests review" });
+  place("tickets", "My issues", "all", "board", "pipeline-board/icons/ticket", TINT.tickets, { keywords: "tickets board kanban" });
+  place("prs", "Reviews", "prs", "review", "pr-review/icons/pr", TINT.prs, { count: (shared("pipeline.deskPrs") ?? []).length, keywords: "prs pull requests review" });
   place("projects", "Projects", "projects", "projects", "pr-review/icons/project", TINT.projects, { keywords: "hives" });
-  place("agents", "Agents", "agents", "running", "pipeline-board/icons/bot", TINT.agents, { keywords: "sessions claude bots chat" });
+  place("agents", "Chats", "agents", "running", "pipeline-board/icons/chat", TINT.agents, { keywords: "agents sessions claude bots chat" });
+  place("assistants", "Assistants", "all", "assistants", "pipeline-board/icons/bot", TINT.assistants ?? "#f08a4b", { keywords: "standup scheduled helpers" });
   place("settings", "Settings", "settings", "settings", "workspace-chrome/settings", TINT.settings, { keywords: "preferences" });
-  place("digest", "Digest", "all", "digest", "pipeline-board/icons/list", TINT.tickets, { deep: true, sub: "Tickets", keywords: "morning summary" });
   for (const p of sd.projects ?? []) {
     const slug = projectSlug(p.name);
-    place(`p:${slug}`, p.name, p.name, "overview", "pr-review/icons/project", TINT.projects,
+    const ptint = pt.byProject?.[p.name] ?? TINT.projects;
+    place(`p:${slug}`, p.name, p.name, "overview", "pr-review/icons/project", ptint,
       { sub: p.total ? `Project · ${p.done}/${p.total} done` : "Project", keywords: "project hive overview", count: p.needs ?? 0 });
-    for (const [k, l] of PROJECT_PAGES) place(`p:${slug}:${k}`, `${p.name} · ${l}`, p.name, k, "pr-review/icons/project", TINT.projects, { deep: true, sub: "Project page" });
+    for (const [k, l] of PROJECT_PAGES) place(`p:${slug}:${k}`, `${p.name} · ${l}`, p.name, k, "pr-review/icons/project", ptint, { deep: true, sub: "Project page" });
   }
   // Tickets: what needs you or is stuck first, then in flight, then the rest (the board's order).
   const order = (t) => (t.you ? 0 : t.stuck ? 1 : t.phase === "todo" ? 3 : t.phase === "shipped" ? 4 : 2);
@@ -139,7 +142,9 @@ export function palettePage(view) {
   // Filter chips: the chosen one in its kind's colour with a wavy outline.
   const chips = h_flex().id("pal-chips").flex_none().px(14).pt(10).pb(6).gap(6).items_center()
     .children(FILTERS.filter(([f]) => f === "all" || counts[f] > 0).map(([f, label]) => {
-      const on = view.palFilter === f, c = tint(f === "all" ? O.fg : TINT[f]);
+      const pt = (shared("pipeline.side") ?? {}).tints ?? {};
+      const KIND = { place: O.fg, ticket: pt.tickets, pr: pt.prs, session: pt.agents, bot: pt.agents };
+      const on = view.palFilter === f, c = tint(f === "all" ? O.fg : KIND[f] ?? BASE_TINT[f] ?? O.fg);
       const chip = h_flex().id(`pal-f-${f}`).h(26).px(11).gap(6).items_center().rounded_full().cursor_pointer().text_size(T.xs).font_medium()
         .text_color(on ? c : O.mutedFg)
         .when(on, (el) => el.bg(c + "1f"))
@@ -165,8 +170,9 @@ export function palettePage(view) {
         .on_mouse_move((_e, cx) => { if (view.palSel !== i) { view.palSel = i; cx.notify(); } })
         .on_click(() => pick(it))
         // The kind's tile: its icon on a wash of its colour, a dot when it's live or needs you.
-        .child(div().relative().flex_none().size(30).rounded(R.md).bg(c + (on ? "33" : "24")).flex().items_center().justify_center()
-          .child(svg(icon(it.icon)).size(15).text_color(c))
+        // Neutral like the nav's icons; the highlighted row takes its place's colour.
+        .child(div().relative().flex_none().size(30).rounded(R.md).bg(on ? c + "33" : O.fg + "0f").flex().items_center().justify_center()
+          .child(svg(icon(it.icon)).size(15).text_color(on ? c : O.fg + "b3"))
           .when(Boolean(it.flag || it.live), (el) => el.child(div().absolute().top(-2).right(-2).size(9).rounded_full()
             .border(2).border_color(O.card).bg(it.flag === "needs" ? O.needs : it.flag === "stuck" ? O.failed : O.ready))))
         .child(v_flex().flex_1().min_w(0).gap(1)

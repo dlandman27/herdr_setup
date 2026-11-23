@@ -8,7 +8,7 @@ import { div, svg } from "gpui-kit";
 import { exec, shared, setShared } from "herdr";
 import { O, T, R, MONO } from "./look.js";
 import * as ui from "./ui.js";
-import { DESK } from "./home.js";
+import { DESK, HSEND } from "./home.js";
 import { openSession } from "./sessions.js";
 
 const EMBER = "#f08a4b";
@@ -92,7 +92,7 @@ function replyBox(view, n, id) {
     view.needReply.set_value("");
     view.needReplyFor = null;
     cx.spawn(async (cx) => {
-      await exec("hc", ["send", n.addr, text]).catch(() => null);
+      await exec(HSEND, [n.addr, text]).catch(() => null);
       await drop(n);
       cx.notify();
     });

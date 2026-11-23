@@ -3,11 +3,11 @@
 // few hundred messages; a session active right now refreshes as it goes). Continue in Herdr resumes a
 // quiet session (claude --resume) in a Herdr terminal and opens it in the centre chat view.
 import { div, svg, image } from "gpui-kit";
-import { v_flex, h_flex, Input, Textarea, Popup } from "gpui-base";
+import { v_flex, h_flex, Input, InputState, Textarea, Popup } from "gpui-base";
 import { exec, shared, setShared, terminals, home } from "herdr";
 import { O, T, R, MONO, N as NEUTRAL, isLight, SQ } from "./look.js";
 import * as ui from "./ui.js";
-import { DESK } from "./home.js";
+import { DESK, HSEND } from "./home.js";
 import { markdown } from "./md.js";
 import { wavyOutline, squiggled, railed, squiggleDots } from "./squiggle.js";
 
@@ -34,6 +34,19 @@ export function openSession(s) {
   setShared("pipeline.sessOpen", [...open, { id: s.id, title: s.title, active: Boolean(s.active) }].slice(-12));
   setShared("pipeline.sessSel", s.id);
 }
+// Archived chats: out of the Chats list (all but its Archived filter) until unarchived. Shared, so saved.
+export const archived = () => new Set(shared("pipeline.sessArchived") ?? []);
+export function toggleArchive(id) {
+  const a = archived();
+  if (a.has(id)) a.delete(id);
+  else {
+    a.add(id);
+    // Archived means out of the way: unpinned too, and no longer the open chat.
+    setShared("pipeline.sessPinned", pinned().filter((x) => x.id !== id));
+    if (shared("pipeline.sessSel") === id) setShared("pipeline.sessSel", null);
+  }
+  setShared("pipeline.sessArchived", [...a]);
+}
 // Pinned sessions: kept at the top of the list, the tabs and the nav (shared state is saved).
 export const pinned = () => shared("pipeline.sessPinned") ?? [];
 export function togglePin(s) {
@@ -44,6 +57,49 @@ export function closeSession(id) {
   const open = (shared("pipeline.sessOpen") ?? []).filter((x) => x.id !== id);
   setShared("pipeline.sessOpen", open);
   if (shared("pipeline.sessSel") === id) setShared("pipeline.sessSel", open[open.length - 1]?.id ?? null);
+}
+// Naming a session: double-click its title, Enter (or click away) keeps it, Escape leaves it. desk rename
+// writes Claude Code's own custom-title, so claude --resume shows it too. The new name is shared at once
+// (sessTitles) so every copy — the header bar, the tabs, the nav — shows it before the list reloads.
+export const titleOf = (s) => (shared("pipeline.sessTitles") ?? {})[s.id] ?? s.title;
+function saveRename(view, cx, keep = true) {
+  const id = view.renaming, box = view.renameBox;
+  if (!id) return;
+  view.renaming = null;
+  const title = box.value().replace(/\s+/g, " ").trim().slice(0, 120);
+  if (keep && title && title !== view.renameFrom) {
+    setShared("pipeline.sessTitles", { ...(shared("pipeline.sessTitles") ?? {}), [id]: title });
+    for (const x of view.sessions ?? []) if (x.id === id) x.title = title;
+    const named = (list) => list.map((x) => (x.id === id ? { ...x, title } : x));
+    setShared("pipeline.sessOpen", named(shared("pipeline.sessOpen") ?? []));
+    setShared("pipeline.sessPinned", named(pinned()));
+    if (shared("pipeline.sessions")) setShared("pipeline.sessions", named(shared("pipeline.sessions")));
+    exec(DESK, ["rename", id, title]).then((r) => { if (r?.code !== 0) { view.sessError = `Couldn't rename: ${String(r?.stderr ?? "").trim()}`; cx.notify(); } }).catch(() => null);
+  }
+  cx.notify();
+}
+// The title, or (being renamed) a box in its place. `look` styles both alike: size, weight, colour.
+export function sessionTitle(view, id, title, look) {
+  if (view.renaming === id && view.renameBox) {
+    return div().id(`ren-${id}`).flex_1().min_w(0)
+      .on_key_down((e, cx) => { if (e.key === "escape") { cx.stop_propagation(); saveRename(view, cx, false); } })
+      .child(look(Input.new(view.renameBox).w_full()));
+  }
+  return look(div().id(`title-${id}`).min_w(0).truncate().cursor_text().tooltip("Double-click to rename")
+    .on_click((e, cx) => {
+      if (e.click_count !== 2) return;
+      cx.stop_propagation();
+      view.renameBox = InputState.new({ value: title });
+      view.renameFrom = title;
+      view.renaming = id;
+      view.renameBox.on("submit", (_e, cx) => saveRename(view, cx));
+      view.renameBox.on("blur", (_e, cx) => saveRename(view, cx));
+      try { view.renameBox.set_selected_range({ start: 0, end: title.length }); } catch {}
+      // Keep the timer: GPUI cancels a dropped one.
+      view.renameFocus = cx.timer.after(20, () => view.renameBox?.focus());
+      cx.notify();
+    })
+    .child(title));
 }
 const folder = (cwd) => String(cwd ?? "").split("/").filter(Boolean).slice(-1)[0] ?? "";
 
@@ -92,7 +148,7 @@ export function bindTerm(id, addr) {
 function continueSession(view, s, cx, prompt = null) {
   const mine = herdrTerm(s.id);
   if (mine) {
-    if (prompt) exec("hc", ["send", mine.address, prompt]).then(() => { view.trFast = Date.now(); }).catch(() => null);
+    if (prompt) exec(HSEND, [mine.address, prompt]).then(() => { view.trFast = Date.now(); }).catch(() => null);
     return;
   }
   view.sessBusy = s.id;
@@ -135,70 +191,145 @@ function newChat(view, cx, cwd) {
   });
 }
 
+// Chats: an inbox and the open conversation, side by side (two bento cards). On the left every chat:
+// your Claude sessions and the pipeline's bots and queens (each with its face), filtered All / Bots &
+// queens / Sessions, searchable, grouped Pinned, Live now, then by day. On the right the open one.
+// (No tab row: the app's top bar holds the tabs.)
 export function sessionsPage(view, cx) {
   if (cx) loadSessions(view, cx);
   const sel = shared("pipeline.sessSel");
-  if (sel) return transcriptPage(view, cx, sel);
   const all = view.sessions ?? [];
+  // The pipeline's running bots, by their Claude session: those chats show the bot's face and name.
+  const bots = new Map(((shared("pipeline.side") ?? {}).agents ?? []).filter((a) => a.session).map((a) => [a.session, a]));
+  const botName = (a) => `${a.who ?? "Bot"} · ${a.ticket ?? String(a.project ?? "").split(":")[0] ?? a.role}`;
+  const filter = view.chatFilter ?? "all";
   const q = (view.sessSearch?.value?.() ?? "").trim().toLowerCase();
-  const list = q ? all.filter((s) => `${s.title} ${s.cwd} ${s.first ?? ""} ${s.last ?? ""}`.toLowerCase().includes(q)) : all;
+  // One line, always: some titles are whole prompts with line breaks (a review's "REPO: … PR: … BASE"),
+  // which spilled out of their row.
+  const oneLine = (t) => String(t ?? "").replace(/\s+/g, " ").trim();
+  const titleFor = (s) => oneLine(bots.has(s.id) ? botName(bots.get(s.id)) : titleOf(s)) || "Untitled";
+  const arch = archived();
+  const list = all.filter((s) => (filter === "archived" ? arch.has(s.id) : !arch.has(s.id) && (filter === "all" || (filter === "bots") === bots.has(s.id)))
+    && (!q || `${titleFor(s)} ${s.cwd} ${s.first ?? ""} ${s.last ?? ""}`.toLowerCase().includes(q)));
   const day = (iso) => {
     const d = new Date(iso), now = new Date();
     const days = Math.floor((new Date(now.toDateString()) - new Date(d.toDateString())) / 86400000);
     return days <= 0 ? "Today" : days === 1 ? "Yesterday" : days < 7 ? "This week" : "Earlier";
   };
   const pins = new Set(pinned().map((x) => x.id));
+  // Which chats run in a Herdr terminal: looked up once (not per chat; hundreds of them timed the draw out).
+  const termNames = new Set(terminals().filter((x) => x.state === "live").map((x) => x.name));
+  const termAddrs = new Set(terminals().filter((x) => x.state === "live").map((x) => x.address));
+  const addrOf = shared("pipeline.sessAddr") ?? {};
+  const inHerdr = (id) => termNames.has(`claude-${String(id).slice(0, 8)}`) || (addrOf[id] && termAddrs.has(addrOf[id]));
+  const isLive = (s) => Boolean(s.active || inHerdr(s.id));
+  const pinnedList = list.filter((s) => pins.has(s.id));
+  const liveList = list.filter((s) => !pins.has(s.id) && isLive(s));
+  const rest = list.filter((s) => !pins.has(s.id) && !isLive(s));
+  // Earlier stops at 40 until "Show earlier" (212 rows in one draw is slow).
+  const earlierAll = rest.filter((x) => day(x.at) === "Earlier");
+  const earlierCap = view.chatEarlier ?? 40;
+  const groups = [["Pinned", pinnedList], ["Live now", liveList],
+    ...["Today", "Yesterday", "This week"].map((g) => [g, rest.filter((x) => day(x.at) === g)]), ["Earlier", earlierAll.slice(0, earlierCap)]].filter(([, l]) => l.length);
   const folders = [...new Set(all.map((x) => x.cwd).filter(Boolean))].slice(0, 8);
-  const groups = ["Today", "Yesterday", "This week", "Earlier"].map((g) => [g, list.filter((s) => day(s.at) === g)]).filter(([, l]) => l.length);
-  const row = (s) => h_flex().id(`ss-${s.id}`).gap(12).items_center().px(10).py(9).rounded(R.md).cursor_pointer().hover((st) => st.bg(NEUTRAL[800]))
-    .on_click(() => openSession(s))
-    .child(div().size(8).flex_none().rounded_full().bg(s.active ? O.ready : NEUTRAL[700]))
-    .child(v_flex().flex_1().min_w(0)
-      .child(div().truncate().text_size(T.base).font_medium().text_color(O.fg).child(s.title))
-      .child(div().truncate().text_size(T.xs).text_color(O.mutedFg).child(`${folder(s.cwd)}${s.branch && s.branch !== "HEAD" ? ` · ${s.branch}` : ""}${s.subagents ? ` · ${s.subagents} subagent${s.subagents === 1 ? "" : "s"}` : ""}${s.last ? ` · “${s.last}”` : ""}`)))
-    .child(div().flex_none().text_size(T.xs).text_color(O.passive).child(s.active ? "active" : ago(s.at)))
-    .child(div().id(`ssb-${s.id}`).size(24).flex_none().rounded_full().flex().items_center().justify_center().cursor_pointer()
-      .text_color(O.passive).hover((st) => st.bg(O.hover).text_color(O.fg)).tooltip("Open beside")
-      .on_click((_e, cx) => { cx.stop_propagation(); openBeside(s); })
-      .child(svg("mods/workspace-chrome/panel-right.svg").size(13)))
-    .child(div().id(`ssp-${s.id}`).size(24).flex_none().rounded_full().flex().items_center().justify_center().cursor_pointer()
-      .text_color(pins.has(s.id) ? O.gold : O.passive).hover((st) => st.bg(O.hover).text_color(O.fg)).tooltip(pins.has(s.id) ? "Unpin" : "Pin")
-      .on_click((_e, cx) => { cx.stop_propagation(); togglePin(s); cx.notify(); })
-      .child(svg(`mods/workspace-chrome/${pins.has(s.id) ? "pin-off" : "pin"}.svg`).size(13)));
-  // (No bottom bar on Agents: the list runs to the bottom.)
-  return v_flex().flex_1().min_h(0).px(view.narrow?.() ? 12 : 20).pt(8).pb(16).gap(10)
-    .child(tabs(view, null))
-    // (Keys reach the box around the input: each one redraws the list with the new search.)
-    .child(h_flex().w_full().max_w(860).flex_none().gap(10).items_center().relative()
-    .child(h_flex().id("ss-search").flex_1().h(40).px(12).gap(10).items_center().rounded(R.lg)
-      .bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).shadow_sm()
-      .on_key_up((_e, cx) => cx.notify())
-      .child(svg("mods/workspace-chrome/search.svg").size(15).flex_none().text_color(O.mutedFg))
-      .child(Input.new(view.sessSearch).flex_1().h_full().text_size(T.base).text_color(O.fg))
-      .when(Boolean(view.sessSearch?.value?.()), (el) => el.child(div().id("ss-clear").size(22).flex_none().rounded_full().flex().items_center().justify_center()
-        .cursor_pointer().text_color(O.mutedFg).hover((st) => st.bg(O.hover).text_color(O.fg))
-        .on_click((_e, cx) => { view.sessSearch.set_value?.(""); cx.notify(); })
-        .child(svg("mods/workspace-chrome/x.svg").size(12)))))
-      // Where it runs: the folders of your recent sessions, in a Popup (painted above the whole window;
-      // an absolute box here was drawn under the session list). A press outside closes it.
-      .child(Popup.new("ss-new-pop", ui.button("ss-new", view.sessBusy === "new" ? "Starting…" : "＋ New chat", { variant: "default", size: "sm",
-        onClick: view.sessBusy === "new" ? null : (cx) => { view.newMenu = !view.newMenu; cx.notify(); } })).anchor("top_right")
-      .when(Boolean(view.newMenu), (el) => el.content(v_flex().id("ss-new-menu").mt(6).w(320).p(6).gap(2)
-        .rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg()
-        .on_mouse_down_out((_e, cx) => { view.newMenu = false; cx.notify(); })
-        .child(div().px(8).pt(6).pb(4).child(ui.label("START IN")))
-        .children(folders.map((cwd, i) => h_flex().id(`ss-nf-${i}`).h(36).px(8).gap(10).items_center().rounded(R.md).cursor_pointer()
-          .hover((st) => st.bg(O.hover)).on_click((_e, cx) => newChat(view, cx, cwd))
-          .child(svg("mods/workspace-chrome/folder.svg").size(14).flex_none().text_color(O.mutedFg))
-          .child(v_flex().flex_1().min_w(0)
-            .child(div().truncate().text_size(T.base).text_color(O.fg).child(folder(cwd) || "~"))
-            .child(div().truncate().text_size(T.xs).text_color(O.passive).child(cwd.replace(/^\/Users\/[^/]+/, "~"))))))))))
-    .when(Boolean(view.sessError), (el) => el.child(div().text_size(T.sm).text_color(O.failed).child(view.sessError)))
-    .child(v_flex().id("ss-list-frame").flex_1().min_h(0).w_full().max_w(860).p(6).rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge)
-      .child(v_flex().id("ss-list").flex_1().min_h(0).gap(2).overflow_y_scrollbar()
-      .when(!all.length, (el) => el.child(div().p(20).text_size(T.base).text_color(O.mutedFg).child(view.sessLoading ? "Reading your sessions…" : "No sessions yet.")))
-      .children(groups.flatMap(([g, l]) => [h_flex().px(8).pt(10).pb(4).gap(8).child(ui.label(g.toUpperCase()))
-        .child(div().font_family(MONO).text_size(T.xs).text_color(O.passive).child(String(l.length))), ...l.map(row)]))));
+  const tint = SQ.you;
+
+  // A session's repo: its folder, with a ticket worktree's suffix dropped (cb-backoffice-plat-1163 →
+  // cb-backoffice), so worktrees share their repo's tile.
+  const repoOf = (cwd) => (folder(cwd) || "~").replace(/-[a-z]+-\d+.*$/i, "");
+  const REPO_COLORS = ["#38a3e0", "#6fbf73", "#c084fc", "#f08a4b", "#34d3c4", "#e87a9a", "#a78bfa", "#f2b33d", "#7dd3fc", "#94a3b8"];
+  const repoColor = (repo) => REPO_COLORS[[...repo].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7) % REPO_COLORS.length];
+  // A chat in the list, compact (like Slack's sidebar): a bot's small face, else a dot (green while it's
+  // live); the title, with the time on the right (nothing while live: the dot says it); under it the
+  // repo in its colour and the last thing said. Archive on hover.
+  const row = (s) => {
+    const on = s.id === sel, bot = bots.get(s.id), live = isLive(s);
+    const isArch = arch.has(s.id), hov = view.chatHover === s.id;
+    const repo = repoOf(s.cwd), rc = repoColor(repo);
+    // Selected: the app's selection (as the nav's): a soft box in Chats' colour with a still wavy outline.
+    const selTint = (shared("pipeline.side") ?? {}).tints?.agents ?? O.fg, sz = view.chatSelSz;
+    return h_flex().id(`ss-${s.id}`).relative().flex_none().h(48).overflow_hidden().pl(8).pr(6).gap(10).items_center().rounded(R.md).cursor_pointer()
+      .when(on, (el) => el.bg(selTint + "1f").on_size_change((size, cx) => {
+        const o = view.chatSelSz;
+        if (!o || Math.abs(o.w - size.width) > 0.5 || Math.abs(o.h - size.height) > 0.5) { view.chatSelSz = { w: size.width, h: size.height }; cx.notify(); }
+      }))
+      .when(on && Boolean(sz), (el) => el.child(wavyOutline(sz.w, sz.h, selTint + "d9", { r: 8, inset: 1.5, amp: 1.1, period: 10 })))
+      .when(!on, (el) => el.hover((st) => st.bg(O.hover)))
+      .on_hover((h, cx) => { if (h ? view.chatHover !== s.id : view.chatHover === s.id) { view.chatHover = h ? s.id : null; cx.notify(); } })
+      .on_click(() => openSession({ ...s, title: titleFor(s) }))
+      .child(div().w(22).flex_none().flex().items_center().justify_center()
+        .child(bot ? div().relative().size(22).child(div().size(22).rounded_full().overflow_hidden().child(view.face?.(bot, 22) ?? div()))
+          .when(live, (el) => el.child(div().absolute().bottom(-2).right(-2).size(9).rounded_full().border(2).border_color(NEUTRAL[900]).bg(O.ready)))
+          : div().size(8).rounded_full().bg(live ? O.ready : O.fg + "33")))
+      .child(v_flex().flex_1().min_w(0).gap(1)
+        .child(h_flex().gap(6).items_center().min_w(0)
+          .child(div().flex_1().min_w(0).truncate().text_size(T.sm).font_medium().text_color(on || live ? O.fg : O.fg + "cc").child(titleFor(s)))
+          .when(!live && !hov, (el) => el.child(div().flex_none().text_size(T.xs).text_color(O.passive).child(ago(s.at)))))
+        .child(h_flex().gap(6).items_center().min_w(0).text_size(T.xs)
+          .child(div().flex_none().font_medium().text_color(rc).child(repo))
+          .when(Boolean(s.last), (el) => el.child(div().flex_1().min_w(0).truncate().text_color(O.mutedFg).child(oneLine(s.last))))))
+      .when(hov || isArch, (el) => el.child(div().id(`ssa-${s.id}`).size(26).flex_none().rounded(R.md).flex().items_center().justify_center()
+        .text_color(O.mutedFg).hover((st) => st.bg(O.fg + "1f").text_color(O.fg)).tooltip(isArch ? "Unarchive" : "Archive")
+        .on_click((_e, cx) => { cx.stop_propagation(); toggleArchive(s.id); cx.notify(); })
+        .child(svg("mods/workspace-chrome/archive.svg").size(14))));
+  };
+
+  const search = h_flex().id("ss-search").flex_1().h(36).px(10).gap(8).items_center().rounded(R.md).bg(O.fg + "0d").border(1).border_color(O.cardEdge)
+    .on_key_up((_e, cx) => cx.notify())
+    .child(svg("mods/workspace-chrome/search.svg").size(14).flex_none().text_color(O.mutedFg))
+    .child(Input.new(view.sessSearch).flex_1().h_full().text_size(T.sm).text_color(O.fg))
+    .when(Boolean(view.sessSearch?.value?.()), (el) => el.child(div().id("ss-clear").size(20).flex_none().rounded_full().flex().items_center().justify_center()
+      .cursor_pointer().text_color(O.mutedFg).hover((st) => st.bg(O.hover).text_color(O.fg))
+      .on_click((_e, cx) => { view.sessSearch.set_value?.(""); cx.notify(); })
+      .child(svg("mods/workspace-chrome/x.svg").size(11))));
+  // New chat: pick where it runs (your recent sessions' folders), in a Popup.
+  const newBtn = Popup.new("ss-new-pop", div().id("ss-new").size(36).flex_none().rounded(R.md).bg(O.fg).flex().items_center().justify_center().cursor_pointer()
+    .tooltip(view.sessBusy === "new" ? "Starting…" : "New chat").hover((st) => st.opacity(0.9))
+    .on_click((_e, cx) => { if (view.sessBusy !== "new") { view.newMenu = !view.newMenu; cx.notify(); } })
+    .child(div().text_size(20).text_color(NEUTRAL[950]).child(view.sessBusy === "new" ? "…" : "+"))).anchor("top_right")
+    .when(Boolean(view.newMenu), (el) => el.content(v_flex().id("ss-new-menu").mt(6).w(320).p(6).gap(2)
+      .rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg()
+      .on_mouse_down_out((_e, cx) => { view.newMenu = false; cx.notify(); })
+      .child(div().px(8).pt(6).pb(4).child(ui.label("START IN")))
+      .children(folders.map((cwd, i) => h_flex().id(`ss-nf-${i}`).h(36).px(8).gap(10).items_center().rounded(R.md).cursor_pointer()
+        .hover((st) => st.bg(O.hover)).on_click((_e, cx) => newChat(view, cx, cwd))
+        .child(svg("mods/workspace-chrome/folder.svg").size(14).flex_none().text_color(O.mutedFg))
+        .child(v_flex().flex_1().min_w(0)
+          .child(div().truncate().text_size(T.base).text_color(O.fg).child(folder(cwd) || "~"))
+          .child(div().truncate().text_size(T.xs).text_color(O.passive).child(cwd.replace(/^\/Users\/[^/]+/, "~"))))))));
+  const shown = all.filter((x) => !arch.has(x.id));
+  const counts = { all: shown.length, bots: shown.filter((x) => bots.has(x.id)).length, sessions: shown.filter((x) => !bots.has(x.id)).length,
+    archived: all.filter((x) => arch.has(x.id)).length };
+  const card = () => v_flex().rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).shadow_sm().overflow_hidden();
+  const narrow = view.narrow?.();
+
+  const inbox = card().id("ss-inbox").when(!narrow, (el) => el.w(360).flex_none()).when(narrow, (el) => el.flex_1()).h_full().min_h(0)
+    .child(v_flex().flex_none().p(10).gap(10).border_b(1).border_color(O.border)
+      .child(h_flex().gap(8).items_center().child(search).child(newBtn))
+      // (Scrolls sideways when the chips don't fit the card.)
+      .child(div().id("ss-filter-scroll").w_full().min_w(0).overflow_x_scroll().child(ui.tabs("ss-filter", [["all", "All", { count: counts.all }], ["bots", "Bots", { count: counts.bots }], ["sessions", "Sessions", { count: counts.sessions }],
+        ...(counts.archived || filter === "archived" ? [["archived", "Archived", { count: counts.archived }]] : [])],
+        filter, (k, cx) => { view.chatFilter = k; cx.notify(); }, { size: "xs" }).flex_none())))
+    .when(Boolean(view.sessError), (el) => el.child(div().px(12).pt(8).text_size(T.sm).text_color(O.failed).child(view.sessError)))
+    .child(v_flex().id("ss-list").flex_1().min_h(0).p(6).gap(2).overflow_y_scrollbar()
+      .when(!list.length, (el) => el.child(div().p(16).text_size(T.sm).text_color(O.mutedFg)
+        .child(view.sessLoading && !all.length ? "Reading your chats…" : q ? "No chat matches." : "No chats here yet.")))
+      .children(groups.flatMap(([g, l]) => [h_flex().flex_none().px(10).pt(10).pb(4).gap(8).items_center().child(ui.label(g.toUpperCase()))
+        .child(div().font_family(MONO).text_size(T.xs).text_color(O.passive).child(String(g === "Earlier" ? earlierAll.length : l.length))), ...l.map(row)]))
+      .when(earlierAll.length > earlierCap, (el) => el.child(h_flex().flex_none().justify_center().py(8)
+        .child(ui.button("ss-earlier", `Show ${Math.min(40, earlierAll.length - earlierCap)} earlier`, { variant: "ghost", size: "xs",
+          onClick: (cx) => { view.chatEarlier = earlierCap + 40; cx.notify(); } })))));
+
+  const convo = sel ? transcriptPage(view, cx, sel, { inbox: true })
+    : card().id("ss-empty").flex_1().h_full().items_center().justify_center().gap(10)
+      .child(div().size(56).rounded_full().bg(tint + "1f").flex().items_center().justify_center()
+        .child(svg("mods/pipeline-board/icons/chat.svg").size(24).text_color(tint)))
+      .child(div().text_size(T.md).font_semibold().text_color(O.fg).child("Pick a chat"))
+      .child(div().text_size(T.sm).text_color(O.mutedFg).child("Or start one with +."));
+
+  return h_flex().flex_1().min_h(0).items_start().gap(14).px(narrow ? 12 : 20).pt(12).pb(16)
+    .when(!(narrow && sel), (el) => el.child(inbox))
+    .when(!narrow || Boolean(sel), (el) => el.child(v_flex().flex_1().min_w(0).h_full().child(convo)));
 }
 
 // The open sessions as tabs: All, then each open one (× closes it).
@@ -318,14 +449,34 @@ const TOOL_ICON = { Bash: "workspace-chrome/terminal", BashOutput: "workspace-ch
   Grep: "workspace-chrome/search", Glob: "workspace-chrome/files", ToolSearch: "workspace-chrome/search", WebSearch: "workspace-chrome/search",
   WebFetch: "workspace-chrome/layers", Agent: "pipeline-board/icons/bot", Task: "pipeline-board/icons/bot", Skill: "workspace-chrome/layers",
   TodoWrite: "workspace-chrome/circle-check", SendMessage: "pipeline-board/icons/slack", Artifact: "workspace-chrome/monitor" };
+// Each kind of tool in its own colour (tokens, so light mode shades them): the shell green, files blue,
+// MCP tools (Linear, Slack, Notion…) violet, skills and subagents gold, the web sky; the rest stay quiet.
+const KIND_OF = { Bash: "shell", BashOutput: "shell", KillShell: "shell", Read: "files", Edit: "files", MultiEdit: "files", Write: "files",
+  NotebookEdit: "files", Grep: "files", Glob: "files", Agent: "agents", Task: "agents", Skill: "agents", WebSearch: "web", WebFetch: "web" };
+export const kindColor = (kind) => ({ shell: O.ready, files: O.working, mcp: SQ.move, agents: O.gold, web: SQ.more }[kind] ?? SQ.quiet);
+// An MCP server's readable name: mcp__claude_ai_Slack__… → Slack, mcp__plugin_linear_linear__… → Linear.
+const mcpServer = (seg) => {
+  const s = seg.replace(/^claude_ai_/, "").replace(/^plugin_([^_]+)_.*$/, "$1").replace(/_/g, " ");
+  return s.charAt(0).toUpperCase() + s.slice(1);
+};
 const toolOf = (line) => {
   const m = /^⚙ ([^:]+):\s?(.*)$/.exec(line) ?? [null, "", line.replace(/^⚙ /, "")];
   const name = m[1].trim();
-  const icon = TOOL_ICON[name] ?? (name.startsWith("mcp__") ? "workspace-chrome/server" : "workspace-chrome/settings");
-  return { name: name.startsWith("mcp__") ? name.split("__").slice(1).join(" · ") : name, what: m[2], icon };
+  const mcp = name.startsWith("mcp__");
+  const kind = mcp ? "mcp" : KIND_OF[name] ?? "other";
+  const icon = TOOL_ICON[name] ?? (mcp ? "workspace-chrome/server" : "workspace-chrome/settings");
+  const parts = name.split("__");
+  return { name: mcp ? `${mcpServer(parts[1] ?? "")} · ${(parts.slice(2).join(" ") || "").replace(/[_-]/g, " ")}` : name, what: m[2], icon, kind, color: kindColor(kind) };
 };
+// Claude Code's working words: one while it works (changes every few seconds), its past tense once the
+// turn is done ("Cooked for 2m 9s").
+const VERBS = [["Cooking", "Cooked"], ["Churning", "Churned"], ["Brewing", "Brewed"], ["Pondering", "Pondered"], ["Crunching", "Crunched"],
+  ["Noodling", "Noodled"], ["Simmering", "Simmered"], ["Tinkering", "Tinkered"], ["Whirring", "Whirred"], ["Conjuring", "Conjured"],
+  ["Percolating", "Percolated"], ["Mulling", "Mulled"], ["Forging", "Forged"], ["Cranking", "Cranked"], ["Baking", "Baked"]];
+const hashOf = (str) => [...String(str)].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7);
+const dur = (secs) => (secs < 60 ? `${secs}s` : secs < 3600 ? `${Math.floor(secs / 60)}m ${secs % 60}s` : `${Math.floor(secs / 3600)}h ${Math.floor((secs % 3600) / 60)}m`);
 
-export function transcriptPage(view, cx, id, { pane = false } = {}) {
+export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {}) {
   view.bubSz ??= {}; // squiggles' measured sizes
   const { you: EMBER, quiet: TOOLS, more: MORE, move: NAV } = SQ;
   const s = (view.sessions ?? []).find((x) => x.id === id) ?? view.tr?.data?.session ?? { id, title: "Session" };
@@ -377,27 +528,38 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
   const shown = view.trShow[id] ?? 80;
   const msgs = all.slice(-shown);
   const items = [];
+  // Thinking isn't a message: it joins the run of tool calls next to it (its time on the chip, a line
+  // in the rail), or, before a reply, shows as its own "Thought for 12s" line.
+  let think = 0;
+  const flushThink = () => { if (think) { items.push({ thought: think }); think = 0; } };
   for (const m of msgs) {
-    const tool = m.role === "assistant" && m.text.split("\n").every((l) => l.startsWith("⚙ "));
+    if (m.kind === "thinking") {
+      const last = items[items.length - 1];
+      if (last?.tools) { last.think = (last.think ?? 0) + (m.secs ?? 1); last.tools.push(`✻ ${m.secs ?? 1}`); } else think += m.secs ?? 1;
+      continue;
+    }
+    const tool = m.role === "assistant" && !m.kind && m.text.split("\n").every((l) => l.startsWith("⚙ "));
     const last = items[items.length - 1];
     if (tool && last?.tools) last.tools.push(...m.text.split("\n"));
-    else if (tool) items.push({ tools: m.text.split("\n") });
-    else items.push(m);
+    else if (tool) { items.push({ tools: [...(think ? [`✻ ${think}`] : []), ...m.text.split("\n")], think: think || 0 }); think = 0; }
+    else { flushThink(); items.push(m); }
   }
+  flushThink();
   const busy = view.sessBusy === id;
   const tail = items[items.length - 1];
   const working = Boolean(s.active || herdrTerm(id)) && !isSub && Boolean(tail) && !view.tr?.loading
-    && (Boolean(tail.tools) || Boolean(tail.pending) || (tail.role === "user" && tail.kind !== "command"));
+    && (Boolean(tail.tools) || Boolean(tail.thought) || Boolean(tail.pending) || (tail.role === "user" && tail.kind !== "command"));
   // The card's top bar: ‹ back, the title with its folder · branch · when under it, and the state or
   // Continue on the right. (Folder only; the full path on hover.)
   const header = v_flex().flex_none().gap(6).px(8).pt(6).pb(12).border_b(1).border_color(O.border)
     .child(h_flex().gap(10).items_center()
-      .when(!pane, (el) => el.child(div().id("ss-back").size(30).flex_none().rounded_full().flex().items_center().justify_center().cursor_pointer()
+      // (Beside the inbox the list is right there: the back arrow only shows when narrow, where the chat fills the page.)
+      .when(!pane && (!inbox || Boolean(view.narrow?.())), (el) => el.child(div().id("ss-back").size(30).flex_none().rounded_full().flex().items_center().justify_center().cursor_pointer()
         .text_color(O.mutedFg).hover((st) => st.bg(O.hover).text_color(O.fg)).tooltip("All sessions")
         .on_click(() => setShared("pipeline.sessSel", null))
         .child(svg("mods/workspace-chrome/chevron-left.svg").size(16))))
       .child(v_flex().flex_1().min_w(0).gap(2)
-        .child(div().truncate().text_size(T.md).font_semibold().text_color(O.fg).child(s.title))
+        .child(sessionTitle(view, s.id, titleOf(s), (el) => el.text_size(T.md).font_semibold().text_color(O.fg)))
         .child(div().id("ss-where").truncate().text_size(T.xs).text_color(O.mutedFg).tooltip(s.cwd ?? "")
           .child(`${folder(s.cwd)}${s.branch && s.branch !== "HEAD" ? ` · ${s.branch}` : ""} · ${s.active ? "active now" : `${ago(s.at)} ago`}`)))
       .when(!pane, (el) => el.child(div().id("ss-beside").size(30).flex_none().rounded_full().flex().items_center().justify_center().cursor_pointer()
@@ -405,6 +567,11 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
         // Moving it beside: its tab closes here and the main area goes back to All sessions.
         .on_click(() => { openBeside(s); closeSession(s.id); setShared("pipeline.sessSel", null); })
         .child(svg("mods/workspace-chrome/panel-right.svg").size(14))))
+      .child(div().id("ss-archive").size(30).flex_none().rounded_full().flex().items_center().justify_center().cursor_pointer()
+        .text_color(archived().has(s.id) ? O.fg : O.mutedFg).hover((st) => st.bg(O.hover).text_color(O.fg))
+        .tooltip(archived().has(s.id) ? "Unarchive" : "Archive")
+        .on_click((_e, cx) => { toggleArchive(s.id); cx.notify(); })
+        .child(svg("mods/workspace-chrome/archive.svg").size(14)))
       .child(div().id("ss-pin").size(30).flex_none().rounded_full().flex().items_center().justify_center().cursor_pointer()
         .text_color(pinned().some((x) => x.id === s.id) ? O.gold : O.mutedFg).hover((st) => st.bg(O.hover).text_color(O.fg))
         .tooltip(pinned().some((x) => x.id === s.id) ? "Unpin" : "Pin")
@@ -441,19 +608,35 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
     // A run of tool calls: a little squiggle chip (lagoon); open, its calls hang off a wavy rail.
     if (m.tools) {
       const open = view.trOpen.has(key);
+      const calls = m.tools.filter((l) => !l.startsWith("✻ ")).map(toolOf);
+      // The chip takes the colour of the kind it used most; each kind's icon in its own colour.
+      const tally = {};
+      for (const t of calls) tally[t.kind] = (tally[t.kind] ?? 0) + 1;
+      const main = kindColor(Object.entries(tally).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "other");
+      const kinds = [...new Map(calls.map((t) => [t.icon, t])).values()].slice(0, 5);
       return v_flex().id(`tm-${i}`).gap(6).items_start()
-        .child(squiggled(h_flex().id(`tmt-${i}`).h(26).px(12).gap(6).items_center().rounded_full().cursor_pointer().bg(TOOLS + "0d")
-          .text_size(T.xs).font_family(MONO).text_color(TOOLS).hover((st) => st.bg(TOOLS + "2b"))
+        .child(squiggled(h_flex().id(`tmt-${i}`).h(26).px(12).gap(6).items_center().rounded_full().cursor_pointer().bg(main + "0d")
+          .text_size(T.xs).font_family(MONO).text_color(main).hover((st) => st.bg(main + "2b"))
           .on_click((_e, cx) => { if (open) view.trOpen.delete(key); else view.trOpen.add(key); cx.notify(); })
-          .children([...new Set(m.tools.map((l) => toolOf(l).icon))].slice(0, 5).map((ic) => svg(`mods/${ic}.svg`).size(12).flex_none().text_color(TOOLS)))
-          .child(`${m.tools.length} tool call${m.tools.length === 1 ? "" : "s"}`).child(open ? "▾" : "▸"), `tc-${key}`, view.bubSz, TOOLS + "80", { r: 13, amp: 1, period: 10 }))
+          .children(kinds.map((t) => svg(`mods/${t.icon}.svg`).size(12).flex_none().text_color(t.color)))
+          .child(`${calls.length} tool call${calls.length === 1 ? "" : "s"}${m.think ? ` · thought ${dur(m.think)}` : ""}`).child(open ? "▾" : "▸"),
+          `tc-${key}`, view.bubSz, main + "80", { r: 13, amp: 1, period: 10 }))
         .when(open, (el) => el.child(railed(v_flex().id(`tmr-${i}`).ml(10).gap(4).max_w(760)
-          .children(m.tools.map((l, j) => { const t = toolOf(l); return h_flex().id(`tml-${i}-${j}`).gap(8).items_center().min_w(0)
-            .child(svg(`mods/${t.icon}.svg`).size(12).flex_none().text_color(TOOLS))
-            .child(div().flex_none().font_family(MONO).text_size(T.xs).font_semibold().text_color(O.fg).child(t.name))
+          .children(m.tools.map((l, j) => {
+            if (l.startsWith("✻ ")) return h_flex().id(`tml-${i}-${j}`).gap(8).items_center().text_size(T.xs).italic().text_color(MORE)
+              .child(div().w(12).flex_none().text_center().child("✻")).child(`Thought for ${dur(Number(l.slice(2)) || 1)}`);
+            const t = toolOf(l); return h_flex().id(`tml-${i}-${j}`).gap(8).items_center().min_w(0)
+            .child(svg(`mods/${t.icon}.svg`).size(12).flex_none().text_color(t.color))
+            .child(div().flex_none().font_family(MONO).text_size(T.xs).font_semibold().text_color(t.kind === "other" ? O.fg : t.color).child(t.name))
             .child(div().flex_1().min_w(0).truncate().text_size(T.xs).text_color(O.mutedFg).child(t.what)); })),
-          `tr-${key}`, view.bubSz, TOOLS + "66")));
+          `tr-${key}`, view.bubSz, main + "66")));
     }
+    // Thinking before a reply: a quiet line.
+    if (m.thought) return h_flex().id(`tm-${i}`).gap(6).items_center().pl(2).text_size(T.xs).italic().text_color(MORE)
+      .child("✻").child(`Thought for ${dur(m.thought)}`);
+    // The end of a turn: "Cooked for 2m 9s", in the terminal's way.
+    if (m.kind === "turn") return h_flex().id(`tm-${i}`).gap(6).items_center().pl(2).text_size(T.xs).text_color(O.passive)
+      .child(div().text_color(EMBER).child("✻")).child(`${VERBS[hashOf(m.at) % VERBS.length][1]} for ${dur(m.secs ?? 0)}`);
     // A slash command you ran, and what it printed (they don't go to Claude, so no bubble of their own).
     if (m.kind === "command") return h_flex().id(`tm-${i}`).w_full().justify_end()
       .child(div().id(`tmc-${i}`).px(10).py(5).rounded_full().bg(tint + "1f").border(1).border_color(tint + "8c")
@@ -572,11 +755,17 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
       .when(Boolean(term), (el) => el.child(iconBtn("ss-term", "mods/workspace-chrome/terminal.svg", "Open its terminal",
         () => view.openCenter({ key: `sess-${id}`, addr: term.address, role: "assistant", who: s.title }, "terminal"))))
       .when(!elsewhere, (el) => el.child(sendBtn)));
+  // Escape (no / menu open): stop the session mid-turn, as Esc does in its terminal; the box keeps focus for the next message.
+  const interrupt = (cx) => {
+    if (!term) return;
+    exec("hc", ["keys", term.address, "esc"]).then(() => { view.trFast = Date.now(); }).catch(() => null);
+    cx.notify();
+  };
   const composer = isSub ? null : ["up", "down", "tab", "escape"].reduce((el, k) => el.on_action(`hive_cmd_${k}`, (_e, cx) => cmdKey(k, cx)),
     squiggled(card, "compose", view.bubSz, focused ? EMBER + "8c" : TOOLS + "66",
-      { r: 14, amp: 1, period: 16, width: 1.5 }));
-  return v_flex().flex_1().min_h(0).when(!pane, (el) => el.px(view.narrow?.() ? 12 : 20).pt(8).pb(16)).when(pane, (el) => el.p(8)).gap(12)
-    .when(!pane, (el) => el.child(tabs(view, id)))
+      { r: 14, amp: 1, period: 16, width: 1.5 })).on_action("hive_interrupt", (_e, cx) => interrupt(cx));
+  return v_flex().flex_1().min_h(0).when(!pane && !inbox, (el) => el.px(view.narrow?.() ? 12 : 20).pt(8).pb(16)).when(pane, (el) => el.p(8)).gap(12)
+    .when(!pane && !inbox, (el) => el.child(tabs(view, id)))
     // The rounded frame keeps a 6px inset the scrolling content never enters (Herdr clips to
     // rectangles, so content scrolled into the corners would square them off).
     .child(v_flex().id("ss-tr-frame").flex_1().min_h(0).p(6).rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge)
@@ -601,7 +790,14 @@ export function transcriptPage(view, cx, id, { pane = false } = {}) {
       .children(items.map(bubble))
       // Working but hasn't said anything yet: the session is running and its last word isn't a reply
       // (your message, a tool call, something just sent). Squiggly dots under the thread.
-      .when(working, (el) => el.child(h_flex().id("tm-working").pl(2).pt(2).child(squiggleDots(MORE)))))
+      .when(working, (el) => {
+        // How long since your last message, and a working word that changes every few seconds.
+        const since = Math.max(0, Math.round((Date.now() - lastMine) / 1000));
+        const word = VERBS[(hashOf(id) + Math.floor(Date.now() / 4000)) % VERBS.length][0];
+        return el.child(h_flex().id("tm-working").pl(2).pt(2).gap(8).items_center().child(squiggleDots(MORE))
+          .child(div().text_size(T.sm).italic().text_color(MORE).child(`${word}…`))
+          .when(lastMine > 0 && since < 36000, (e2) => e2.child(div().text_size(T.xs).text_color(O.passive).child(dur(since)))));
+      }))
       .when((view.trUp ?? 0) > 400 && Boolean(view.trScroll), (el) => el.child(div().absolute().left(0).right(0).bottom(14).flex().justify_center()
         .child(squiggled(h_flex().id("tr-latest").h(30).px(14).gap(6).items_center().rounded_full().cursor_pointer().bg(NEUTRAL[900])
           .shadow_lg().text_size(T.sm).text_color(MORE).hover((st) => st.bg(NEUTRAL[800]))

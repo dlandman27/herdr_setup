@@ -23,6 +23,7 @@
 - [2026-11-17] Dylan rule (2026-11-17): never block in 'hc wait', 'sleep', 'gh run watch' or polling loops. While a command runs, Dylan's messages queue unread. Wait by ending the turn: bot news and board check-ins arrive as new messages; hc send doesn't need a prior wait (if the target is still starting, retry next turn).
 - [2026-11-18] After a Herdr restart, the terminal addresses change on revive (e.g. 1112 t3t→t4n, 1163 t4c→t4k, 1164 t4f→t4h). Look addresses up via pipe alive before hc send; don't reuse old ones.
 - [2026-11-20] A project imported from Linear whose tickets are unassigned or someone else's (mine=false): check for their PRs first and ask Dylan once whether to watch or close, before anything else. Dylan closed one like this (Sweeps + Pulls NUO, 2026-11-20).
+- [2026-11-23] Closing a queen with 'hc kill' doesn't stick: Herdr revives it on restart while the project is still in the hive at phase building. When Dylan closes a queen, ask how to take the project off the board (e.g. phase done/archived) rather than just killing the session.
 
 ## Task learnings
 
