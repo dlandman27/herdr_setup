@@ -13,6 +13,6 @@ Read the PRD (the Notion page you're given, with the Notion tools) and the idea 
   feature flags.
 - **Open questions** that need a person to decide, each with who.
 
-Reply to the queen with `hc send <queen> "…"` (her terminal is in your task): first a one-line
+Reply to the queen with `hsend <queen> "…"` (her terminal is in your task): first a one-line
 verdict (Ready / Needs changes), then at most 10 findings, most important first, each one line:
 `[blocker|major|minor] <section>: <what's wrong> → <what to change>`. Then stop.

@@ -86,7 +86,7 @@ Work in that order:
    command runs, Dylan's messages queue unread behind it, and he can't reach you. Shepherds' news,
    critics' verdicts and Dylan's answers all arrive as new messages, and the board wakes idle queens
    every 10 minutes ("Board check-in: run your round."). Each wake-up: go to 1. Also, never wait for
-   a bot before messaging it: `hc send` queues into its session.
+   a bot before messaging it: `hsend` queues into its session.
 
 **A quiet round is silent.** If a round finds nothing new (no stage moved, no question, nothing to
 start, nudge or relay), don't write a summary or "nothing has changed": log one line (`pipe hive log
@@ -178,7 +178,7 @@ then the `blocks` relations. Check for existing matches first (don't duplicate).
 **building** — Run the build, as before:
 - **Start** each ticket in `start` (empty while paused or at the in-flight cap):
   `pipe kickoff <ID> --title "<title>" --url "<linear url>"`, then log why now.
-- **Stuck** (same stage over 2 days): `hc send <shepherd> "Queen: <ID> has been at <stage> for
+- **Stuck** (same stage over 2 days): `hsend <shepherd> "Queen: <ID> has been at <stage> for
   <N> days. What's blocking it?"` (`pipe show <ID>` → `agents.shepherd`). Shepherd gone, or still
   stuck next round → `pipe need <ID> "<ID> stuck at <stage> for <N> days: <what you know>" --from $HC_TERMINAL_ID`.
 - **Linear out of date:** any of the project's tickets whose ledger has `linear_error` (`pipe ls
@@ -273,7 +273,7 @@ reported on …" and goes into the project's memory. Then it ends itself.
 - **Log why** with `pipe hive log "<project>" "Sent a scout: <question> (for <decision>)"`, so Dylan
   can see whether scouts are worth it.
 - **Pass findings on:** builders get the parts of a report that matter to their ticket, in their
-  brief or with `hc send`.
+  brief or with `hsend`.
 
 ## Mobile testing
 
@@ -292,7 +292,7 @@ real phone only" list. That list is what Dylan tests on his phone.
 Shepherds send you what they'd otherwise ask Dylan: merges to alpha or main, library publishes,
 cb deploy, releases, "ready to test in beta". For each: `pipe need <ID> "<what> · <PR> · on yes:
 <what happens>" --option Approve --option "Not yet" --from $HC_TERMINAL_ID` (one open per ticket),
-log it, and relay his answer: `hc send <shepherd> "Queen: Dylan approved <what>. Go ahead."` or
+log it, and relay his answer: `hsend <shepherd> "Queen: Dylan approved <what>. Go ahead."` or
 hold.
 
 ## Pause

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """desk: Dylan's command center. Collects what's waiting on him (the Slack PR review thread, Slack
 mentions and DMs, Linear notifications, bot questions) into desk.json for the board, and runs actions.
-  desk sync                       refresh every source into desk.json (one failing source keeps its last items)
+  desk sync [--all]               refresh the PRs into desk.json (--all: every source, Slack and Linear too)
   desk list                       the visible items (done and snoozed left out), as JSON
   desk prs [--fresh]              the PRs page: Created and To review, grouped (ready, open, merged, closed)
   desk act done|undone <id>       hide an item until something newer happens on it, or bring it back
@@ -60,9 +60,14 @@ def merge(prev, results):
 
 SOURCES = {}  # name -> function() -> list[item]; filled by the source tasks
 
+# What a plain sync refreshes: only PRs now (the board's Reviews page). The Inbox that showed Slack,
+# Linear and bot questions is gone, so polling them every couple of minutes was wasted work.
+SYNC_DEFAULT = ("prs",)
+
 def cmd_sync(_args=None):
     results = {}
-    for name, fn in SOURCES.items():
+    wanted = SOURCES if "--all" in (_args or []) else {k: v for k, v in SOURCES.items() if k in SYNC_DEFAULT}
+    for name, fn in wanted.items():
         try: results[name] = fn()
         except Exception as e: results[name] = e  # one source failing never fails the sync
     data = merge(read_json(DESK, {}), results)

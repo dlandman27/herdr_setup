@@ -200,7 +200,8 @@ def notify(title, body):
 
 
 def tell(addr, text):
-    sh("hc", "send", addr, text)
+    # hsend: hc send, then press Enter again if a long session dropped it.
+    sh(os.path.join(os.path.dirname(os.path.realpath(__file__)), "hsend"), addr, text)
 
 
 def load_state():

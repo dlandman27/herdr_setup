@@ -141,6 +141,15 @@ def hc(*args):
     return run(["hc", *args])
 
 
+# hsend: hc send, then press Enter again if a long session dropped it (text left in the input box).
+HSEND = os.path.join(os.path.dirname(os.path.realpath(__file__)), "hsend")
+
+
+def send(addr, text):
+    """Message a bot's Claude session."""
+    return run([HSEND, addr, text])
+
+
 def live_terminals():
     r = hc("ls", "--json")
     try:
@@ -406,7 +415,7 @@ def cmd_note(args):
 
 
 def cmd_need(args):
-    """need ID TEXT [--option A]... ask Dylan something (Needs you strip; answer comes by hc send)"""
+    """need ID TEXT [--option A]... ask Dylan something (Needs you strip; answer comes by hsend)"""
     o, rest = opts(args, ["from", "kind", "detail"], multi=["option"])
     if len(rest) < 2:
         die("usage: pipe need ID TEXT [--option A] [--option B] [--from TERMINAL] [--kind permission --detail WHAT]")
@@ -883,7 +892,7 @@ def cmd_recheck(args):
                     set_stage(k, to, note)
             shep = (t.get("agents") or {}).get("shepherd")
             if not paused and shep and bot_running(shep, live):
-                hc("send", shep, {"merged": f"Board recheck: {t['id']}'s PRs to main are merged. It's at deploying main → beta now; carry on from there.",
+                send(shep, {"merged": f"Board recheck: {t['id']}'s PRs to main are merged. It's at deploying main → beta now; carry on from there.",
                                   "approved": f"Board recheck: {t['id']}'s PRs to main are approved. It's at ready to merge (Dylan merges).",
                                   "changes": f"Board recheck: a reviewer asked for changes on {t['id']}'s PR to main. It's at changes requested; address them.",
                                   "blocked": f"Board recheck: {t['id']} is approved but must not merge until " + ", ".join(f"{b['id']} ({b['label']})" for b in waiting)
@@ -1023,7 +1032,7 @@ def cmd_merge(args):
             set_stage(k, "deploying-beta", "Low risk: Dylan merged to main from the board")
     shep = (t.get("agents") or {}).get("shepherd")
     if shep and bot_running(shep):
-        hc("send", shep, f"Dylan merged {i}'s PRs to main (low risk): {', '.join(prName(u) for u in merged)}. It's at deploying main → beta; carry on from there.")
+        send(shep, f"Dylan merged {i}'s PRs to main (low risk): {', '.join(prName(u) for u in merged)}. It's at deploying main → beta; carry on from there.")
     print(json.dumps({"id": i, "merged": merged, "ok": True}, indent=1))
 
 
@@ -1118,10 +1127,10 @@ def cmd_fix(args):
     stage = {"review": "changes-requested", "check": "ci-failing"}.get(kind)
     sent = None
     if agents.get("builder") and bot_running(agents["builder"], live):
-        hc("send", agents["builder"], task)
+        send(agents["builder"], task)
         sent = {"role": "builder", "terminal": agents["builder"], "how": "sent to its running builder"}
     elif agents.get("shepherd") and bot_running(agents["shepherd"], live):
-        hc("send", agents["shepherd"], "Dylan: get these fixed now (start a builder if none is running).\n\n" + task)
+        send(agents["shepherd"], "Dylan: get these fixed now (start a builder if none is running).\n\n" + task)
         sent = {"role": "shepherd", "terminal": agents["shepherd"], "how": "sent to its shepherd"}
     else:
         trees = t.get("worktrees") or {}
@@ -1215,7 +1224,7 @@ def release_gate():
         shep = (t.get("agents") or {}).get("shepherd")
         live = live if live is not None else live_terminals()
         if t.get("stage") != "paused" and shep and bot_running(shep, live):
-            hc("send", shep, f"Board: everything {t['id']} waited on is released. It's at ready to merge; ask for the merge to main now.")
+            send(shep, f"Board: everything {t['id']} waited on is released. It's at ready to merge; ask for the merge to main now.")
         moved.append(t["id"])
     return moved
 
@@ -1317,7 +1326,7 @@ def cmd_answer(args):
         cmd_clear([item["id"]])
     elif item["kind"] == "hive":
         if frm and bot_running(frm, live):
-            hc("send", frm, f'Dylan\'s answer to "{item["text"]}": {text}')
+            send(frm, f'Dylan\'s answer to "{item["text"]}": {text}')
         with locked():
             h = read_hive(item["id"])
             h.pop("needs", None)
@@ -1325,7 +1334,7 @@ def cmd_answer(args):
             write_hive(h)
     else:
         if frm and bot_running(frm, live):
-            hc("send", frm, f'Dylan\'s answer to "{item["text"]}": {text}')
+            send(frm, f'Dylan\'s answer to "{item["text"]}": {text}')
         cmd_clear([item["id"]])
     print(json.dumps({"answered": key, "with": text}))
 
@@ -1461,13 +1470,13 @@ def cmd_spawn(args):
     t = read(i)
     old = t.get("agents", {}).get(role)
     if old and old in live_terminals():
-        die(f"{i} already has a live {role}: {old} (pipe retire {i} {role} first, or hc send {old})")
+        die(f"{i} already has a live {role}: {old} (pipe retire {i} {role} first, or hsend {old} …)")
     me = os.environ.get("HC_TERMINAL_ID")
     brief = role_brief(role)
     header = (f"You are the {role} bot for {i} ({t.get('title', '')}) in Dylan's ticket pipeline. "
               f"Ledger: `pipe show {i}`.")
     if me:
-        header += f" Your shepherd is terminal {me}: report to it with `hc send {me} \"…\"` when done or stuck."
+        header += f" Your shepherd is terminal {me}: report to it with `hsend {me} \"…\"` when done or stuck."
     remembered = memory_for(t, role)
     recall = ("## What earlier bots learned (read first; add to it when you finish: `pipe memory add …`)\n" + remembered) if remembered else ""
     first = "\n\n".join(x for x in [header, brief, recall, "## Your task\n" + task] if x)
@@ -1609,6 +1618,7 @@ def resume_in(addr, cwd, sid, first, name):
         time.sleep(0.3)
         hc("keys", addr, "ctrl+c")
         time.sleep(0.3)
+        # Plain hc send: this types into a shell, not a Claude input box hsend could check.
         hc("send", addr, f"cd {shlex.quote(cwd)} && " + " ".join(shlex.quote(x) for x in cmd))
         return addr
     shell = ["zsh", "-lic", 'exec "$@"', "zsh"]
@@ -1719,7 +1729,7 @@ def cmd_pause(args):
         if not bot_running(a, live):
             continue  # a bare shell: a message would run as a command
         hc("interrupt", a)  # the stop key: ends what it's doing right now
-        hc("send", a, f"Dylan paused you{why}. Stop: no commands, edits, pushes or messages until a message from Dylan or the board says resume. If you were mid-step, note where you stopped and wait.")
+        send(a, f"Dylan paused you{why}. Stop: no commands, edits, pushes or messages until a message from Dylan or the board says resume. If you were mid-step, note where you stopped and wait.")
     print(json.dumps({"ticket": i, "paused": sorted(bots), "stage": "paused" if not only else None}))
 
 
@@ -1739,7 +1749,7 @@ def cmd_resume(args):
     extra = f" Dylan says: {o['note']}" if o.get("note") else ""
     for a in bots:
         if bot_running(a, live):
-            hc("send", a, f"Dylan resumed you. Carry on from where you stopped.{extra}")
+            send(a, f"Dylan resumed you. Carry on from where you stopped.{extra}")
     print(json.dumps({"ticket": i, "resumed": bots}))
 
 
@@ -2390,7 +2400,7 @@ def cmd_report(args):
     add_memory("project", h["project"], "knowledge", f"{r['question']} → {answer[:400]}", ticket=r.get("ticket"))
     asker = r.get("asked_by") or h.get("lead")
     if asker and bot_running(asker):
-        hc("send", asker, f'Scout {r["scout"]} reported on "{r["question"]}" ({rid}): {answer[:900]}'
+        send(asker, f'Scout {r["scout"]} reported on "{r["question"]}" ({rid}): {answer[:900]}'
                           + (f" Sources: {', '.join(o['source'][:5])}" if o["source"] else ""))
     print(json.dumps({"research": rid, "reported": True, "told": asker}))
 
@@ -2429,80 +2439,6 @@ def cmd_show(args):
     if not args:
         die("usage: pipe show ID")
     print(json.dumps(read(norm_id(args[0])), indent=2))
-
-
-def make_digest(tickets, hives, stage_info, at, hours=24, stuck_days=2):
-    """The morning digest: what moved, shipped, is stuck and waits on Dylan, and what each queen did,
-    over the last `hours`. Pure: no I/O."""
-    since = at - timedelta(hours=hours)
-    label = lambda st: stage_info.get(st, {}).get("label", st)
-    moved, shipped, stuck, needs = [], [], [], []
-    for t in tickets:
-        hist = [h for h in t.get("history", []) if h.get("at")]
-        recent = [h for h in hist if parse_time(h["at"]) >= since]
-        title = (t.get("title") or "")[:70]
-        if recent:
-            before = next((h["stage"] for h in reversed(hist) if parse_time(h["at"]) < since), None)
-            path = ([before] if before else []) + [h["stage"] for h in recent]
-            path = [x for i, x in enumerate(path) if i == 0 or x != path[i - 1]]
-            if t.get("stage") == "released" and any(h["stage"] == "released" for h in recent):
-                shipped.append({"id": t["id"], "title": title})
-            elif len(path) > 1:
-                moved.append({"id": t["id"], "title": title, "from": label(path[0]), "to": label(path[-1]), "steps": len(path) - 1})
-        if t.get("stage") not in ("released", None) and hist:
-            entered = next((h["at"] for h in reversed(hist) if h["stage"] == t["stage"]), hist[-1]["at"])
-            days = (at - parse_time(entered)).total_seconds() / 86400
-            if days > stuck_days:
-                stuck.append({"id": t["id"], "title": title, "stage": label(t["stage"]), "days": int(days)})
-        if t.get("needs"):
-            needs.append({"id": t["id"], "text": t["needs"].get("text", "")[:160]})
-    queens = []
-    for h in hives:
-        lines = [e["text"] for e in h.get("log", []) if e.get("at") and parse_time(e["at"]) >= since]
-        if h.get("needs"):
-            needs.append({"id": h.get("project"), "text": h["needs"].get("text", "")[:160]})
-        if lines or h.get("phase") not in ("done", None):
-            queens.append({"project": h.get("project"), "queen": h.get("queen"), "phase": h.get("phase"), "did": lines[-5:], "count": len(lines)})
-    stuck.sort(key=lambda x: -x["days"])
-    return {"at": at.isoformat(), "hours": hours, "moved": moved, "shipped": shipped, "stuck": stuck, "needs": needs, "queens": queens}
-
-
-def digest_text(d):
-    """The digest as plain text (for Slack or a terminal)."""
-    out = [f"*Hive digest* · last {d['hours']}h"]
-    def sec(title, rows):
-        if rows:
-            out.append(f"\n*{title}*")
-            out.extend(f"• {r}" for r in rows)
-    sec("Shipped", [f"{x['id']} {x['title']}" for x in d["shipped"]])
-    sec("Moved", [f"{x['id']} {x['from']} → {x['to']}" + (f" ({x['steps']} steps)" if x["steps"] > 1 else "") for x in d["moved"]])
-    sec("Stuck", [f"{x['id']} at {x['stage']} for {x['days']} days" for x in d["stuck"]])
-    sec("Waiting on you", [f"{x['id']}: {x['text']}" for x in d["needs"]])
-    sec("Queens", [f"{q['queen'] or 'Queen'} ({q['project']}, {q['phase']}): {q['count']} things" + (f", last: {q['did'][-1]}" if q["did"] else "") for q in d["queens"]])
-    if len(out) == 1:
-        out.append("Quiet: nothing moved.")
-    return "\n".join(out)
-
-
-def cmd_digest(args):
-    """digest [--hours N] [--text]  the morning digest (saved to digest.json for the board; --text prints it plainly)"""
-    o, rest = opts(args, ["hours"])
-    hives = []
-    for n in sorted(os.listdir(PROJECTS)) if os.path.isdir(PROJECTS) else []:
-        if n.endswith(".json"):
-            try:
-                with open(os.path.join(PROJECTS, n)) as f:
-                    hives.append(json.load(f))
-            except (OSError, json.JSONDecodeError):
-                pass
-    d = make_digest(all_tickets(), hives, stages(), parse_time(now()), hours=int(o.get("hours") or 24),
-                    stuck_days=config().get("project", {}).get("stuck_days", 2))
-    d["text"] = digest_text(d)
-    out = os.path.join(ROOT, "digest.json")
-    with open(out + ".tmp", "w") as f:
-        json.dump(d, f, indent=2)
-    os.replace(out + ".tmp", out)
-    print(d["text"] if "--text" in rest else json.dumps(d, indent=2))
 
 
 def all_tickets():
@@ -2651,7 +2587,7 @@ def cmd_mobile_test(args):
         print(json.dumps(out, indent=1))
         return
     if agents.get("mobile") and bot_running(agents["mobile"], live):
-        hc("send", agents["mobile"], task)
+        send(agents["mobile"], task)
         out["sent_to"] = {"terminal": agents["mobile"], "how": "sent to its running mobile tester"}
     else:
         if agents.get("mobile"):
@@ -2687,7 +2623,7 @@ def cmd_help(args=None):
 COMMANDS = {
     "stages": cmd_stages, "start": cmd_start, "set": cmd_set, "note": cmd_note, "need": cmd_need,
     "clear": cmd_clear, "field": cmd_field, "pr": cmd_pr, "agent": cmd_agent, "spawn": cmd_spawn,
-    "kickoff": cmd_kickoff, "retire": cmd_retire, "draft": cmd_draft, "copy": cmd_copy, "linear": cmd_linear, "sync": cmd_sync, "sweep": cmd_sweep, "pause": cmd_pause, "revive": cmd_revive, "revive-queen": cmd_revive_queen, "alive": cmd_alive, "agents": cmd_agents, "inbox": cmd_inbox, "approvals": cmd_approvals, "recheck": cmd_recheck, "fix": cmd_fix, "priority": cmd_priority, "merge": cmd_merge, "blockers": cmd_blockers, "block": cmd_block, "explain": cmd_explain, "open": cmd_open, "scout": cmd_scout, "sim": cmd_sim, "mobile-test": cmd_mobile_test, "report": cmd_report, "research": cmd_research, "track": cmd_track, "timeline": cmd_timeline, "answer": cmd_answer, "whoami": cmd_whoami, "session": cmd_session, "resume": cmd_resume, "digest": cmd_digest, "milestone": cmd_milestone, "release-plan": cmd_release_plan, "captain": cmd_captain, "issue": cmd_issue, "project": cmd_project, "hive": cmd_hive, "config": cmd_config, "memory": cmd_memory, "queen": cmd_queen,
+    "kickoff": cmd_kickoff, "retire": cmd_retire, "draft": cmd_draft, "copy": cmd_copy, "linear": cmd_linear, "sync": cmd_sync, "sweep": cmd_sweep, "pause": cmd_pause, "revive": cmd_revive, "revive-queen": cmd_revive_queen, "alive": cmd_alive, "agents": cmd_agents, "inbox": cmd_inbox, "approvals": cmd_approvals, "recheck": cmd_recheck, "fix": cmd_fix, "priority": cmd_priority, "merge": cmd_merge, "blockers": cmd_blockers, "block": cmd_block, "explain": cmd_explain, "open": cmd_open, "scout": cmd_scout, "sim": cmd_sim, "mobile-test": cmd_mobile_test, "report": cmd_report, "research": cmd_research, "track": cmd_track, "timeline": cmd_timeline, "answer": cmd_answer, "whoami": cmd_whoami, "session": cmd_session, "resume": cmd_resume, "milestone": cmd_milestone, "release-plan": cmd_release_plan, "captain": cmd_captain, "issue": cmd_issue, "project": cmd_project, "hive": cmd_hive, "config": cmd_config, "memory": cmd_memory, "queen": cmd_queen,
     "show": cmd_show, "ls": cmd_ls, "archive": cmd_archive, "repo": cmd_repo, "help": cmd_help,
 }
 

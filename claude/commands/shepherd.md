@@ -53,7 +53,7 @@ pipe spawn <ID> builder --cwd <worktree (or chalkboardHQ/ for several repos)> "<
 
 The task names the ticket, every worktree and branch, the repos' PR rules from repos.json, and
 anything you learned in step 1. Adopting with `session <t>`: `pipe agent <ID> builder --terminal
-<t>`, then `hc send <t>` the pipeline rules from `~/.claude/pipeline/roles/builder.md` and what's
+<t>`, then `hsend <t>` the pipeline rules from `~/.claude/pipeline/roles/builder.md` and what's
 expected next, instead of spawning.
 
 ## 4. Run the ticket
@@ -138,7 +138,7 @@ If the ticket belongs to a Linear project that has a queen running (`pipe queen 
 terminal; empty means none), everything you'd ask Dylan goes to her instead of `pipe need`:
 approvals (merges, publishes, cb deploy, releases), "test it in alpha/beta", and decisions. Send it
 in one line with the PR link and what happens on yes:
-`hc send <queen> "Shepherd <ID>: <what> · <PR> · on yes: <what happens>"`. She asks Dylan and
+`hsend <queen> "Shepherd <ID>: <what> · <PR> · on yes: <what happens>"`. She asks Dylan and
 messages you "Queen: Dylan approved …" or "hold"; act on that exactly as you would on his answer.
 Check `pipe queen <ID>` each time you need one (she can start or stop). With no queen, use
 `pipe need` as below. Her "what's blocking it?" deserves a straight one-line answer.

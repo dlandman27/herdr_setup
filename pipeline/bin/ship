@@ -13,6 +13,8 @@ follow the rollout.
 import json, os, re, subprocess, sys
 
 PIPE = os.path.join(os.path.dirname(os.path.realpath(__file__)), "pipe")
+# hsend: hc send, then press Enter again if a long session dropped it.
+HSEND = os.path.join(os.path.dirname(os.path.realpath(__file__)), "hsend")
 ROOT = os.environ.get("PIPELINE_ROOT", os.path.expanduser("~/.claude/pipeline"))
 
 
@@ -67,7 +69,7 @@ def main(argv):
             for i in ids:
                 pipe("set", i, "preparing", "--note", f"#{p['number']} was behind {p['baseRefName']}; branch updated, re-check before shipping")
             if lead:
-                run(["hc", "send", lead, f"Release blocked: {pr} was behind {p['baseRefName']}. "
+                run([HSEND, lead, f"Release blocked: {pr} was behind {p['baseRefName']}. "
                      f"{'I updated the branch' if u.returncode == 0 else 'Updating it failed: ' + u.stderr.strip()}. "
                      "Re-run the final diff check (the update may bring in commits that shouldn't ship), wait for CI, then `pipe set <ID> ready-to-ship` again."])
             print(f"not shipped: branch was behind {p['baseRefName']}{' and was updated' if u.returncode == 0 else ''}")
@@ -76,7 +78,7 @@ def main(argv):
             for i in ids:
                 pipe("set", i, "preparing", "--note", f"#{p['number']} has conflicts with {p['baseRefName']}")
             if lead:
-                run(["hc", "send", lead, f"Release blocked: {pr} has merge conflicts with {p['baseRefName']}. Resolve them, re-check, then set ready-to-ship again."])
+                run([HSEND, lead, f"Release blocked: {pr} has merge conflicts with {p['baseRefName']}. Resolve them, re-check, then set ready-to-ship again."])
             print(f"not shipped: conflicts with {p['baseRefName']}")
             return 3
         if failing:
@@ -105,7 +107,7 @@ def main(argv):
     for i in ids:
         pipe("set", i, "shipping", "--note", note)
     if lead:
-        run(["hc", "send", lead, f"Dylan released {pr} ({note}) for {', '.join(ids)}. Follow the prod rollout: "
+        run([HSEND, lead, f"Dylan released {pr} ({note}) for {', '.join(ids)}. Follow the prod rollout: "
              "set each ticket to monitoring once it deploys, watch for errors, then `pipe set <ID> released`."])
     print(f"shipped: {note}")
     return 0

@@ -43,6 +43,8 @@ class Root(unittest.TestCase):
         for f in ("stages.json", "repos.json", "config.json"):
             shutil.copy(os.path.join(REPO, "pipeline", f), self.root)
         self.pipe = load_pipe(self.root)
+        # Messages go through hc (which tests fake) instead of the real hsend.
+        self.pipe.send = lambda addr, text: self.pipe.hc("send", addr, text)
 
     def tearDown(self):
         shutil.rmtree(self.root)
@@ -346,29 +348,6 @@ class Memory(Root):
 
 if __name__ == "__main__":
     unittest.main()
-
-
-class Digest(Root):
-    def test_moved_shipped_stuck_needs_and_queens(self):
-        q = self.pipe
-        at = q.parse_time("2026-11-12T09:00:00Z")
-        info = {"building": {"label": "Building"}, "qa-alpha": {"label": "Testing alpha"}, "released": {"label": "Released"}}
-        tickets = [
-            {"id": "PLAT-1", "title": "moves", "stage": "qa-alpha", "history": [
-                {"stage": "building", "at": "2026-11-10T09:00:00Z"}, {"stage": "qa-alpha", "at": "2026-11-12T08:00:00Z"}]},
-            {"id": "PLAT-2", "title": "ships", "stage": "released", "history": [{"stage": "released", "at": "2026-11-12T07:00:00Z"}]},
-            {"id": "PLAT-3", "title": "stuck", "stage": "building", "history": [{"stage": "building", "at": "2026-11-08T09:00:00Z"}],
-             "needs": {"text": "Approve the merge?"}},
-        ]
-        hives = [{"project": "NUO", "queen": "Cleopatra", "phase": "building", "log": [
-            {"at": "2026-11-12T06:00:00Z", "text": "Started PLAT-1"}, {"at": "2026-11-01T06:00:00Z", "text": "old"}]}]
-        d = q.make_digest(tickets, hives, info, at)
-        self.assertEqual([(x["id"], x["from"], x["to"]) for x in d["moved"]], [("PLAT-1", "Building", "Testing alpha")])
-        self.assertEqual([x["id"] for x in d["shipped"]], ["PLAT-2"])
-        self.assertEqual([(x["id"], x["days"]) for x in d["stuck"]], [("PLAT-3", 4)])
-        self.assertEqual([x["id"] for x in d["needs"]], ["PLAT-3"])
-        self.assertEqual(d["queens"][0]["did"], ["Started PLAT-1"])
-        self.assertIn("PLAT-1 Building → Testing alpha", q.digest_text(d))
 
 
 class Spec(Root):

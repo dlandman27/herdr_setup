@@ -41,7 +41,7 @@ engine, and shown in the app.
 2. Run what you can yourself, read-only: beta API calls, logs, Datadog.
 3. The steps that need a person (an app, an admin login) go to Dylan in one ✋ with the exact steps:
    `pipe need <first ticket> "<milestone> end-to-end in beta: <steps>" --option Pass --option Fail --from $HC_TERMINAL_ID`.
-4. On Fail, find which ticket broke it, tell its shepherd (`hc send <shepherd> "Captain: <what failed in beta, evidence>"`)
+4. On Fail, find which ticket broke it, tell its shepherd (`hsend <shepherd> "Captain: <what failed in beta, evidence>"`)
    and the queen, and wait. Once it's fixed and back in beta, run the check again.
 
 ## 2. The release plan
@@ -71,7 +71,7 @@ Use `pipe milestone …` for every ticket's repo, service, PRs and whether it's 
 captain's "What else is waiting to ship" step does this in detail. Flag anything you already see.
 
 **Already under way:** if a release captain is already running for one of the repos (`pipe show
-<ID>` → `agents.release`, live in `hc ls`), don't start another. Adopt it: `hc send <it> "Captain:
+<ID>` → `agents.release`, live in `hc ls`), don't start another. Adopt it: `hsend <it> "Captain:
 I'm the <milestone> captain; tell me when <service> is live."`
 
 **Risks:** data migrations, flags to flip, config to set in prod, and anything that has to land in
@@ -99,7 +99,7 @@ On "Ship it", for each step of the plan in order:
 
 Once every ticket in the milestone is `released` (or `in-app-release` with its build noted):
 
-1. Tell the queen: `hc send <queen> "Captain <milestone>: shipped. <services and versions>. <anything left to watch>"`.
+1. Tell the queen: `hsend <queen> "Captain <milestone>: shipped. <services and versions>. <anything left to watch>"`.
 2. Log it: `pipe hive log "<project>" "<milestone> shipped: …"`.
 3. Add what you learned:
    - to the project's memory: `pipe memory add project "<project>" --section learnings "…"`;

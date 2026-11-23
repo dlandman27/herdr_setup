@@ -20,6 +20,26 @@
       "run": "/standup (started by the board: write ~/.claude/pipeline/standup.json and end your session when done)",
       "result": "standup.json",
       "character": "Ted Lasso"
+    },
+    {
+      "name": "pr-review",
+      "title": "PR Review",
+      "about": "Watches today's PR review thread in #platform every 5 minutes. Reviews each new PR: approves the good ones and marks them :git-approved:, leaves a GitHub comment and a thread reply on the rest.",
+      "when": "Weekdays 9:00 to 18:00 ET, checking every 5 minutes",
+      "schedule": {
+        "days": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "after": "09:00",
+        "until": "18:00"
+      },
+      "run": "/pr-review (started by the board: write ~/.claude/pipeline/pr-review.json after every pass, stop at 18:00 ET and end your session)",
+      "result": "pr-review.json",
+      "character": "Gordon Ramsay"
     }
   ]
 }

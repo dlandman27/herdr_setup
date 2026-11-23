@@ -23,25 +23,26 @@ import { linearEmoji } from "./linear-icons.js";
 import { markdown } from "./md.js";
 import { watchShows, showPage, showHead, SHOWS, ID_RE } from "./shows.js";
 import { sessionsPage, loadSessions, openSession, transcriptPage, bindTerm, sessionTitle, titleOf } from "./sessions.js";
-import { sessionNeeds, sessionNeedItem, pollSessionNeeds } from "./needs.js";
+import { sessionNeeds, pollSessionNeeds } from "./needs.js";
 import { paletteInit, palettePage } from "./palette.js";
-import { recentList, recentCurrent, remember, forget, reopen, moveRecent, favorites, isFavorite, toggleFavorite, navHist, navRecord, navGo, closeCurrent } from "./recent.js";
+import { recentList, recentCurrent, remember, reopen, favorites, isFavorite, toggleFavorite, navHist, navGo, closeCurrent } from "./recent.js";
+import { assistantsMethods } from "./assistants.js";
+import { projectsMethods } from "./projects.js";
+import { needsPageMethods } from "./needs-page.js";
+import { topbarMethods } from "./topbar.js";
 
-const ROOT = `${home()}/.claude/pipeline`;
+export const ROOT = `${home()}/.claude/pipeline`;
 const TICKETS = `${ROOT}/tickets`;
-const PIPE = `${ROOT}/bin/pipe`;
+export const PIPE = `${ROOT}/bin/pipe`;
 const SHIP = `${ROOT}/bin/ship`;
 const CONFIRM_MS = 4000;
 // Bots start here: Claude Code already trusts it, so they don't stop on the folder-trust prompt.
-const WORK = `${home()}/Documents/projects/chalkboard`;
+export const WORK = `${home()}/Documents/projects/chalkboard`;
 const QUEEN_TICK_MS = 10 * 60 * 1000;
 const PROJECT_CARD_H = 262;
 // The work area is one stack: the board, or the dashboard (tabs and terminals). The Hive sidebar
 // and the agent strip on top stay put and switch it.
-const STACK = "work-stack";
-const AS_CARD = { w: 440, h: 470 }; // every assistant card the same size (the new-assistant card too)
-// An assistant's name: what it does ("Standup Bot"); its character only draws its face.
-const asName = (a) => a.label ?? `${a.title} Bot`;
+export const STACK = "work-stack";
 const HOME_SPACE = "Chalkboard"; // the nav's title: the space the pipeline lives in
 const COLUMN_W = 340;
 // Tailwind's neutral greys for the board: lists on neutral-950, cards neutral-800 (700 hovered).
@@ -51,10 +52,10 @@ const GRADIENTS = ["volcano", "ocean", "dusk", "forest", "sunset", "aurora", "mi
 // Neutrals and muted tones first (the everyday ones), then the bright colours.
 const NEUTRALS = { black: "#0a0a0b", charcoal: "#161618", graphite: "#232326", iron: "#2e2e33", none: NEUTRAL[700], zinc: "#52525b",
   stone: "#3a3633", espresso: "#2b231f", navy: "#151c2c", ink: "#1b2230", moss: "#2a3127", sage: "#3b463d" };
-const SOLIDS = { ...NEUTRALS, maroon: "#5c1a1a", lime: "#3f6212", grass: "#166534", slate: "#334155", blue: "#1d4ed8", teal: "#0f766e", green: "#15803d", purple: "#6d28d9", pink: "#be185d", red: "#b91c1c", orange: "#c2410c" };
+export const SOLIDS = { ...NEUTRALS, maroon: "#5c1a1a", lime: "#3f6212", grass: "#166534", slate: "#334155", blue: "#1d4ed8", teal: "#0f766e", green: "#15803d", purple: "#6d28d9", pink: "#be185d", red: "#b91c1c", orange: "#c2410c" };
 // Each backdrop's colour as a line on the dark panels (a selection's wavy outline): a gradient's
 // bright end, a solid's lighter shade.
-const BACKDROP_TINT = { volcano: "#e0703f", ocean: "#38a3e0", dusk: "#c75592", forest: "#6fbf73", sunset: "#f08a4b", aurora: "#a78bfa",
+export const BACKDROP_TINT = { volcano: "#e0703f", ocean: "#38a3e0", dusk: "#c75592", forest: "#6fbf73", sunset: "#f08a4b", aurora: "#a78bfa",
   midnight: "#6b7fd7", rose: "#e87a9a", lagoon: "#34d3c4", ember: "#f59e0b", plum: "#c084fc", sky: "#7dd3fc",
   black: "#a1a1aa", charcoal: "#a1a1aa", graphite: "#b4b4bb", iron: "#c4c4cb", zinc: "#d4d4d8", stone: "#c8beb6", espresso: "#c9a68c",
   navy: "#8fa3c8", ink: "#9db0cc", moss: "#9fb58f", sage: "#b3c4b0",
@@ -66,11 +67,11 @@ const fadeUp = (el, shown) => el.relative().opacity(shown ? 1 : 0).top(shown ? 0
   .transition("opacity", { duration: 200, easing: "ease-out" }).transition("top", { duration: 260, easing: "ease-out" });
 // Today as YYYY-MM-DD in local time. Not toLocaleDateString("en-CA"): Herdr's JS ignores the locale
 // and gives 11/18/2026, whose slashes Herdr rejects in a session name.
-const ymd = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+export const ymd = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 // Modals the board opened, newest last ("pipeline.modals"): Back (⌘[, the mouse's back button
 // mapped to it) closes the newest. Ones closed some other way are dropped as they're found.
 const trackModal = (id) => { if (id) setShared("pipeline.modals", [...(shared("pipeline.modals") ?? []), id]); return id; };
-const openModal = (spec) => trackModal(openOverlay(spec));
+export const openModal = (spec) => trackModal(openOverlay(spec));
 const closeModal = (id) => { setShared("pipeline.modals", (shared("pipeline.modals") ?? []).filter((x) => x !== id)); closeOverlay(id); };
 // The chat dock: the layout's "dock" panel on the right (resizable; one-view.py adds it). Its bot,
 // header and background are set with layout.set; hidden when no chat is open.
@@ -128,7 +129,7 @@ const dockOpen = () => { const n = findNode(herdrLayout(), "dock"); return Boole
 // A scope's extra pages (bottom row): a project's, and All's. Needs you and Board are every scope's.
 // The Board page's views (the View dropdown): label and icon.
 const BOARD_VIEWS = { kanban: ["Kanban", "pipeline-board/icons/board"], list: ["List", "pipeline-board/icons/list"], graph: ["Graph", "pr-review/icons/branch"] };
-const PROJECT_PAGES = [["overview", "Overview"], ["agents", "Agents"], ["prs", "PRs"], ["releases", "Releases"], ["docs", "Docs"]];
+export const PROJECT_PAGES = [["overview", "Overview"], ["agents", "Agents"], ["prs", "PRs"], ["releases", "Releases"], ["docs", "Docs"]];
 // Each page's icon (the same set the bars, sidebar and ticket window use).
 const PAGE_ICONS = { inbox: "pipeline-board/icons/inbox", needs: "pr-review/icons/status-review", board: "pipeline-board/icons/board", overview: "pr-review/icons/project",
   agents: "pipeline-board/icons/bot", prs: "pr-review/icons/pr", releases: "pr-review/icons/version", docs: "workspace-chrome/file-text",
@@ -136,7 +137,7 @@ const PAGE_ICONS = { inbox: "pipeline-board/icons/inbox", needs: "pr-review/icon
 const ALL_PAGES = []; // (Assistants is its own place in the nav now)
 // Links in a bot's message: each URL in the text becomes a short name there (a PR: "repo #123"), and a
 // chip under it opens it. Bots paste raw links, which wrap and can't be clicked in plain text.
-const linkify = (text) => {
+export const linkify = (text) => {
   const links = [];
   const short = (url) => {
     const pr = /github\.com\/[^/]+\/([^/]+)\/pull\/(\d+)/.exec(url);
@@ -163,7 +164,7 @@ const toggleHive = () => run("layout.toggle", { id: "hive" });
 // COLLAPSE_AT (the layout lets it be dragged down to 60px). Shut, a squiggle on the board's left edge
 // brings it back: click it, or drag it out to the width you want.
 const COMPACT_AT = 170, COLLAPSE_AT = 70; // the pipeline layout's Hive sidebar (nothing sits above the board now)
-const findNode = (n, id) => (n?.id === id ? n : (n?.children ?? []).map((c) => findNode(c, id)).find(Boolean) ?? null);
+export const findNode = (n, id) => (n?.id === id ? n : (n?.children ?? []).map((c) => findNode(c, id)).find(Boolean) ?? null);
 const showBoard = () => run("layout.select", { stack: STACK, child: "board" });
 // ⌘K (keys.json: pipeline-board.palette): the jump-anywhere menu over the whole window. One at a time:
 // a press while one is open replaces it.
@@ -173,7 +174,7 @@ const openPalette = () => {
   setShared("pipeline.palette", openModal({ mod: "pipeline-board", kind: "dialog", frame: "none", width: 680, height: 500, props: { palette: true } }));
 };
 const showDash = () => run("layout.select", { stack: STACK, child: "dash" });
-const queenIcon = (queen, size, status = "working") => (queen ? blob(queen, status, size)
+export const queenIcon = (queen, size, status = "working") => (queen ? blob(queen, status, size)
   : svg("mods/pipeline-board/hive/crown.svg").size(size - 2).flex_none().text_color(HIVE.honey));
 // Herdr's confirm dialog (mods/confirm): Enter or Confirm runs the command, Esc cancels.
 const confirmClose = (title, detail, command) => openOverlay({ mod: "confirm", kind: "dialog", width: 420, height: 170, props: { title, detail, command } });
@@ -193,7 +194,7 @@ const liveBots = () => {
 // shell (Herdr restarted, the bot not reopened yet) it runs as a command and can wedge the prompt.
 const sendBot = (addr, text) => (addr && !(shared("pipeline.down") ?? []).includes(addr) ? exec(HSEND, [addr, text]) : Promise.resolve({ code: 1, stderr: "not running" }));
 // What the board calls each agent: its job.
-const JOB = (role) => (role === "queen" ? "Queen" : ROLES_SHORT[role] ?? role);
+export const JOB = (role) => (role === "queen" ? "Queen" : ROLES_SHORT[role] ?? role);
 // What each kind of agent does (from its prompt: claude/commands, pipeline/roles), for the Agents
 // page's (i).
 const JOB_ABOUT = {
@@ -224,7 +225,7 @@ const PHASE_LABEL = { prd: "Writing the PRD", "prd-review": "A critic is reviewi
   tech: "Writing the tech plan", "tech-review": "A critic is reviewing the tech plan", "tech-approval": "The tech plan is waiting for you",
   breakdown: "Breaking it into milestones and tickets", "breakdown-approval": "The breakdown is waiting for you",
   creating: "Creating the tickets in Linear", building: "Building", done: "Done" };
-const HIVE = { comb: "#2b261c", honey: O.gold, honeyDeep: O.goldDeep, wax: "#f7d68a" };
+export const HIVE = { comb: "#2b261c", honey: O.gold, honeyDeep: O.goldDeep, wax: "#f7d68a" };
 const REMIND_MS = 30 * 60 * 1000; // re-announce a need nobody has answered
 const STUCK_REMIND_MS = 4 * 60 * 60 * 1000; // a stuck ticket pings again every 4 hours while it stays stuck
 const QUIET = 999999; // a herdr.seen turn no bot reaches: every finish counts as seen
@@ -245,23 +246,28 @@ const ACTIVITY = {
 };
 const ACTIVITY_ORDER = ["building", "testing", "deploying", "waiting"];
 const activityOf = (stage) => ACTIVITY_ORDER.find((k) => ACTIVITY[k].stages.includes(stage)) ?? "waiting";
-const REVIEW = new Set(["review-alpha-pr", "ready-to-ship"]);
+export const REVIEW = new Set(["review-alpha-pr", "ready-to-ship"]);
 // Bots run in auto mode: a permission prompt would stall them with nobody watching.
 // Bots skip Dylan's personal Claude mods (CLAUDE_CODE_PLUGIN_DIRS: helix spinner, dashboard, notepad…).
 const BOT_SETTINGS = `${home()}/.claude/pipeline/bot-settings.json`;
-const BOT = ["claude", "--permission-mode", "auto", "--settings", BOT_SETTINGS];
+export const BOT = ["claude", "--permission-mode", "auto", "--settings", BOT_SETTINGS];
 const LINEAR_EVERY = 60 * 1000;
 // The #platform Async Standup posts at 10:00 on standup days: a few minutes later, a bot drafts
 // Dylan's reply (skills/standup) as a Slack draft in the thread, once a day.
 const STANDUP_AFTER = { h: 10, m: 3 }, STANDUP_UNTIL = 12;
 // Keychain item holding a Linear personal API key (linear.app → Settings → Security & access).
-const LINEAR_KEYCHAIN = "herdr-linear";
-const COLUMNS = ["todo", "build", "alpha", "approval", "beta", "ready", "preparing", "ship", "releasing", "shipped"];
+export const LINEAR_KEYCHAIN = "herdr-linear";
+// The board's columns: six, not one per pipeline phase (ten was too long to read). Each card still
+// shows its exact stage; the pipeline's phases are unchanged. COLUMN_OF says where each phase goes.
+const COLUMNS = ["todo", "build", "review", "beta", "release", "shipped"];
+const COLUMN_OF = { todo: "todo", build: "build", alpha: "review", approval: "review", beta: "beta",
+  ready: "release", preparing: "release", ship: "release", releasing: "release", shipped: "shipped" };
+const COLUMN_LABEL = { todo: "Todo", build: "Building", review: "Review & QA", beta: "On beta", release: "Releasing", shipped: "Shipped" };
 // Where a Linear status puts a ticket no agent has reported on.
 const BY_LINEAR = { Backlog: "todo", "Ready for QA": "beta", "in Release": "releasing", Todo: "todo", "In Progress": "build", "Code Review": "alpha", "In QA": "beta", "Ready for Production": "ready" };
 const CHANNEL = { sports: "#sports, today's Daily PR Review thread", "eng-release": "#eng-release" };
 
-function ago(iso) {
+export function ago(iso) {
   if (!iso) return "";
   const m = Math.floor((Date.now() - Date.parse(iso)) / 60000);
   if (m < 1) return "now";
@@ -337,7 +343,8 @@ export default class PipelineBoard extends View {
       this.navShut = hiveHidden();
       cx.timer.every(400, (cx) => {
         const d = dash(), shut = hiveHidden();
-        const rk = recentList().map((x) => `${x.key}|${x.title}`).join(",") + "/" + recentCurrent() + "/" + favorites().map((x) => x.key).join(",") + `/${navHist().i}:${navHist().list.length}/${dockOpen()}/${shared("pipeline.showsUnseen") ?? 0}`;
+        const rk = recentList().map((x) => `${x.key}|${x.title}`).join(",") + "/" + recentCurrent() + "/" + favorites().map((x) => x.key).join(",") + `/${navHist().i}:${navHist().list.length}/${dockOpen()}/${shared("pipeline.showsUnseen") ?? 0}`
+          + `/${((shared("pipeline.side") ?? {}).needCount ?? 0) + sessionNeeds().length}/${shared("pipeline.needPing")?.at ?? 0}:${Date.now() - (shared("pipeline.needPing")?.at ?? 0) < 6000}`;
         if (d !== this.dashShown || shut !== this.navShut || rk !== this.recentKey) { this.dashShown = d; this.navShut = shut; this.recentKey = rk; cx.notify(); }
       });
       cx.spawn(async (cx) => {
@@ -435,7 +442,7 @@ export default class PipelineBoard extends View {
     this.sessReply = wrapBox("Message this session (Enter to send)…", 1, 8, (cx) => this.sessSend?.(cx), (cx) => this.sessPaste?.(cx), (on, cx) => { this.sessFocus = on; cx.notify(); });
     cx.bind_keys(CMD_KEYS);
     this.trScroll ??= ScrollHandle.new();
-    // Home's inbox: the main board syncs every source once a minute (desk sync), then reads the list.
+    // The PRs for Reviews: the main board syncs them every couple of minutes (desk sync), then reads the list.
     if (props()?.part === "main") {
       cx.spawn(async (cx) => { await loadDesk(this); cx.notify(); await loadDesk(this, true); cx.notify(); });
       // Recent (the top bar's chips): where you are, checked a few times a second.
@@ -527,278 +534,6 @@ export default class PipelineBoard extends View {
     });
   }
 
-  // Work assistants (pipeline/assistants.json): each on its schedule, once a day, by the chores copy.
-  // Their result files feed the Assistants page.
-  readStandup(cx) {
-    cx.spawn(async (cx) => {
-      try { this.assistants = JSON.parse(await fs.readFile(`${ROOT}/assistants.json`, "utf8")).assistants ?? []; } catch { this.assistants = []; }
-      this.asResults ??= {};
-      this.asRuns ??= {};
-      for (const a of this.assistants) {
-        try { this.asResults[a.name] = JSON.parse(await fs.readFile(`${ROOT}/${a.result}`, "utf8")); } catch { this.asResults[a.name] = null; }
-        this.asRuns[a.name] = await this.loadRuns(a.name);
-        // A result we haven't filed yet: add it to the run it belongs to (the latest started), or as its own.
-        const r = this.asResults[a.name];
-        if (this.owner && r?.at && !this.asRuns[a.name].some((x) => x.result?.at === r.at)) {
-          const runs = this.asRuns[a.name];
-          const open = runs.find((x) => !x.result);
-          if (open) open.result = r; else runs.unshift({ started: r.at, by: "unknown", result: r });
-          await this.saveRuns(a.name, runs);
-        }
-      }
-      this.standup = this.asResults.standup ?? null;
-      const now = new Date(), today = ymd(now), mins = now.getHours() * 60 + now.getMinutes();
-      const hm = (x) => { const [h, m] = String(x).split(":").map(Number); return h * 60 + (m || 0); };
-      for (const a of this.assistants) {
-        const sc = a.schedule;
-        if (!this.owner || !sc) continue;
-        const due = (sc.days ?? [1, 2, 3, 4, 5]).includes(now.getDay()) && mins >= hm(sc.after) && mins < hm(sc.until ?? "23:59");
-        let tried = null;
-        try { tried = localStorage.getItem(`asTried:${a.name}`); } catch {}
-        if (due && this.asResults[a.name]?.date !== today && tried !== today) {
-          try { localStorage.setItem(`asTried:${a.name}`, today); } catch {}
-          this.runAssistant(a);
-        }
-        // Tell Dylan once when a run lands a draft.
-        const key = `${a.name}:${this.asResults[a.name]?.at}`;
-        let told = null;
-        try { told = localStorage.getItem(`asTold:${a.name}`); } catch {}
-        if (this.asResults[a.name]?.status === "drafted" && this.asResults[a.name]?.date === today && told !== key) {
-          try { localStorage.setItem(`asTold:${a.name}`, key); } catch {}
-          const body = String(this.asResults[a.name].text ?? "").slice(0, 200);
-          notify({ title: `${a.title} ready`, body, level: "info", timeout: 60000 });
-          exec("osascript", ["-e", `display notification ${JSON.stringify(body)} with title ${JSON.stringify(`${a.title} ready`)} sound name "Glass"`]);
-        }
-      }
-      cx.notify();
-    });
-  }
-
-  runAssistant(a, by = "schedule") {
-    const today = ymd();
-    const shell = ["zsh", "-lic", 'exec "$@"', "zsh"];
-    return exec("hc", ["run", "--bg", "--json", "--outlive-parent", "--name", `${a.name}-${today}-${Date.now() % 10000}`.slice(0, 32), "--cwd", WORK, ...shell, ...BOT, a.run])
-      .then(async (r) => {
-        let addr = null;
-        try { addr = JSON.parse(r.stdout).address; } catch {}
-        const runs = await this.loadRuns(a.name);
-        runs.unshift({ started: new Date().toISOString(), by, addr, error: r.code === 0 ? null : (r.stderr || r.stdout || "").trim().slice(0, 200) });
-        await this.saveRuns(a.name, runs);
-        this.asRuns[a.name] = runs;
-        return r;
-      });
-  }
-
-  async loadRuns(name) {
-    try { return JSON.parse(await fs.readFile(`${ROOT}/assistant-runs/${name}.json`, "utf8")); } catch { return []; }
-  }
-  async saveRuns(name, runs) {
-    try { await fs.mkdir(`${ROOT}/assistant-runs`, { recursive: true }); } catch {}
-    try { await fs.writeFile(`${ROOT}/assistant-runs/${name}.json`, JSON.stringify(runs.slice(0, 40), null, 2)); } catch {}
-  }
-
-  // An assistant as a face: its character (robots/), else a pink dot.
-  asFace(a, size) {
-    return a.character ? blob(a.character, "working", size) : ui.dot(JOB_COLOR.assistant, size / 2);
-  }
-
-  // An assistant's profile card (the Assistants grid, and the left of its own page): a banner in the
-  // assistant colour, its face in a round avatar over the banner's edge, name and handle, Run now and
-  // its latest chat, About, then three numbers. (A portrait image, if it has one: a.portrait under the
-  // mod; else its drawn face.)
-    // Each assistant as a profile card: a banner in the assistant colour, its face in a round avatar
-    // over the banner's edge, name and handle, Run now and its latest chat, About, then three numbers.
-    // (A portrait image, if the assistant has one: a.portrait, a path under the mod; else its drawn face.)
-  assistantCard(a, { page = false, selected = false } = {}) {
-    const live = terminals().filter((x) => x.state === "live");
-    const tint = JOB_COLOR.assistant;
-    const W = AS_CARD.w, H = AS_CARD.h;
-    {
-      const r = this.asResults?.[a.name], runs = this.asRuns?.[a.name] ?? [];
-      const run = live.find((x) => String(x.name ?? "").startsWith(`${a.name}-`));
-      const lastChat = runs.find((x) => x.addr && live.some((t) => t.address === x.addr));
-      const drafted = runs.filter((x) => x.result?.status === "drafted").length;
-      const last = runs[0]?.started ? new Date(runs[0].started) : null;
-      const lastLabel = !last ? "—" : last.toDateString() === new Date().toDateString() ? "Today" : last.toLocaleDateString([], { month: "short", day: "numeric" });
-      const stat = (n, label) => v_flex().flex_1().gap(2).child(div().text_size(T.xl).font_medium().text_color(O.fg).child(String(n))).child(div().text_size(T.xs).text_color(O.mutedFg).child(label));
-      const AV = 96;
-      // Drawn last (on top of the panel below the banner), straddling the banner's bottom edge.
-      const avatar = div().absolute().left(24).top(8 + 120 - AV / 2 - 4).size(AV + 8).rounded_full().bg(NEUTRAL[900]).flex().items_center().justify_center()
-        .child(div().size(AV).rounded_full().overflow_hidden().bg(tint + "33").flex().items_center().justify_center()
-          .child(a.portrait ? image(`mods/pipeline-board/${a.portrait}`).size(AV) : this.asFace(a, AV - 12)));
-      return v_flex().id(`as-${a.name}`).relative().w(W).h(H).flex_none().overflow_hidden().p(8).rounded(22).bg(O.fg + "0d").border(1).border_color(O.cardEdge).shadow_sm()
-        .when(selected, (el) => el.border_2().border_color(tint + "cc"))
-        .when(!page, (el) => el.cursor_pointer().when(!selected, (e2) => e2.hover((st) => st.border_color(tint + "66")))
-          .on_click((_e, cx) => { if (this.asOpen === a.name) this.closeAs(cx); else { this.asOpen = a.name; cx.notify(); } }))
-        // The banner, the avatar over its bottom edge.
-        // (Corners baked into the picture: Herdr clips pictures to rectangles, not to rounded boxes.)
-        .child(image("mods/pipeline-board/backdrops/sunset-banner-424.png").w(W - 16).h(120).flex_none())
-        .child(v_flex().relative().flex_1().min_h(0).overflow_hidden().px(16).pt(60).pb(16).gap(14).rounded_b(16).bg(NEUTRAL[900])
-          // Details, top right (beside the avatar's overhang); the name starts below the avatar.
-          // (Its details open beside it: a click on the card.)
-          .child(h_flex().gap(10).items_center()
-            .child(v_flex().flex_1().min_w(0).gap(2)
-              .child(h_flex().gap(6).items_center()
-                .child(div().truncate().text_size(T.xl).font_semibold().text_color(O.fg).child(asName(a)))
-                .child(div().size(16).flex_none().rounded_full().bg(O.working).flex().items_center().justify_center().text_size(10).font_bold().text_color("#ffffff").child("✓")))
-              .child(div().text_size(T.sm).text_color(O.mutedFg).child(`@${a.name}`)))
-            .child(run ? h_flex().h(32).px(12).gap(6).items_center().rounded(R.md).bg(O.working + "26").text_size(T.sm).font_medium().text_color(O.working).child(div().size(7).rounded_full().bg(O.working)).child("Running")
-              : h_flex().id(`as-run-${a.name}`).h(32).px(14).gap(6).items_center().rounded(R.md).bg(O.fg).text_color(NEUTRAL[950]).text_size(T.sm).font_semibold().cursor_pointer().shadow_sm()
-                .hover((st) => st.opacity(0.9)).on_click((_e, cx) => { cx.stop_propagation(); this.runAssistant(a, "dylan").then(() => cx.notify()); }).child("▶").child("Run now"))
-            .child(div().id(`as-chat-${a.name}`).size(32).flex_none().rounded(R.md).border(1).border_color(O.input).flex().items_center().justify_center()
-              .when(Boolean(lastChat), (el) => el.cursor_pointer().hover((st) => st.bg(O.hover))
-                .on_click((_e, cx) => { cx.stop_propagation(); this.popChat({ addr: lastChat.addr, role: "assistant", who: asName(a), robot: a.character, ticket: a.title, project: null }); }))
-              .when(!lastChat, (el) => el.opacity(0.4)).tooltip(lastChat ? "Open its chat" : "No run open")
-              .child(svg("mods/pipeline-board/icons/chat.svg").size(15).text_color(O.fg))))
-          .child(v_flex().gap(6)
-            .child(div().text_size(T.sm).font_semibold().text_color(O.fg).child("About"))
-            .child(div().h(63).overflow_hidden().text_size(T.sm).line_height(1.5).text_color(O.mutedFg).child(a.about ?? ""))
-            .child(div().text_size(T.xs).text_color(O.passive).child(a.when ?? "")))
-          .child(div().flex_1())
-          .child(h_flex().child(stat(runs.length, "Runs")).child(stat(drafted, "Drafted")).child(stat(lastLabel, r?.status ? `Last · ${r.status}` : "Last run"))))
-        .child(avatar);
-    }
-  }
-
-  // The Assistants page: each work bot as its character; a click opens its page.
-  assistantsView() {
-    const list = this.assistants ?? [];
-    const open = list.find((a) => a.name === this.asOpen) ?? null;
-    const tint = JOB_COLOR.assistant;
-    const W = AS_CARD.w, H = AS_CARD.h;
-    // The details slide in from the right: drawn offset and clear, then (a tick later) eased into place.
-    if (open && this.asSlidFor !== open.name) {
-      this.asSlidFor = open.name;
-      this.asSlid = false;
-      this.asSlideT = this.renderCx?.timer.after(16, (cx) => { this.asSlid = true; cx.notify(); });
-    }
-    // The cards in a grid (they reflow when the side panel is open).
-    const grid = v_flex().flex_1().min_w(0).h_full().min_h(0).gap(14).overflow_y_scrollbar().pb(16)
-      // Today's standup draft, until it's marked sent: open the thread, copy it, or mark it sent.
-      .children(this.standupCard())
-      .when(!list.length, (el) => el.child(ui.emptyState("as-none", "No assistants yet", "Add one to pipeline/assistants.json with its skill in skills/.")))
-      .child(h_flex().flex_wrap().gap(14).items_start()
-      .children(list.map((a) => this.assistantCard(a, { selected: open?.name === a.name })))
-      // A new one: a Claude session that asks what it should do and sets it up.
-      .child(v_flex().id("as-new").w(W).h(H).flex_none().rounded(22).border(2).border_dashed().border_color(O.fg + "26")
-        .items_center().justify_center().gap(8).cursor_pointer().hover((st) => st.border_color(tint + "99").bg(tint + "0d"))
-        .on_click((_e, cx) => this.newAssistant(cx))
-        .child(div().size(44).rounded_full().bg(tint + "26").flex().items_center().justify_center().text_size(24).text_color(tint).child("+"))
-        .child(div().text_size(T.md).font_semibold().text_color(O.fg).child(this.asMaking ? "Starting…" : "New assistant"))
-        .child(div().max_w(320).text_center().text_size(T.sm).text_color(O.mutedFg)
-          .child("Claude asks what it should do and when it runs, then sets it up."))));
-    const narrow = this.narrow();
-    return h_flex().flex_1().min_h(0).items_start().gap(14).px(narrow ? 12 : 20).pt(16)
-      .when(!(narrow && open), (el) => el.child(grid))
-      // The side panel: the open bot's result and runs, sliding in from the right; × shuts it.
-      .when(Boolean(open), (el) => el.child(v_flex().id("as-side").relative().when(narrow, (e2) => e2.flex_1()).when(!narrow, (e2) => e2.w(520).flex_none()).min_w(0).h_full().pb(16)
-        .left(this.asSlid ? 0 : 48).opacity(this.asSlid ? 1 : 0)
-        .transition("left", { duration: 240, easing: "ease-out" }).transition("opacity", { duration: 200, easing: "ease-out" })
-        .child(this.assistantPage(open))))
-;
-  }
-
-  // Shutting the side panel: it slides back out, then goes.
-  closeAs(cx) {
-    this.asSlid = false;
-    cx.notify();
-    this.asCloseT = cx.timer.after(240, (cx) => { this.asOpen = null; this.asSlidFor = null; cx.notify(); });
-  }
-
-  // New assistant: a Claude session in herdr_setup (named like the chats page's, so it opens there)
-  // that interviews Dylan and adds the assistant: pipeline/assistants.json and its skill in skills/.
-  newAssistant(cx) {
-    if (this.asMaking) return;
-    this.asMaking = true;
-    cx.notify();
-    cx.spawn(async (cx) => {
-      const id = ((await exec("uuidgen", []).catch(() => null))?.stdout ?? "").trim().toLowerCase();
-      const repo = `${home()}/Documents/projects/herdr_setup`;
-      const prompt = "Let's make a new work assistant for the Hive board's Assistants page. Ask me, one question at a time: what it should do, "
-        + "and when it should run (schedule, or only when I press Run now). The board calls it \"<title> Bot\" (Standup Bot); pick a character for its face yourself. "
-        + "Then add it to pipeline/assistants.json (follow its _doc and the standup entry) and write its skill in skills/<name>/SKILL.md, "
-        + "modelled on skills/standup. Show me the entry and the skill before you finish.";
-      const shell = ["zsh", "-lic", 'exec "$@"', "zsh"];
-      const r = id ? await exec("hc", ["run", "--bg", "--json", "--outlive-parent", "--name", `claude-${id.slice(0, 8)}`, "--cwd", repo, ...shell, "claude", "--session-id", id, prompt])
-        .catch(() => null) : null;
-      this.asMaking = false;
-      let ok = false;
-      try { ok = Boolean(JSON.parse(r?.stdout ?? "{}").address); } catch {}
-      if (ok) { openSession({ id, title: "New assistant", cwd: repo }); setShared("pipeline.goScope", { scope: "agents", page: "running", at: Date.now() }); }
-      else notify({ title: "Couldn't start it", body: String(r?.stderr ?? "hc run failed").trim().slice(0, 200), level: "error" });
-      cx.notify();
-    });
-  }
-
-  // One assistant: who it is, when it runs, Run now, and its runs (newest first) with their results.
-  assistantPage(a) {
-    const live = terminals().filter((x) => x.state === "live");
-    const liveAddr = new Set(live.map((x) => x.address));
-    const runs = this.asRuns?.[a.name] ?? [];
-    const chat = (addr) => this.popChat({ addr, role: "assistant", who: asName(a), robot: a.character, ticket: a.title, project: null });
-    // A bento page: its profile card on the left; on the right the picked run's result (today's draft,
-    // say) with what you can do with it, and every run as a compact row (a click shows it above).
-    const sel = runs.find((x) => x.started === this.asRunSel?.[a.name]) ?? runs[0];
-    const statusOf = (x) => (x.addr && liveAddr.has(x.addr) && !x.result ? "running" : x.result?.status ?? (x.error ? "error" : "ended"));
-    const colorOf = (st) => (st === "running" ? O.working : st === "drafted" ? O.ready : st === "error" ? O.needs : O.passive);
-    const when = (x) => new Date(x.started).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-    const panel = (id) => v_flex().id(id).rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).shadow_sm().overflow_hidden();
-    const head = (title, right = null) => h_flex().flex_none().h(48).px(16).gap(8).items_center().border_b(1).border_color(O.border)
-      .child(div().flex_1().text_size(T.base).font_semibold().text_color(O.fg).child(title)).when(Boolean(right), (el) => el.child(right));
-    const st = sel ? statusOf(sel) : null, r = sel?.result, alive = sel?.addr && liveAddr.has(sel.addr);
-    const close = div().id("as-close").size(28).flex_none().rounded_full().flex().items_center().justify_center().cursor_pointer()
-      .text_color(O.mutedFg).hover((h) => h.bg(O.hover).text_color(O.fg)).tooltip("Close")
-      .on_click((_e, cx) => this.closeAs(cx)).child(svg("mods/workspace-chrome/x.svg").size(14));
-    const result = panel("as-result").flex_1().min_h(0)
-      .child(head(`${asName(a)} · Result`, h_flex().gap(10).items_center().when(Boolean(sel), (el) => el.child(h_flex().gap(6).items_center()
-        .child(div().size(7).rounded_full().bg(colorOf(st))).child(div().text_size(T.sm).text_color(colorOf(st)).child(st))
-        .child(div().text_size(T.sm).text_color(O.passive).child(`· ${when(sel)}`)))).child(close)))
-      .child(!sel ? div().flex_1().flex().items_center().justify_center().p(24).text_size(T.sm).text_color(O.mutedFg).child(`No runs yet. ${a.when ?? ""}, or Run now.`)
-        : v_flex().flex_1().min_h(0).p(16).gap(12)
-          .child(div().flex_1().min_h(0).overflow_y_scrollbar()
-            .child(r?.text ? div().max_w(760).text_size(T.base).line_height(1.6).text_color(O.fg).child(r.text)
-              : div().text_size(T.sm).text_color(sel.error ? O.failed : O.mutedFg).child(sel.error ?? (st === "running" ? "Working on it…" : "This run left no result."))))
-          .when(Boolean(r?.since), (el) => el.child(div().text_size(T.xs).text_color(O.passive).child(`Covers since ${new Date(r.since).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}`)))
-          .child(h_flex().flex_none().gap(8)
-            .when(Boolean(r?.text), (el) => el.child(ui.button("asr-copy", "Copy", { variant: "default", size: "sm", onClick: () => exec("zsh", ["-c", `printf %s ${JSON.stringify(r.text)} | pbcopy`]) })))
-            .when(Boolean(r?.thread), (el) => el.child(ui.button("asr-thread", "Open thread", { variant: "outline", size: "sm", onClick: () => exec("open", [r.thread]) })))
-            .when(Boolean(alive), (el) => el.child(ui.button("asr-chat", "Open chat", { variant: "outline", size: "sm", onClick: () => chat(sel.addr) })))));
-    const list = panel("as-runs").flex_none().max_h(300)
-      .child(head(`Runs · ${runs.length}`))
-      .child(v_flex().min_h(0).p(6).gap(2).overflow_y_scrollbar()
-        .when(!runs.length, (el) => el.child(div().p(12).text_size(T.sm).text_color(O.mutedFg).child("Nothing yet.")))
-        .children(runs.map((x, i) => {
-          const on = x === sel, xs = statusOf(x);
-          return h_flex().id(`asr-${i}`).flex_none().h(40).px(10).gap(10).items_center().rounded(R.md).cursor_pointer()
-            .when(on, (el) => el.bg(O.fg + "14")).when(!on, (el) => el.hover((h) => h.bg(O.hover)))
-            .on_click((_e, cx) => { this.asRunSel = { ...(this.asRunSel ?? {}), [a.name]: x.started }; cx.notify(); })
-            .child(div().size(8).flex_none().rounded_full().bg(colorOf(xs)))
-            .child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(O.fg).child(when(x)))
-            .child(div().flex_none().text_size(T.xs).text_color(O.passive).child(x.by === "dylan" ? "by you" : x.by === "schedule" ? "scheduled" : ""))
-            .child(div().w(64).flex_none().text_size(T.xs).text_color(colorOf(xs)).child(xs));
-        })));
-    const narrow = this.narrow();
-    return v_flex().flex_1().min_h(0).h_full().gap(14).child(result).child(list);
-  }
-
-  // Today's standup draft, on the Assistants page: the text, copy, and the thread to send it in.
-  standupCard() {
-    const s = this.standup, today = ymd();
-    if (!s || s.date !== today || s.status !== "drafted") return [];
-    let done = null;
-    try { done = localStorage.getItem("standupDone"); } catch {}
-    if (done === today) return [];
-    return [ui.card("standup").p(16).gap(10).border_l(3).border_color(JOB_COLOR.shepherd)
-      .child(h_flex().gap(8).items_center()
-        .child(ui.cardTitle("Your standup is drafted"))
-        .child(div().text_size(T.xs).text_color(O.mutedFg).child("a Slack draft in today's #platform thread: open it and send"))
-        .child(div().flex_1())
-        .when(Boolean(s.thread), (el) => el.child(ui.button("su-open", "Open thread", { variant: "default", size: "xs", onClick: () => exec("open", [s.thread]) })))
-        .child(ui.button("su-copy", "Copy", { variant: "outline", size: "xs", onClick: () => exec("zsh", ["-c", `printf %s ${JSON.stringify(s.text)} | pbcopy`]) }))
-        .child(ui.button("su-done", "Sent", { variant: "ghost", size: "xs", onClick: (cx) => { try { localStorage.setItem("standupDone", today); } catch {} cx.notify(); } })))
-      .child(div().max_w(860).text_size(T.base).line_height(1.55).font_family(MONO).child(s.text))];
-  }
-
   reload(cx) {
     cx.spawn(async (cx) => { await this.load(); cx.notify(); });
   }
@@ -860,7 +595,8 @@ export default class PipelineBoard extends View {
       const plan = this.plans[name];
       if (plan?.needs) alerts.push({ key: `hive:${name}@${plan.needs.at}`, title: `${plan.queen ?? "Queen"} needs you`, body: `${name}: ${plan.needs.text}`, view: "needs" });
     }
-    for (const n of sessionNeeds()) alerts.push({ key: `sess:${n.id}@${n.at}`, title: `${n.title ?? "A Claude session"} needs you`, body: n.text, addr: n.addr ?? null, view: "needs" });
+    // One per chat, not per question: a chat asking three in a row is still one thing waiting.
+    for (const n of sessionNeeds()) alerts.push({ key: `sess:${n.id}`, sess: n.id, title: `${n.title ?? "A Claude session"} needs you`, body: n.text, addr: n.addr ?? null, view: "needs" });
     const statusOf = new Map([...terminals().map((k) => [k.address, k.status]), ...agents().map((a) => [a.address, a.status])]);
     const live = liveBots();
     for (const t of this.tickets) for (const [role, addr] of Object.entries(t.agents ?? {})) {
@@ -886,17 +622,22 @@ export default class PipelineBoard extends View {
         body: `${t.title ?? ""}${holds}${t.note ? ` · ${t.note}` : ""}${bot}`.slice(0, 240), view: "board", every: STUCK_REMIND_MS });
     }
     const away = !herdrWindow()?.active;
+    // What you're looking at right now (an open chat, a bot's chat in the centre) never pings you.
+    const center = shared("pipeline.center")?.agent;
+    const viewing = { sess: shared("pipeline.sessSel"), addr: findNode(herdrLayout(), STACK)?.active === "agent" ? center?.addr : null };
+    let fresh = null;
     for (const a of alerts) {
       open.add(a.key);
       if (seen[a.key] && now - seen[a.key] < (a.every ?? REMIND_MS)) continue;
       const again = Boolean(seen[a.key]);
       seen[a.key] = now;
+      if ((a.sess && a.sess === viewing.sess) || (a.addr && a.addr === viewing.addr)) continue;
       const title = `${a.title}${again ? " (still)" : ""}`;
-      notify({ title, body: a.body, level: "warning", timeout: 60000,
-        action: a.addr ? { name: "agent.focus", args: { terminal: a.addr } } : { name: "layout.select", args: { stack: "work-stack", child: "board" } } });
-      playSound("blocked");
+      // No toast in Herdr (they stacked up at the bottom): the top bar's "need you" pill glows, and the sound.
+      fresh = { title, at: now };
       if (away) exec("osascript", ["-e", `display notification ${JSON.stringify(a.body)} with title ${JSON.stringify(title)} sound name "Glass"`]);
     }
+    if (fresh) { playSound("blocked"); setShared("pipeline.needPing", fresh); }
     for (const k of Object.keys(seen)) if (!open.has(k)) delete seen[k];
     try { localStorage.setItem("announced", JSON.stringify(seen)); } catch {}
   }
@@ -1037,7 +778,16 @@ export default class PipelineBoard extends View {
       // The right panel's button, at the bar's right end (its unread count on it): shut it, or open it again.
       .when(props()?.where === "title", (el) => {
         const docked = dockOpen(), unseen = shared("pipeline.showsUnseen") ?? 0;
-        return el.child(div().flex_1().min_w(8)).child(div().id("top-dock").relative().size(28).flex_none().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
+        // Waiting on you: a red pill (only while something is), glowing for a few seconds when something new arrives.
+        const waiting = ((shared("pipeline.side") ?? {}).needCount ?? 0) + sessionNeeds().length;
+        const ping = shared("pipeline.needPing"), glow = Boolean(ping && Date.now() - ping.at < 6000);
+        const pill = waiting > 0 ? h_flex().id("top-needs").h(26).px(10).gap(6).flex_none().items_center().rounded_full().cursor_pointer()
+          .bg(O.needs + (glow ? "" : "26")).border(1).border_color(O.needs + (glow ? "" : "66"))
+          .hover((st) => st.bg(O.needs + "40")).tooltip(glow ? ping.title : "Open Needs you")
+          .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); setShared("pipeline.goScope", { scope: "needs", page: "needs", at: Date.now() }); cx.notify(); })
+          .child(div().size(7).rounded_full().bg(glow ? "#ffffff" : O.needs))
+          .child(div().text_size(T.sm).font_semibold().text_color(glow ? "#ffffff" : O.needs).child(`${waiting} need${waiting === 1 ? "s" : ""} you`)) : null;
+        return el.child(div().flex_1().min_w(8)).when(Boolean(pill), (e2) => e2.child(pill).child(div().w(6).flex_none())).child(div().id("top-dock").relative().size(28).flex_none().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
           .hover((st) => st.bg(O.fg + "12")).tooltip(docked ? "Close the right panel (])" : "Open the right panel (])")
           .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); run("layout.toggle", { id: "dock" }); cx.notify(); })
           .child(svg("mods/workspace-chrome/panel-right.svg").size(16).text_color(docked ? O.fg : O.fg + "b3"))
@@ -1416,7 +1166,7 @@ export default class PipelineBoard extends View {
       .when(Boolean(right), (el) => el.child(right));
     // Each place's colour: its background's tint (Tickets → the All-tickets board, Projects → the open
     // project's). Its selection squiggles and icons take it.
-    const tintOf = (key) => BACKDROP_TINT[this.backdropOf(key === "tickets" ? "board" : key === "home" ? "home" : key === "needs" ? "needs"
+    const tintOf = (key) => BACKDROP_TINT[this.backdropOf(key === "tickets" ? "board" : key === "needs" ? "needs"
       : key === "projects" ? (names.includes(scope) ? scope : "projects") : key)] ?? O.fg;
     // Icons stay neutral; only the selected row's takes its place's colour (sub does that).
     const ico = (path) => svg(`mods/${path}.svg`).size(15).flex_none().text_color(O.fg + "b3");
@@ -1701,7 +1451,6 @@ export default class PipelineBoard extends View {
   // which scope Needs you is filtered to ("pipeline.needsScope").
   scopeOf() {
     const v = this.currentView(), names = this.hiveNames();
-    if (v === "home") return "home";
     if (v === "needs") return "needs";
     if (v === "settings") return "settings";
     if (v === "projects") return "projects";
@@ -1714,7 +1463,6 @@ export default class PipelineBoard extends View {
 
   pageOf() {
     const v = this.currentView();
-    if (v === "home") return "inbox";
     if (v === "needs") return "needs";
     if (v === "settings") return "settings";
     if (v === "projects") return "projects";
@@ -1739,105 +1487,10 @@ export default class PipelineBoard extends View {
   }
 
   // Shows `page` in `scope`; a page the scope doesn't have falls back to its Board.
-  // Recent (the top bar): what's on screen right now, as a recent entry. A chat in the centre, a chat on
-  // the Chats page, a PR on Reviews, else the place and page you're on. (Tickets are recorded as they open.)
-  currentRecent() {
-    const center = shared("pipeline.center");
-    if (findNode(herdrLayout(), STACK)?.active === "agent" && center?.agent) {
-      const a = center.agent;
-      return { key: `agent:${a.key ?? a.addr}`, kind: "chat", title: a.who ?? "Chat", icon: "pipeline-board/icons/chat", open: { agent: a } };
-    }
-    const scope = this.scopeOf(), page = this.pageOf();
-    if (scope === "agents" && shared("pipeline.sessSel")) {
-      const id = shared("pipeline.sessSel");
-      const s = [...(shared("pipeline.sessOpen") ?? []), ...(shared("pipeline.sessions") ?? [])].find((x) => x.id === id);
-      const title = (shared("pipeline.sessTitles") ?? {})[id] ?? s?.title ?? "Chat";
-      return { key: `session:${id}`, kind: "chat", title, icon: "pipeline-board/icons/chat", open: { session: { id, title } } };
-    }
-    if (scope === "prs" && shared("pipeline.prSel")) {
-      const pr = (shared("pipeline.deskPrs") ?? []).find((x) => x.id === shared("pipeline.prSel"));
-      if (pr) return { key: `pr:${pr.id}`, kind: "pr", title: pr.title, icon: "pr-review/icons/pr", open: { pr: pr.id } };
-    }
-    const ICON = { needs: "pr-review/icons/status-review", prs: "pr-review/icons/pr", projects: "pr-review/icons/project", agents: "pipeline-board/icons/chat",
-      settings: "workspace-chrome/settings" };
-    const proj = this.hiveNames().includes(scope);
-    const title = scope === "all" && page === "assistants" ? "Assistants" : scope === "all" && page === "bots" ? "Agents"
-      : proj && page !== "overview" && page !== "board" ? `${this.scopeName(scope)} · ${(PROJECT_PAGES.find(([k]) => k === page) ?? [0, page])[1]}` : this.scopeName(scope);
-    const icon = scope === "all" ? (page === "assistants" || page === "bots" ? "pipeline-board/icons/bot" : "pipeline-board/icons/ticket") : ICON[scope] ?? "pr-review/icons/project";
-    return { key: `place:${scope}:${page}`, kind: "place", title, icon, open: { place: { scope, page } } };
-  }
-  // A recent entry's colour: its place's tint, as the nav uses (a chat → Chats, a ticket → My issues, a PR → Reviews).
-  recentTint(e) {
-    const o = e.open ?? {};
-    const key = o.place ? (o.place.scope === "all" ? (o.place.page === "assistants" ? "assistants" : "board") : o.place.scope)
-      : o.ticket ? "board" : o.pr ? "prs" : "agents";
-    return key === "settings" ? O.fg : BACKDROP_TINT[this.backdropOf(key)] ?? O.fg;
-  }
-  trackRecent() {
-    try { const e = this.currentRecent(); remember(e); navRecord(e); } catch {}
-  }
-  // The chips: newest first; the one you're on is lit. A click reopens it; × (on hover) drops it.
-  // Dragging a chip: press, move 5px, and a line shows where it lands; let go to drop it there.
-  endChipDrag(cx) {
-    const d = this.rcDrag;
-    this.rcDrag = null;
-    if (!d?.moving) return;
-    this.rcDragJust = true;
-    this.rcDragT = cx.timer.after(60, () => { this.rcDragJust = false; });
-    if (d.over && d.over !== d.key) moveRecent(d.key, d.over, d.after);
-    cx.notify();
-  }
-  recentChips() {
-    const list = recentList(), cur = recentCurrent(), d = this.rcDrag;
-    const line = (key, after) => (d?.moving && d.over === key && d.after === after && d.key !== key
-      ? div().w(2).h(20).flex_none().rounded_full().bg(O.fg + "cc") : null);
-    return list.flatMap((e, i) => {
-      const on = e.key === cur;
-      const tint = this.recentTint(e), sz = this.rcSz;
-      // The one you're on looks like the nav's selected row: its place's colour as a soft box, a still
-      // wavy outline (gentler, for the smaller chip) and a coloured icon. The others just hover.
-      const chip = h_flex().id(`rc-${i}`).relative().flex_shrink(1).min_w(0).max_w(200).h(28).pl(10).pr(5).gap(7).items_center().rounded(R.md).cursor_pointer()
-        .text_size(T.sm).text_color(on ? O.fg : O.fg + "a6")
-        .when(on, (el) => el.bg(tint + "1f").on_size_change((size, cx) => {
-          const o = this.rcSz;
-          if (!o || Math.abs(o.w - size.width) > 0.5 || Math.abs(o.h - size.height) > 0.5) { this.rcSz = { w: size.width, h: size.height }; cx.notify(); }
-        }))
-        .when(on && Boolean(sz), (el) => el.child(wavyOutline(sz.w, sz.h, tint + "d9", { r: 7, inset: 1.5, amp: 0.8, period: 8 })))
-        .when(!on, (el) => el.hover((st) => st.bg(O.fg + "12").text_color(O.fg)))
-        .tooltip(e.title)
-        .when(d?.moving && d.key === e.key, (el) => el.opacity(0.4))
-        // Pressing doesn't drag the window: it may start a chip drag; a click (no drag) reopens it.
-        .on_mouse_down("left", (ev, cx) => { cx.stop_propagation(); this.rcDrag = { key: e.key, x0: ev.position.x, moving: false, over: null, after: false }; })
-        .on_mouse_move((ev, cx) => {
-          const dr = this.rcDrag;
-          if (!dr) return;
-          if (!dr.moving && Math.abs(ev.position.x - dr.x0) < 5) return;
-          const after = (ev.local_position?.x ?? 0) > (ev.bounds?.width ?? 0) / 2;
-          if (dr.moving && dr.over === e.key && dr.after === after) return;
-          dr.moving = true; dr.over = e.key; dr.after = after;
-          cx.notify();
-        })
-        .on_click((_e, cx) => { if (this.rcDragJust || this.rcDrag?.moving) return; if (!on) reopen(e); cx.notify(); })
-        .child(svg(`mods/${e.icon}.svg`).size(14).flex_none().text_color(on ? tint : O.fg + "99"))
-        .child(div().flex_1().min_w(0).truncate().child(e.title))
-        // The tab you're on closes too (as ctrl-W: you land on the one to its left).
-        .when(on, (el) => el.child(div().id("rc-close").size(18).flex_none().rounded(R.sm).flex().items_center().justify_center()
-          .text_color(O.fg + "80").hover((st) => st.bg(O.fg + "1f").text_color(O.fg)).tooltip("Close tab (ctrl-W)")
-          .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); closeCurrent(); cx.notify(); })
-          .on_click((_e, cx) => cx.stop_propagation())
-          .child("×")))
-        .when(!on, (el) => el.child(div().id(`rcx-${i}`).size(18).flex_none().rounded(R.sm).flex().items_center().justify_center()
-          .text_color(O.fg + "80").hover((st) => st.bg(O.fg + "1f").text_color(O.fg))
-          .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); forget(e.key); cx.notify(); })
-          .on_click((_e, cx) => cx.stop_propagation())
-          .child("×")));
-      return [line(e.key, false), chip, line(e.key, true)].filter(Boolean);
-    });
-  }
-
   go(scope, page) {
     // Home: Dylan's own inbox (desk), outside the boards.
-    if (scope === "home") { this.islandMenu = null; return this.pickTab("home"); }
+    // (The old Inbox: anything still asking for it lands on Needs you.)
+    if (scope === "home") return this.go("needs", "needs");
     // Needs you: everything waiting on Dylan, every board's bots and any Claude session.
     if (scope === "needs") { this.islandMenu = null; return this.pickTab("needs"); }
     if (scope === "settings") { this.islandMenu = null; return this.pickTab("settings"); }
@@ -1897,7 +1550,7 @@ export default class PipelineBoard extends View {
 
   island(cards, needCount, side) {
     // Agents and the Inbox have no bottom bar (the nav and the session are all it needs).
-    if (this.scopeOf() === "agents" || this.scopeOf() === "home" || this.scopeOf() === "needs") return div();
+    if (this.scopeOf() === "agents" || this.scopeOf() === "needs") return div();
     const view = this.currentView();
     const names = this.hiveNames();
     // Where we are: which board (scope) and what's showing in it (page). See go().
@@ -1908,38 +1561,6 @@ export default class PipelineBoard extends View {
     // The backdrop's key for this board; a project highlights Projects in the menu.
     const scopeKey = scope === "all" ? "board" : this.hiveNames().includes(scope) || scope === "unsorted" ? "projects" : scope;
     const onBoard = true;
-    const glyph = (path, color) => svg(path).size(16).flex_none().text_color(color);
-    const TAB_W = { needs: 124, board: 96 };
-    const PAGE_W = 104;
-    // Each page's icon (the same set the sidebar and ticket window use).
-    const PAGE_ICON = { needs: "pr-review/icons/status-review", board: "pipeline-board/icons/board", overview: "pr-review/icons/project",
-      agents: "pipeline-board/icons/bot", prs: "pr-review/icons/pr", releases: "pr-review/icons/version", docs: "workspace-chrome/file-text",
-      bots: "pipeline-board/icons/bot", assistants: "pipeline-board/icons/bot" };
-    const tab = (id, icon, label, count) => {
-      const on = page === id;
-      return h_flex().id(`isl-${id}`).w(TAB_W[id]).h(36).gap(8).items_center().justify_center().rounded(R.md).cursor_pointer().relative()
-        .when(on, (el) => el.text_color(O.fg))
-        .when(!on, (el) => el.text_color(O.mutedFg).hover((s) => s.bg(O.hover).text_color(O.fg)))
-        .on_click((_e, cx) => { cx.stop_propagation(); this.go(scope, id); cx.notify(); })
-        .child(div().relative().flex_none().child(glyph(`mods/pr-review/icons/${icon}.svg`, on ? O.fg : O.mutedFg))
-          .when(Boolean(count), (el) => el.child(div().absolute().top(-3).right(-4).child(ui.dot(O.needs, 7)))))
-        .child(div().text_size(T.base).font_medium().child(label))
-        .when(Boolean(count), (el) => el.tooltip(`${count} waiting on you`));
-    };
-    // The context bar's tabs: a project's pages, styled like the main tabs (the still squiggle under the active one).
-    const pageTab = (key, label) => {
-      const on = page === key;
-      return h_flex().id(`isl-p-${key}`).relative().w(PAGE_W).h(32).gap(6).items_center().justify_center().rounded(R.md).cursor_pointer()
-        .when(on, (el) => el.text_color(O.fg))
-        .when(!on, (el) => el.text_color(O.mutedFg).hover((st) => st.bg(O.hover).text_color(O.fg)))
-        .on_click((_e, cx) => { cx.stop_propagation(); this.go(scope, key); cx.notify(); })
-        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.sideAsk = { kind: "page", scope, page: key, label }; this.islandMenu = "side"; cx.notify(); })
-        .when(Boolean(PAGE_ICON[key]), (el) => el.child(div().relative().flex_none()
-          .child(svg(`mods/${PAGE_ICON[key]}.svg`).size(14).text_color(on ? O.fg : O.mutedFg))
-          .when(key === "needs" && scopedNeeds > 0, (e2) => e2.child(div().absolute().top(-3).right(-4).child(ui.dot(O.needs, 6))))))
-        .child(div().text_size(T.sm).font_medium().child(label))
-        .when(key === "needs" && scopedNeeds > 0, (el) => el.tooltip(`${scopedNeeds} waiting on you`));
-    };
     const PLACE_ICON = { prs: "pr-review/icons/pr", home: "pipeline-board/icons/inbox", board: "pipeline-board/icons/ticket", projects: "pr-review/icons/project", agents: "pipeline-board/icons/chat" };
     const thumb = (board, w = 44, h = 28) => {
       const bd = this.backdropOf(board);
@@ -1975,7 +1596,6 @@ export default class PipelineBoard extends View {
       .when(Boolean(swatches), (el) => el.child(swatches));
     // The board list drops down from the page's header (see viewHead and boardsDrop), not from here.
     this.boardsPanel = panel;
-    const showsLists = page === "board";
     const boardCards = view === "board" ? cards : view === "unsorted" ? cards.filter((c) => !c.project) : cards.filter((c) => c.project === view);
     const msKeys = this.msKeys(boardCards);
     const msName = (k) => (k ? (k === "none" ? "No milestone" : k) : "All milestones");
@@ -2061,65 +1681,6 @@ export default class PipelineBoard extends View {
           .child(div().truncate().text_size(T.base).font_medium().text_color(JOB_COLOR[a.role] ?? O.fg).child(NAME(a)))
           .child(div().truncate().text_size(T.xs).text_color(O.mutedFg).child(`${JOB(a.role)}${a.ticket ? ` · ${a.ticket}` : a.project ? ` · ${a.project.split(":")[0]}` : ""}`)))
         .child(ui.dot(a.status === "blocked" ? O.needs : a.status === "error" ? O.failed : a.status === "working" ? O.working : O.passive, 7))));
-    const hidden = hiveHidden();
-    const sidebarBtn = div().id("isl-sidebar").size(36).flex_none().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
-      .text_color(hidden ? O.fg : O.mutedFg).hover((st) => st.bg(O.hover).text_color(O.fg)).tooltip(hidden ? "Show the sidebar (⌘\\)" : "Close the sidebar (⌘\\)")
-      .on_click((_e, cx) => { cx.stop_propagation(); this.islandMenu = null; toggleHive(); this.renderCx?.timer.after(50, (cx) => cx.notify()); })
-      .child(svg("mods/workspace-chrome/panel-left.svg").size(16));
-    // The main bar: the same buttons on every page.
-    // The chat dock's button (right end of the page bar): closes the chat, or reopens the last one.
-    const docked = dockOpen();
-    const unseen = shared("pipeline.showsUnseen") ?? 0;
-    const lastChat = shared("pipeline.lastChat");
-    const dockBtn = div().id("isl-dock").relative().size(36).flex_none().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
-      .text_color(docked ? O.fg : O.mutedFg).hover((st) => st.bg(O.hover).text_color(O.fg))
-      .tooltip(docked ? "Close the right panel" : "Open the right panel (right-click: choose what)")
-      .on_click((_e, cx) => {
-        cx.stop_propagation();
-        this.islandMenu = null;
-        if (docked) this.closeDock();
-        else this.reopenRight();
-        this.renderCx?.timer.after(80, (cx) => cx.notify());
-        cx.notify();
-      })
-      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.islandMenu = "pick-right"; cx.notify(); })
-      .child(svg("mods/workspace-chrome/panel-right.svg").size(16))
-      .when(unseen > 0, (el) => el.child(div().absolute().top(2).right(2).min_w(14).h(14).px(3).rounded_full().bg(O.needs).flex().items_center().justify_center()
-        .text_size(9).font_semibold().text_color("#ffffff").child(String(unseen))));
-    // The top bar: this page's own extras (Board: its filters), centred; only drawn when there are some.
-    const extras = [];
-    const bview = this.boardViewOf(scope);
-    // How the board shows: one "View" dropdown (Kanban by default), its options in the menu below.
-    if (this.boardViews(scope).length > 1) extras.push(dropdown("view", `View: ${BOARD_VIEWS[bview][0]}`, BOARD_VIEWS[bview][1]));
-    // Milestone on every view; Sort where there's an order (not the graph).
-    const filters = [];
-    if (msKeys.length > 1 || this.msFilter) filters.push(dropdown("ms", msName(this.msFilter)));
-    if (bview === "kanban" || bview === "list") filters.push(dropdown("sort", `Sort: ${(SORTS.find(([k]) => k === (this.sortBy ?? "priority")) ?? SORTS[0])[1]}`));
-    if (filters.length && extras.length) extras.push(sep());
-    extras.push(...filters);
-    const filterBar = h_flex().id("island").p(6).gap(2).items_center().rounded(R.lg).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg().children(extras);
-    // On Agents: the type filter, the same as the header's.
-    const typeBar = page === "agents" || page === "bots"
-      ? h_flex().id("island").p(6).gap(2).items_center().rounded(R.lg).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg()
-        .child(dropdown("atype", `Type: ${this.agentTypeName()}`))
-      : null;
-    const bar = showsLists ? filterBar : typeBar;
-    // The page bar, kept short: Needs you and Board, plus the page you're on when it's another one
-    // (every page is in the header's page dropdown). The sidebar's button | the pages | the chat's button.
-    const others = onProject ? PROJECT_PAGES : scope === "all" ? ALL_PAGES : [];
-    const pages = scope === "prs" ? [["review", `To review${prItems(this).length ? ` ${prItems(this).length}` : ""}`]] : scope === "projects" ? [["projects", "Projects"]] : scope === "agents" ? [["running", "Agents"]] : scope === "home" ? [["inbox", `Inbox${this.desk?.items?.length ? ` ${this.desk.items.length}` : ""}`]] : [["needs", "Needs you"], ["board", "Board"], ...others.filter(([k]) => k === page)];
-    const at = pages.findIndex(([k]) => k === page);
-    const context = h_flex().id("island-context").p(4).gap(2).items_center().rounded(R.lg).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg()
-      .child(sidebarBtn).child(sep())
-      .child(h_flex().relative().gap(1).items_center().px(4)
-        // The selected page's box: one rounded box with a still wavy outline that slides to it.
-        .when(at >= 0, (el) => el.child(div().id("isl-sel").absolute().top(0).left(4 + at * (PAGE_W + 1)).w(PAGE_W).h(32).rounded(R.md).bg(O.muted)
-          .transition("left", { duration: 260, easing: "ease-out" })
-          .child(wavyOutline(PAGE_W, 32, "#ffffff8c", { r: 9, inset: 1.5, amp: 1.2, period: 10 }))))
-        .children(pages.map(([k, l]) => pageTab(k, l))))
-      .child(sep())
-      .child(dockBtn);
-    // "Open on left / right" for what was right-clicked.
     const ask = this.sideAsk;
     const sideItem = (side, text) => h_flex().id(`isl-side-${side}`).h(34).px(10).gap(8).items_center().rounded(R.md).cursor_pointer().hover((st) => st.bg(O.hover))
       .on_click((_e, cx) => { cx.stop_propagation(); this.islandMenu = null; const { label: _l, ...view } = ask; this.openSide(side, view); cx.notify(); })
@@ -2157,7 +1718,7 @@ export default class PipelineBoard extends View {
     // (a frame later) moved up and faded in. Going away, it sinks and fades out before it's dropped.
     this.risen ??= {};
     this.riseTimers ??= {};
-    const present = { bar: Boolean(bar), menu: Boolean(openMenu) };
+    const present = { menu: Boolean(openMenu) };
     const menuKey = openMenu ? this.islandMenu : this.leavingMenu;
     const stage = (key, here) => {
       const was = this.risen[key];
@@ -2676,21 +2237,6 @@ export default class PipelineBoard extends View {
   narrow() { return this.cw() < 720; }
   tiny() { return this.cw() < 480; }
 
-  // Needs you with nothing waiting: the sleeping ram, a still squiggle under it, and what's going on
-  // meanwhile.
-  allClear() {
-    const scope = this.scopeOf();
-    const agents = (shared("pipeline.side")?.agents ?? []).filter((a) => a.role !== "shepherd" && (scope === "all" || scope === "needs" || a.project === scope));
-    const working = agents.filter((a) => a.status === "working").length;
-    // The sleeping ram (hive/all-clear.png) and the words, filling the page's big box.
-    return v_flex().id("all-clear").flex_1().min_h(0).items_center().justify_center().gap(8).px(28).py(24)
-      .child(image("mods/pipeline-board/hive/all-clear.png").w(this.narrow() ? 220 : 300).h(this.narrow() ? 133 : 182))
-      .child(div().text_size(T.xl).font_semibold().text_color(O.fg).child("All clear"))
-      .child(div().text_size(T.base).text_color(O.mutedFg).child("Nothing needs you right now."))
-      .child(div().max_w(360).text_size(T.sm).text_color(O.passive).text_center()
-        .child(agents.length ? `${working ? `${working} of ${agents.length}` : `${agents.length}`} agent${agents.length === 1 ? "" : "s"} ${working ? "working" : "running"} on their own. Questions land here.` : "Questions from bots and queens land here."));
-  }
-
   // A page's content eases in when you move to it (another page, or another board): drawn a little low
   // and clear, then risen and faded in, so the switch isn't a jump cut.
   pageIn(content) {
@@ -3157,7 +2703,7 @@ export default class PipelineBoard extends View {
     // On Agents: which type of agent, a third dropdown after the page.
     const typed = page === "agents" || page === "bots", typesOpen = this.islandMenu === "atypes";
     const bview = this.boardViewOf(scope);
-    const pageName = page === "running" ? "Sessions" : page === "settings" ? "Appearance" : page === "inbox" ? ({ slack: "Slack", linear: "Linear", bots: "Bots" }[shared("pipeline.deskFilter") ?? ""] ?? "All")
+    const pageName = page === "running" ? "Sessions" : page === "settings" ? "Appearance" : page === "inbox" ? "Needs you"
       : page === "review" ? "To review" : page === "projects" ? "All projects" : page === "running" ? "Running & history" : page === "inbox" ? "Inbox" : page === "needs" ? "Needs you" : page === "board" ? "Board"
       : (PROJECT_PAGES.concat(ALL_PAGES).find(([k]) => k === page) ?? [null, title])[1];
     const switcher = h_flex().id("vh-scope").flex_none().gap(10).items_center().pl(4).pr(10).py(4).rounded_full().cursor_pointer()
@@ -3220,14 +2766,14 @@ export default class PipelineBoard extends View {
   // A place's colour (its backdrop's tint), for squiggles and accents outside the nav.
   placeTint(key) { return BACKDROP_TINT[this.backdropOf(key)] ?? O.fg; }
 
-  scopeName(scope) { return scope === "needs" ? "Needs you" : scope === "settings" ? "Settings" : scope === "prs" ? "Reviews" : scope === "home" ? "Inbox" : scope === "projects" ? "Projects" : scope === "agents" ? "Chats" : scope === "all" ? "My issues" : scope === "unsorted" ? "No project" : scope.split(":")[0]; }
+  scopeName(scope) { return scope === "needs" ? "Needs you" : scope === "settings" ? "Settings" : scope === "prs" ? "Reviews" : scope === "projects" ? "Projects" : scope === "agents" ? "Chats" : scope === "all" ? "My issues" : scope === "unsorted" ? "No project" : scope.split(":")[0]; }
 
   // The board you're in, as a circle: its backdrop (the round -dot picture: Herdr clips to rectangles)
   // with its initial; All boards shows layers, No project the backlog circle.
   scopeCircle(size, scope = this.scopeOf()) {
     const bd = this.backdropOf(scope === "all" ? "board" : scope);
     const glyph = Math.round(size * 0.42);
-    const special = ["needs", "settings", "prs", "home", "projects", "agents", "all", "unsorted"].includes(scope);
+    const special = ["needs", "settings", "prs", "projects", "agents", "all", "unsorted"].includes(scope);
     const lin = !special && linearEmoji(this.linearIcon(scope)?.icon) ? this.linearIcon(scope) : null;
     return div().size(size).flex_none().relative().rounded_full().border(2).border_color("#ffffff40")
       .when(Boolean(lin), (el) => el.bg(lin.color))
@@ -3235,7 +2781,6 @@ export default class PipelineBoard extends View {
       .when(!lin && !SOLIDS[bd], (el) => el.child(image(`mods/pipeline-board/backdrops/${bd}-dot.png`).absolute().top(0).left(0).size(size - 4)))
       .child(div().absolute().top(0).left(0).size_full().flex().items_center().justify_center()
         .text_size(size >= 40 ? T.lg : T.base).font_bold().text_color("#ffffff")
-        .when(scope === "home", (el) => el.child(svg("mods/pipeline-board/icons/inbox.svg").size(glyph).text_color("#ffffff")))
         .when(scope === "needs", (el) => el.child(svg("mods/pr-review/icons/status-review.svg").size(glyph).text_color("#ffffff")))
         .when(scope === "settings", (el) => el.child(svg("mods/workspace-chrome/settings.svg").size(glyph).text_color("#ffffff")))
         .when(scope === "prs", (el) => el.child(svg("mods/pr-review/icons/pr.svg").size(glyph).text_color("#ffffff")))
@@ -3243,7 +2788,7 @@ export default class PipelineBoard extends View {
         .when(scope === "agents", (el) => el.child(svg("mods/pipeline-board/icons/chat.svg").size(glyph).text_color("#ffffff")))
         .when(scope === "all", (el) => el.child(svg("mods/pipeline-board/icons/ticket.svg").size(glyph).text_color("#ffffff")))
         .when(scope === "unsorted", (el) => el.child(svg("mods/pr-review/icons/status-backlog.svg").size(glyph).text_color("#ffffff")))
-        .when(!["needs", "settings", "prs", "home", "projects", "agents", "all", "unsorted"].includes(scope), (el) => {
+        .when(!["needs", "settings", "prs", "projects", "agents", "all", "unsorted"].includes(scope), (el) => {
           const li = this.linearIcon(scope), emoji = linearEmoji(li?.icon);
           return emoji ? el.child(div().text_size(Math.round(size * 0.5)).child(emoji))
             : li?.icon ? el.child(svg("mods/pr-review/icons/project.svg").size(glyph).text_color("#ffffff"))
@@ -3277,7 +2822,7 @@ export default class PipelineBoard extends View {
   pagesPanel() {
     const scope = this.scopeOf(), page = this.pageOf();
     const onProject = scope !== "all" && scope !== "unsorted";
-    const pages = scope === "prs" ? [["review", "To review"]] : scope === "home" ? [["inbox", "Inbox"]] : scope === "needs" ? [["needs", "Needs you"]] : scope === "projects" ? [["projects", "All projects"]] : scope === "agents" ? [["running", "Running & history"]]
+    const pages = scope === "prs" ? [["review", "To review"]] : scope === "needs" ? [["needs", "Needs you"]] : scope === "projects" ? [["projects", "All projects"]] : scope === "agents" ? [["running", "Running & history"]]
       : [["needs", "Needs you"], ["board", "Board"], ...(onProject ? PROJECT_PAGES : scope === "all" ? ALL_PAGES : [])];
     const need = this.cards().filter((c) => (c.you || c.stuck) && (scope === "all" || (scope === "unsorted" ? !c.project : c.project === scope))).length;
     return v_flex().id("pages-list").w(240).p(6).gap(2).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg()
@@ -3351,146 +2896,6 @@ export default class PipelineBoard extends View {
           .when(projects.length > 0, (el) => el.child(card("Project colours", v_flex().children(projects.map(swatchRow)))))));
   }
 
-  // Projects: a card per project (its backdrop, progress, queen, what's waiting); a click opens it.
-  // Linear's projects that aren't boards yet, for Import (fetched when the menu opens).
-  loadLinearProjects(cx) {
-    if (this.linImportBusy) return;
-    this.linImportBusy = true;
-    cx.spawn(async (cx) => {
-      try {
-        if (!this.key) this.key = (await exec("security", ["find-generic-password", "-s", LINEAR_KEYCHAIN, "-w"])).stdout?.trim();
-        const res = await fetch("https://api.linear.app/graphql", { method: "POST", headers: { "Content-Type": "application/json", Authorization: this.key },
-          body: JSON.stringify({ query: "{ projects(first: 100, orderBy: updatedAt) { nodes { name icon color completedAt canceledAt progress targetDate lead { name } } } }" }) });
-        const j = await res.json();
-        const have = new Set(this.hiveNames());
-        this.linImport = (j.data?.projects?.nodes ?? []).filter((p) => !p.completedAt && !p.canceledAt && !have.has(p.name));
-        this.linImportError = j.errors?.[0]?.message ?? null;
-      } catch (e) { this.linImportError = String(e?.message ?? e); }
-      this.linImportBusy = false;
-      cx.notify();
-    });
-  }
-
-  importProject(name, cx) {
-    this.importing = name;
-    cx.notify();
-    cx.spawn(async (cx) => {
-      const r = await exec(PIPE, ["hive", "import", name]).catch((e) => ({ code: 1, stderr: String(e) }));
-      this.importing = null;
-      this.importOpen = false;
-      if (r.code !== 0) notify({ title: "Couldn't import it", body: (r.stderr || r.stdout || "").trim().split("\n").pop(), level: "error" });
-      this.refreshPlans(cx);
-      cx.notify();
-    });
-  }
-
-  // Projects: big cards (backdrop strip, name, where it's at, progress, what's moving, queen); New
-  // project and Import from Linear at the top. No page header.
-  projectsView() {
-    const side = shared("pipeline.side") ?? {};
-    const cards = this.cards();
-    const narrow = this.narrow();
-    // Each project as a profile card, like the assistants': its backdrop as a banner, its queen in a
-    // round avatar over the banner's edge, name and where it's at, the queen's state and a chat with her,
-    // progress by milestone, then Done / Moving / Waiting. Every card the same size; a click opens it.
-    const W = 560, H = 430, AV = 96;
-    const card = (p) => {
-      const plan = this.plans[p.name], bd = this.backdropOf(p.name), tint = BACKDROP_TINT[bd] ?? HIVE.honey;
-      const ms = (plan?.milestones ?? []).filter((m) => /^M\d+/.test(m.name));
-      const cur = ms.find((m) => m.done < m.total);
-      const mine = cards.filter((c) => c.project === p.name);
-      const moving = mine.filter((c) => ["build", "alpha", "beta"].includes(c.phase)).length;
-      const leading = p.state === "leading";
-      const where = cur ? `On ${cur.name}` : p.finished ? "Done" : plan?.phase === "building" ? "Building" : `Planning · ${plan?.phase ?? ""}`;
-      const stat = (n, label, color = O.fg) => v_flex().flex_1().gap(2).child(div().text_size(T.xl).font_medium().text_color(color).child(String(n))).child(div().text_size(T.xs).text_color(O.mutedFg).child(label));
-      const bw = narrow ? null : W - 16;
-      const banner = SOLIDS[bd] || narrow ? div().h(120).w_full().rounded_t(16).bg(SOLIDS[bd] ?? tint + "55")
-        : image(`mods/pipeline-board/backdrops/${bd}-banner-${bw}.png`).w(bw).h(120).flex_none();
-      const avatar = div().absolute().left(24).top(8 + 120 - AV / 2 - 4).size(AV + 8).rounded_full().bg(NEUTRAL[900]).flex().items_center().justify_center()
-        .child(div().size(AV).rounded_full().overflow_hidden().bg(tint + "33").flex().items_center().justify_center()
-          .child(p.queen ? queenIcon(p.queen, AV - 14, leading ? "working" : "off") : this.scopeCircle(AV - 20, p.name)));
-      const chatQueen = plan?.lead ? () => this.openCenter({ key: `q-${projectSlug(p.name)}`, project: p.name, role: "queen", who: plan.queen, queen: plan.queen, addr: plan.lead }) : null;
-      return v_flex().id(`pc-${projectSlug(p.name)}`).relative().when(!narrow, (el) => el.w(W)).when(narrow, (el) => el.w_full()).h(H).flex_none().overflow_hidden()
-        .p(8).rounded(22).bg(O.fg + "0d").border(1).border_color(O.cardEdge).shadow_sm().cursor_pointer().hover((st) => st.border_color(tint + "66"))
-        .on_click((_e, cx) => { this.go(p.name, "overview"); cx.notify(); })
-        .child(banner)
-        .child(v_flex().relative().flex_1().min_h(0).overflow_hidden().px(16).pt(60).pb(16).gap(14).rounded_b(16).bg(NEUTRAL[900])
-          // Waiting on you, top right (beside the avatar's overhang).
-          .when(p.needs > 0, (el) => el.child(h_flex().absolute().top(12).right(16).h(24).px(9).gap(5).rounded_full().bg(O.needs).items_center()
-            .text_size(T.sm).font_bold().text_color("#ffffff").child(`${p.needs} waiting on you`)))
-          .child(h_flex().gap(10).items_center()
-            .child(v_flex().flex_1().min_w(0).gap(2)
-              .child(div().truncate().text_size(T.xl).font_semibold().text_color(O.fg).child(p.name.split(":")[0]))
-              .child(div().truncate().text_size(T.sm).text_color(O.mutedFg).child(`${where}${p.queen ? ` · led by ${p.queen}` : ""}`)))
-            .child(h_flex().h(32).px(12).gap(6).flex_none().items_center().rounded(R.md).text_size(T.sm).font_medium()
-              .bg((leading ? O.ready : O.passive) + "26").text_color(leading ? O.ready : O.mutedFg)
-              .child(div().size(7).rounded_full().bg(leading ? O.ready : O.passive))
-              .child(leading ? "Leading" : p.state === "paused" ? "Paused" : "No queen"))
-            .child(div().id(`pc-chat-${projectSlug(p.name)}`).size(32).flex_none().rounded(R.md).border(1).border_color(O.input).flex().items_center().justify_center()
-              .when(Boolean(chatQueen), (el) => el.cursor_pointer().hover((st) => st.bg(O.hover)).on_click((_e, cx) => { cx.stop_propagation(); chatQueen(); }))
-              .when(!chatQueen, (el) => el.opacity(0.4)).tooltip(chatQueen ? `Chat with ${plan.queen}` : "No queen running")
-              .child(svg("mods/pipeline-board/icons/chat.svg").size(15).text_color(O.fg))))
-          // Progress: the bar, then each milestone as a segment (done, current, to come).
-          .child(v_flex().gap(6)
-            .child(h_flex().text_size(T.sm).font_semibold().text_color(O.fg).child(div().flex_1().child("Progress"))
-              .child(div().font_family(MONO).text_size(T.xs).font_normal().text_color(O.mutedFg).child(`${Math.round(100 * p.done / Math.max(1, p.total))}%`)))
-            .child(ui.progress(`pcp-${projectSlug(p.name)}`, 100 * p.done / Math.max(1, p.total), { color: p.finished ? O.ready : tint, h: 6 }))
-            .when(ms.length > 0, (el) => el.child(h_flex().gap(4).children(ms.map((m, i) => div().id(`pcm-${projectSlug(p.name)}-${i}`).flex_1().h(4).rounded_full()
-              .bg(m.done >= m.total ? O.ready : m === cur ? tint : NEUTRAL[700]).tooltip(`${m.name} · ${m.done}/${m.total}`))))))
-          .child(div().flex_1())
-          .child(h_flex().child(stat(`${p.done}/${p.total}`, "Done")).child(stat(moving, "Moving")).child(stat(p.needs ?? 0, "Waiting on you", p.needs ? O.needs : O.fg))))
-        .child(avatar);
-    };
-    const loose = cards.filter((c) => !c.project && c.phase !== "shipped").length;
-    // Import from Linear: a modal in the middle of the page with a search box over Linear's open projects.
-    const q = (this.impSearch?.value() ?? "").trim().toLowerCase();
-    const found = (this.linImport ?? []).filter((lp) => !q || lp.name.toLowerCase().includes(q) || (lp.lead?.name ?? "").toLowerCase().includes(q));
-    const close = (cx) => { this.importOpen = false; this.impSearch?.set_value?.(""); cx.notify(); };
-    const cover = div().id("imp-cover").absolute().top(0).left(0).size_full().bg("#00000080")
-      .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); close(cx); });
-    const importModal = !this.importOpen ? null : div().absolute().top(0).left(0).size_full().flex().items_center().justify_center()
-      .child(typeof cover.occlude === "function" ? cover.occlude() : cover)
-      .child(v_flex().id("imp-modal").w(narrow ? 340 : 520).h(520).p(16).gap(12).rounded(R.lg).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg()
-        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .child(h_flex().items_center().gap(8)
-          .child(svg("mods/pr-review/icons/linear.svg").size(16).text_color("#5E6AD2"))
-          .child(div().flex_1().text_size(T.lg).font_semibold().text_color(O.fg).child("Import from Linear"))
-          .child(ui.button("imp-close", "Close", { variant: "ghost", size: "xs", onClick: (cx) => close(cx) })))
-        .child(h_flex().h(36).px(10).gap(8).items_center().rounded(R.md).bg(O.muted).border(1).border_color(O.border)
-          .child(svg("mods/workspace-chrome/search.svg").size(14).flex_none().text_color(O.mutedFg))
-          .child(div().flex_1().child(Input.new(this.impSearch).w_full())))
-        .child(div().id("imp-list").flex_1().min_h(0).overflow_y_scrollbar().child(v_flex().gap(2)
-          .when(this.linImportBusy, (el) => el.child(div().px(8).py(6).text_size(T.sm).text_color(O.mutedFg).child("Reading Linear…")))
-          .when(Boolean(this.linImportError), (el) => el.child(div().px(8).py(6).text_size(T.sm).text_color(O.failed).child(this.linImportError)))
-          .when(!this.linImportBusy && !found.length && !this.linImportError, (el) => el.child(div().px(8).py(6).text_size(T.sm).text_color(O.mutedFg)
-            .child(q ? "No open Linear project matches." : "Every open Linear project is already here.")))
-          .children(found.map((lp) => h_flex().id(`imp-${projectSlug(lp.name)}`).h(46).px(8).gap(10).items_center().rounded(R.md).cursor_pointer()
-            .hover((st) => st.bg(O.hover))
-            .on_click((_e, cx) => { cx.stop_propagation(); if (!this.importing) this.importProject(lp.name, cx); })
-            .child(div().size(26).flex_none().rounded_full().flex().items_center().justify_center().bg(lp.color ?? NEUTRAL[700])
-              .child(linearEmoji(lp.icon) ? div().text_size(14).child(linearEmoji(lp.icon)) : svg("mods/pr-review/icons/project.svg").size(12).text_color("#ffffff")))
-            .child(v_flex().flex_1().min_w(0)
-              .child(div().truncate().text_size(T.base).text_color(O.fg).child(lp.name))
-              .child(div().truncate().text_size(T.xs).text_color(O.mutedFg).child(`${Math.round(100 * (lp.progress ?? 0))}%${lp.lead ? ` · ${lp.lead.name}` : ""}${lp.targetDate ? ` · ${lp.targetDate}` : ""}`)))
-            .child(div().flex_none().text_size(T.sm).text_color(O.working).child(this.importing === lp.name ? "Importing…" : "Import")))))));
-    return v_flex().flex_1().min_h(0).pt(12).relative()
-      .child(h_flex().flex_none().px(narrow ? 12 : 20).pb(12).gap(8).items_center()
-        .child(div().flex_1())
-        .child(ui.button("pj-import", "Import from Linear", { variant: "secondary", size: "xs",
-          onClick: (cx) => { this.importOpen = true; this.loadLinearProjects(cx); this.impSearch?.focus?.(); cx.notify(); } }))
-        .child(ui.button("pj-new", "＋ New project", { variant: "default", size: "xs",
-          onClick: () => openModal({ mod: "pipeline-board", kind: "dialog", frame: "none", width: 560, height: 440, props: { newHive: true } }) })))
-      .child(div().flex_1().min_h(0).px(narrow ? 12 : 20).pb(132).overflow_y_scrollbar()
-        .child(h_flex().flex_wrap().gap(16).items_start()
-          .children((side.projects ?? []).map(card))
-          .child(v_flex().id("pc-unsorted").when(!narrow, (el) => el.w(460)).when(narrow, (el) => el.w_full()).p(20).gap(6).rounded(R.lg)
-            .bg(NEUTRAL[900] + "cc").border(1).border_color(O.cardEdge).cursor_pointer().hover((st) => st.bg(NEUTRAL[800]))
-            .on_click((_e, cx) => { this.go("unsorted", "board"); cx.notify(); })
-            .child(div().text_size(T.lg).font_semibold().text_color(O.fg).child("No project"))
-            .child(div().text_size(T.sm).text_color(O.mutedFg).child(`${loose} ticket${loose === 1 ? "" : "s"} outside a project`)))))
-      .children([importModal].filter(Boolean));
-  }
-
   // The Board page's views, for the header's view dropdown.
   viewsPanel() {
     const scope = this.scopeOf(), on = this.boardViewOf(scope);
@@ -3549,7 +2954,7 @@ export default class PipelineBoard extends View {
       .when(Boolean(head), (el) => el.child(head))
       .child(h_flex().id("columns").flex_1().min_h(0).w_full().items_start().gap(12).px(20).pt(16).pb(16).overflow_x_scroll()
         .on_size_change((size, cx) => { if (Math.abs((this.rowH ?? 0) - size.height) > 0.5) { this.rowH = size.height; cx.notify(); } })
-        .children(COLUMNS.map((col) => this.column(t, col, phases.get(col) ?? col, this.sorted(list.filter((c) => c.phase === col)))))));
+        .children(COLUMNS.map((col) => this.column(t, col, COLUMN_LABEL[col], this.sorted(list.filter((c) => COLUMN_OF[c.phase] === col)))))));
   }
 
   // Board as a list, Linear style: a group per stage (its dot, name and count; click to fold it), each
@@ -3558,7 +2963,7 @@ export default class PipelineBoard extends View {
   listView(t, list, phases) {
     this.listShut ??= new Set();
     const narrow = this.narrow();
-    const groups = COLUMNS.map((col) => [col, this.sorted(list.filter((c) => c.phase === col))]).filter(([, cs]) => cs.length);
+    const groups = COLUMNS.map((col) => [col, this.sorted(list.filter((c) => COLUMN_OF[c.phase] === col))]).filter(([, cs]) => cs.length);
     const head = (col, n) => {
       const shut = this.listShut.has(col);
       const color = COLUMN_COLOR[col] ?? O.mutedFg;
@@ -3567,7 +2972,7 @@ export default class PipelineBoard extends View {
         .on_click((_e, cx) => { if (shut) this.listShut.delete(col); else this.listShut.add(col); cx.notify(); })
         .child(div().text_size(T.xs).text_color(O.mutedFg).w(10).child(shut ? "▸" : "▾"))
         .child(ui.dot(color, 9))
-        .child(div().text_size(T.base).font_semibold().child(phases.get(col) ?? col))
+        .child(div().text_size(T.base).font_semibold().child(COLUMN_LABEL[col] ?? col))
         .child(div().font_family(MONO).text_size(T.sm).text_color(O.passive).child(String(n)));
     };
     const row = (c) => h_flex().id(`lr-${c.id}`).h(44).px(12).gap(10).items_center().rounded(R.md).cursor_pointer()
@@ -3697,50 +3102,6 @@ export default class PipelineBoard extends View {
           : this.allClear()));
   }
 
-  // Needs you (the place): every board's ✋s and queens' questions, then any other Claude session waiting
-  // on Dylan (needs.js), filtered by the tabs at the top. No title: the nav says where you are.
-  needsPage(t, mine, hiveNeeds) {
-    const filter = shared("pipeline.needsFilter") ?? "";
-    const allSess = sessionNeeds(), botN = mine.length + hiveNeeds.length;
-    const bots = filter !== "sessions", sess = filter !== "bots" ? allSess : [];
-    const count = (bots ? botN : 0) + sess.length;
-    const tab = (k, label, n) => [k, label, { count: n, alert: n > 0 }];
-    // A bento page: the big box holds what's waiting (or All clear); beside it, small boxes for what's
-    // going on meanwhile (agents, reviews, issues in flight), each a click to its page.
-    const sd = shared("pipeline.side") ?? {}, narrow = this.narrow();
-    const box = (id) => v_flex().id(id).rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).shadow_sm().overflow_hidden();
-    const go = (scope, page) => setShared("pipeline.goScope", { scope, page, at: Date.now() });
-    const agents = (sd.agents ?? []).filter((a) => a.role !== "shepherd"), working = agents.filter((a) => a.status === "working").length;
-    const prs = (shared("pipeline.deskPrs") ?? []).length;
-    const stat = (id, icon, label, n, sub, color, onClick, extra = null) => box(id).flex_none().p(16).gap(6).cursor_pointer()
-      .hover((st) => st.border_color(color + "66")).on_click((_e, cx) => { onClick(); cx.notify(); })
-      .child(h_flex().gap(8).items_center()
-        .child(svg(`mods/${icon}.svg`).size(14).text_color(color))
-        .child(div().flex_1().text_size(T.xs).font_semibold().text_color(O.mutedFg).child(label.toUpperCase()))
-        .child(div().text_size(T.xs).text_color(O.passive).child("→")))
-      .child(div().text_size(28).font_semibold().text_color(O.fg).child(String(n)))
-      .child(div().text_size(T.sm).text_color(O.mutedFg).child(sub))
-      .when(Boolean(extra), (el) => el.child(extra));
-    const tints = sd.tints ?? {};
-    const side = v_flex().when(!narrow, (el) => el.w(300).flex_none()).gap(14)
-      .child(stat("nd-agents", "pipeline-board/icons/chat", "Agents", agents.length, working ? `${working} working right now` : agents.length ? "all quiet" : "none running",
-        tints.agents ?? O.fg, () => go("agents", "running"),
-        agents.length ? h_flex().gap(4).pt(2).children(agents.slice(0, 8).map((a) => div().size(22).rounded_full().overflow_hidden().child(this.face(a, 22) ?? div()))) : null))
-      .child(stat("nd-reviews", "pr-review/icons/pr", "Reviews", prs, prs ? `PR${prs === 1 ? "" : "s"} waiting on your review` : "nothing to review", tints.prs ?? O.fg, () => go("prs", "review")))
-      .child(stat("nd-flight", "pipeline-board/icons/ticket", "In flight", sd.inFlight ?? 0, "issues being built, tested or shipped", tints.tickets ?? O.fg, () => go("all", "board")));
-    const main = box("needs-main").flex_1().min_w(0).when(!narrow, (el) => el.h_full()).min_h(0)
-      .child(count ? v_flex().id("needs-page").flex_1().min_h(0).p(12).gap(10).overflow_y_scrollbar()
-          .when(bots && mine.length + hiveNeeds.length > 0, (el) => el.child(this.needsStrip(t, mine, hiveNeeds)))
-          .children(sess.map((n) => sessionNeedItem(this, n)))
-        : this.allClear());
-    return v_flex().flex_1().min_h(0).px(narrow ? 12 : 20).pt(12).pb(16).gap(12)
-      .child(h_flex().flex_none()
-        .child(ui.tabs("needs-tabs", [tab("", "Everything", botN + allSess.length), tab("bots", "Bots & queens", botN), tab("sessions", "Claude sessions", allSess.length)],
-          filter, (k, cx) => { setShared("pipeline.needsFilter", k); cx.notify(); })))
-      .child((narrow ? v_flex().overflow_y_scrollbar() : h_flex().items_start()).flex_1().min_h(0).gap(14).child(main).child(side));
-  }
-  needReplyEl() { return Textarea.new(this.needReply).w_full().text_size(T.base); }
-
   // Every agent, by project: the same dashboard each project's Agents tab shows.
   botsView(t) {
     const cards = this.cards();
@@ -3848,16 +3209,19 @@ export default class PipelineBoard extends View {
     this.projTab ??= {};
     const tab = this.projTab[name] ?? "overview";
     const live = state !== "idle";
-    // The queen is reached from Chat in the bottom bar (it starts her if she isn't running).
-    const right = null;
-    const head = this.viewHead(name, null, right, null, tab === "board");
+    // No breadcrumb header (Projects / the project / its page): the nav says where you are. Just the
+    // project's pages as tabs.
+    const pages = [["overview", "Overview"], ["board", "Board"], ["agents", "Agents"], ["prs", "PRs"], ["releases", "Releases"], ["docs", "Docs"]];
+    const head = h_flex().flex_none().px(this.narrow() ? 12 : 20).pt(12)
+      .child(div().id("proj-pages-scroll").w_full().min_w(0).overflow_x_scroll()
+        .child(ui.tabs(`proj-pages-${projectSlug(name)}`, pages, pages.some(([k]) => k === tab) ? tab : "overview", (k, cx) => { this.go(name, k); cx.notify(); }).flex_none()));
     if (!plan) return v_flex().flex_1().min_h(0).child(head).child(div().p(40).text_color(O.passive).child(this.planErrors[name] ?? "Reading the project…"));
     let body;
     if (tab === "board") {
       const phases = new Map((this.stages.phases ?? []).map((p) => [p.key, p.label]));
       const mine = cards.filter((c) => c.project === name);
       // The board tab: the project's header sits on its backdrop, over the lists (or the graph).
-      const controls = this.boardControls(name, mine, { views: false });
+      const controls = this.boardControls(name, mine);
       if (this.boardViewOf(name) === "graph") return v_flex().flex_1().min_h(0).child(head).child(controls).child(this.graphPane(t, name, cards));
       return this.columns(t, mine, phases, v_flex().flex_none().child(head).child(controls));
     } else if (tab === "queen") body = v_flex().flex_1().min_h(0).px(20).py(16).overflow_y_scrollbar()
@@ -3965,25 +3329,18 @@ export default class PipelineBoard extends View {
     const chip = (id, icon, text, color) => h_flex().id(id).flex_none().h(28).px(10).gap(7).items_center().rounded(R.md).bg(NEUTRAL[900] + "cc").border(1).border_color(O.cardEdge)
       .when(Boolean(icon), (el) => el.child(svg(`mods/${icon}.svg`).size(14).flex_none().text_color(color ?? O.mutedFg)))
       .child(div().text_size(T.sm).text_color(O.fg).child(text));
-    const label = (text) => div().pt(18).pb(8).text_size(T.sm).font_semibold().text_color(O.mutedFg).child(text);
     const diamond = (m, size = 16) => {
       const p = pct(m);
       return svg(`mods/pipeline-board/icons/${p >= 100 ? "milestone-done" : "milestone"}.svg`).size(size).flex_none()
         .text_color(p >= 100 ? tint : p > 0 ? HIVE.honey : O.passive);
     };
 
-    // The main column.
-    const props = h_flex().gap(8).flex_wrap()
-      .child(chip("ovp-status", "pr-review/icons/status-started", status, HIVE.honey))
-      .when(Boolean(lp.priorityLabel), (el) => el.child(chip("ovp-prio", "pr-review/icons/priority-2", lp.priorityLabel)))
-      .when(Boolean(lp.lead), (el) => el.child(chip("ovp-lead", null, lp.lead.displayName ?? lp.lead.name)))
-      .when(Boolean(lp.startDate || lp.targetDate), (el) => el.child(chip("ovp-dates", null, `${fmt(lp.startDate) ?? "Start"} → ${fmt(lp.targetDate, true) ?? "Target"}`)))
-      .children((lp.teams?.nodes ?? []).map((tm) => chip(`ovp-team-${tm.key}`, null, tm.name)))
-      .child(chip("ovp-queen", null, `${plan.queen ?? "Queen"} · ${state === "leading" ? "leading" : state === "paused" ? "paused" : "not running"}`, HIVE.honey));
+    // A bento page: on the left the project (hero card), its write-up and milestones; on the right
+    // small boxes: the queen, progress, documents, activity. Narrow, they stack.
+    const box = (id, title = null, right = null) => v_flex().id(id).w_full().rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).shadow_sm().overflow_hidden()
+      .when(Boolean(title), (el) => el.child(h_flex().flex_none().h(44).px(16).gap(8).items_center().border_b(1).border_color(O.border)
+        .child(div().flex_1().text_size(T.base).font_semibold().text_color(O.fg).child(title)).when(Boolean(right), (e2) => e2.child(right))));
     const docs = [["PRD", plan.docs?.prd], ["Tech plan", plan.docs?.tech], ["Breakdown", plan.docs?.breakdown], ["Linear", lp.url]].filter(([, u]) => u);
-    const resources = h_flex().gap(8).flex_wrap()
-      .when(!docs.length, (el) => el.child(div().text_size(T.sm).text_color(O.passive).child("No documents yet")))
-      .children(docs.map(([l, u]) => chip(`ovr-${l}`, "workspace-chrome/file-text", l).cursor_pointer().hover((st) => st.bg(NEUTRAL[800])).on_click(() => open(u))));
     const descOpen = !(this.ovDescShut?.has(name));
     const milestoneRow = (m, i) => v_flex().id(`ovm-${i}`).py(12).gap(6).when(i > 0, (el) => el.border_t(1).border_color(O.border))
       .child(h_flex().gap(10).items_center()
@@ -3991,71 +3348,81 @@ export default class PipelineBoard extends View {
         .child(div().flex_1().min_w(0).truncate().text_size(T.base).font_semibold().text_color(O.fg).child(m.name))
         .when(Boolean(lms.get(m.name)?.targetDate), (el) => el.child(div().flex_none().text_size(T.sm).text_color(O.mutedFg).child(fmt(lms.get(m.name).targetDate))))
         .child(div().flex_none().text_size(T.sm).text_color(O.mutedFg).child(`${m.total} issue${m.total === 1 ? "" : "s"} · ${pct(m)}%`)))
+      .child(ui.progress(`ovmp-${i}`, pct(m), { color: pct(m) >= 100 ? O.ready : tint, h: 4 }))
       .when(Boolean(lms.get(m.name)?.description), (el) => el.child(div().pl(26).text_size(T.sm).line_height(1.5).text_color(O.mutedFg).child(lms.get(m.name).description)));
-    const main = v_flex().w_full().min_w(0).gap(0)
-      .when(waiting > 0, (el) => el.child(h_flex().id("ov-wait").mb(14).px(14).py(10).gap(10).items_center().rounded(R.lg).bg(O.needs + "1f").border(1).border_color(O.needs + "66").cursor_pointer()
-        .on_click(() => this.go(name, "needs"))
-        .child(ui.dot(O.needs, 8)).child(div().flex_1().text_size(T.base).text_color(O.fg).child(`${waiting} waiting on you`))
-        .child(div().text_size(T.sm).text_color(O.mutedFg).child("Open Needs you →"))))
-      .child(div().size(40).rounded(R.md).bg(tint + "33").flex().items_center().justify_center()
-        .child(svg("mods/pr-review/icons/project.svg").size(22).text_color(tint)))
-      .child(div().pt(14).text_size(28).font_bold().text_color(O.ink).child(lp.name ?? name))
-      .when(Boolean(lp.description), (el) => el.child(div().pt(6).text_size(T.lg).line_height(1.45).text_color(O.mutedFg).child(lp.description)))
-      .child(label("Properties")).child(props)
-      .child(label("Resources")).child(resources)
-      .child(h_flex().id("ov-desc-h").pt(22).pb(8).gap(6).items_center().cursor_pointer()
+
+    // The hero: the project in its colour, what it is, its properties, and what's waiting.
+    const hero = box("ov-hero").p(20).gap(12).bg(tint + "1a").border_color(tint + "40")
+      .child(h_flex().gap(12).items_center()
+        .child(div().size(44).flex_none().rounded(R.md).bg(tint + "33").flex().items_center().justify_center()
+          .child(svg("mods/pr-review/icons/project.svg").size(22).text_color(tint)))
+        .child(div().flex_1().min_w(0).text_size(26).font_bold().text_color(O.fg).child(lp.name ?? name))
+        .when(waiting > 0, (el) => el.child(h_flex().id("ov-wait").flex_none().h(28).px(12).gap(6).items_center().rounded_full().bg(O.needs).cursor_pointer()
+          .on_click(() => this.go(name, "needs"))
+          .child(div().text_size(T.sm).font_semibold().text_color("#ffffff").child(`${waiting} waiting on you →`)))))
+      .when(Boolean(lp.description), (el) => el.child(div().text_size(T.md).line_height(1.5).text_color(O.fg + "cc").child(lp.description)))
+      .child(h_flex().gap(8).flex_wrap()
+        .child(chip("ovp-status", "pr-review/icons/status-started", status, HIVE.honey))
+        .when(Boolean(lp.priorityLabel), (el) => el.child(chip("ovp-prio", "pr-review/icons/priority-2", lp.priorityLabel)))
+        .when(Boolean(lp.lead), (el) => el.child(chip("ovp-lead", null, lp.lead.displayName ?? lp.lead.name)))
+        .when(Boolean(lp.startDate || lp.targetDate), (el) => el.child(chip("ovp-dates", null, `${fmt(lp.startDate) ?? "Start"} → ${fmt(lp.targetDate, true) ?? "Target"}`)))
+        .children((lp.teams?.nodes ?? []).map((tm) => chip(`ovp-team-${tm.key}`, null, tm.name))));
+
+    const description = box("ov-desc", "Description", div().id("ov-desc-t").text_size(T.xs).text_color(O.mutedFg).cursor_pointer()
         .on_click((_e, cx) => { this.ovDescShut ??= new Set(); if (descOpen) this.ovDescShut.add(name); else this.ovDescShut.delete(name); cx.notify(); })
-        .child(div().text_size(T.sm).font_semibold().text_color(O.mutedFg).child("Description"))
-        .child(div().text_size(T.xs).text_color(O.mutedFg).child(descOpen ? "▾" : "▸")))
-      .when(descOpen, (el) => el.child(v_flex().gap(4).p(16).rounded(R.lg).bg(NEUTRAL[900] + "cc").border(1).border_color(O.cardEdge)
-        .when(!lp.content, (e2) => e2.child(div().text_size(T.base).text_color(O.passive).child(this.linProj?.[name]?.error ? `Couldn't read Linear: ${this.linProj[name].error}` : this.linProj?.[name] ? "No description." : "Reading Linear…")))
-        .when(Boolean(lp.content), (e2) => e2.child(markdown(lp.content, "ovd")))))
-      .child(label("Milestones"))
-      .child(v_flex().px(16).py(4).rounded(R.lg).bg(NEUTRAL[900] + "cc").border(1).border_color(O.cardEdge)
+        .child(descOpen ? "Hide ▴" : "Show ▾"))
+      .when(descOpen, (el) => el.child(v_flex().p(16).gap(4)
+        .when(!lp.content, (e2) => e2.child(div().text_size(T.base).text_color(O.passive).child(this.linProj?.[name]?.error ? `Couldn't read Linear: ${this.linProj[name].error}` : this.linProj?.[name] ? "No description in Linear." : "Reading Linear…")))
+        .when(Boolean(lp.content), (e2) => e2.child(markdown(lp.content, "ovd")))));
+
+    const milestones = box("ov-ms", "Milestones", div().text_size(T.sm).text_color(O.mutedFg).child(`${ms.filter((m) => pct(m) >= 100).length}/${ms.length} done`))
+      .child(v_flex().px(16).py(4)
         .when(!ms.length, (el) => el.child(div().py(12).text_size(T.base).text_color(O.passive).child("No milestones yet.")))
         .children(ms.map(milestoneRow)));
 
-    // The sidebar.
-    const kv = (k, v) => h_flex().min_h(30).gap(10).items_center().child(div().w(84).flex_none().text_size(T.sm).text_color(O.mutedFg).child(k)).child(div().flex_1().min_w(0).child(v));
-    const val = (text, color) => div().truncate().text_size(T.sm).text_color(color ?? O.fg).child(text);
-    const section = (title, body) => v_flex().gap(6).py(14).border_b(1).border_color(O.border)
-      .child(div().text_size(T.sm).font_semibold().text_color(O.mutedFg).pb(2).child(title)).child(body);
+    // The right column's boxes.
+    const queen = box("ov-queen").p(16).gap(12)
+      .child(h_flex().gap(12).items_center()
+        .child(div().size(56).flex_none().rounded_full().bg(HIVE.honey + "26").flex().items_center().justify_center()
+          .child(queenIcon(plan.queen, 44, state === "leading" ? "working" : "off")))
+        .child(v_flex().flex_1().min_w(0).gap(2)
+          .child(div().truncate().text_size(T.md).font_semibold().text_color(HIVE.honey).child(plan.queen ?? "Queen"))
+          .child(h_flex().gap(6).items_center().child(ui.dot(state === "leading" ? O.ready : O.passive, 7))
+            .child(div().text_size(T.sm).text_color(O.mutedFg).child(state === "leading" ? "Leading" : state === "paused" ? "Paused" : "Not running")))))
+      .child(ui.button("ovq-act", live ? "Open chat" : "Start her", { variant: live ? "outline" : "default", size: "sm", onClick: () => (live
+        ? this.openCenter({ key: `q-${projectSlug(name)}`, project: name, role: "queen", who: plan.queen, queen: plan.queen, addr: plan.lead })
+        : this.startQueen(name)) }));
     const bar = (n, color) => div().h(8).rounded_full().bg(color).w(`${Math.max(0, Math.min(100, (100 * n) / Math.max(1, scope)))}%`);
+    const num = (label, n, color) => v_flex().flex_1().gap(2)
+      .child(h_flex().gap(6).items_center().child(ui.dot(color, 7)).child(div().text_size(T.xs).text_color(O.mutedFg).child(label)))
+      .child(div().text_size(T.xl).font_semibold().text_color(O.fg).child(String(n)));
+    const progress = box("ov-progress", "Progress", div().text_size(T.sm).text_color(O.mutedFg).child(`${Math.round(100 * completed / Math.max(1, scope))}%`))
+      .child(v_flex().p(16).gap(12)
+        .child(h_flex().gap(8).child(num("Scope", scope, O.passive)).child(num("Started", started, HIVE.honey)).child(num("Completed", completed, tint)))
+        .child(h_flex().w_full().h(8).rounded_full().bg(NEUTRAL[800]).overflow_hidden().child(bar(completed, tint)).child(bar(started, HIVE.honey))));
+    const resources = box("ov-docs", "Resources")
+      .child(v_flex().p(8).gap(2)
+        .when(!docs.length, (el) => el.child(div().p(8).text_size(T.sm).text_color(O.passive).child("No documents yet")))
+        .children(docs.map(([l, u]) => h_flex().id(`ovr-${l}`).h(36).px(8).gap(10).items_center().rounded(R.md).cursor_pointer()
+          .hover((st) => st.bg(O.hover)).on_click(() => open(u))
+          .child(svg(`mods/${l === "Linear" ? "pr-review/icons/linear" : "workspace-chrome/file-text"}.svg`).size(15).flex_none().text_color(O.mutedFg))
+          .child(div().flex_1().text_size(T.base).text_color(O.fg).child(l))
+          .child(div().text_size(T.xs).text_color(O.passive).child("↗")))));
     const log = [...(plan.log ?? [])].reverse().slice(0, 6);
-    const side = v_flex().id("ov-side").w_full().mt(22).px(16).rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge)
-      .child(section("Properties", v_flex()
-        .child(kv("Status", val(status, HIVE.honey)))
-        .child(kv("Priority", val(lp.priorityLabel ?? "—")))
-        .child(kv("Lead", val(lp.lead ? (lp.lead.displayName ?? lp.lead.name) : "—")))
-        .child(kv("Dates", val(lp.startDate || lp.targetDate ? `${fmt(lp.startDate) ?? "—"} → ${fmt(lp.targetDate, true) ?? "—"}` : "—")))
-        .child(kv("Teams", val((lp.teams?.nodes ?? []).map((x) => x.name).join(", ") || "—")))
-        .child(kv("Queen", h_flex().gap(6).items_center().min_w(0)
-          .child(val(`${plan.queen ?? "Queen"}`, HIVE.honey))
-          .child(ui.button("ovq-act", live ? "Open chat" : "Start", { variant: "ghost", size: "xs", onClick: () => (live
-            ? this.openCenter({ key: `q-${projectSlug(name)}`, project: name, role: "queen", who: plan.queen, queen: plan.queen, addr: plan.lead })
-            : this.startQueen(name)) }))))))
-      .child(section("Milestones", v_flex().gap(2).children(ms.map((m, i) => h_flex().id(`ovsm-${i}`).h(28).gap(8).items_center()
-        .child(diamond(m, 14))
-        .child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(O.fg).child(m.name))
-        .child(div().flex_none().text_size(T.xs).text_color(O.mutedFg).child(`${pct(m)}% of ${m.total}`))))))
-      .child(section("Progress", v_flex().gap(10)
-        .child(h_flex().gap(14)
-          .child(v_flex().child(h_flex().gap(6).items_center().child(ui.dot(O.passive, 7)).child(div().text_size(T.sm).text_color(O.mutedFg).child("Scope"))).child(div().text_size(T.lg).font_semibold().child(String(scope))))
-          .child(v_flex().child(h_flex().gap(6).items_center().child(ui.dot(HIVE.honey, 7)).child(div().text_size(T.sm).text_color(O.mutedFg).child("Started"))).child(div().text_size(T.lg).font_semibold().child(String(started))))
-          .child(v_flex().child(h_flex().gap(6).items_center().child(ui.dot(tint, 7)).child(div().text_size(T.sm).text_color(O.mutedFg).child("Completed"))).child(div().text_size(T.lg).font_semibold().child(String(completed)))))
-        .child(h_flex().w_full().h(8).rounded_full().bg(NEUTRAL[800]).overflow_hidden()
-          .child(bar(completed, tint)).child(bar(started, HIVE.honey)))))
-      .child(section("Activity", v_flex().gap(8)
+    const activity = box("ov-activity", "Activity")
+      .child(v_flex().p(16).gap(10)
         .when(!log.length, (el) => el.child(div().text_size(T.sm).text_color(O.passive).child("Nothing yet.")))
         .children(log.map((x, i) => h_flex().id(`ova-${i}`).gap(8).items_start()
           .child(div().pt(5).flex_none().child(ui.dot(HIVE.honey, 6)))
           .child(div().flex_1().min_w(0).text_size(T.sm).line_height(1.45).text_color(O.fg).child(twoLines(x.text ?? "", 100)))
-          .child(div().flex_none().text_size(T.xs).text_color(O.passive).child(ago(x.at)))))));
+          .child(div().flex_none().text_size(T.xs).text_color(O.passive).child(ago(x.at))))));
 
-    return v_flex().flex_1().min_h(0).overflow_y_scrollbar().px(narrow ? 12 : 24).pt(8).pb(132)
-      .when(plan.phase && !["building", "done"].includes(plan.phase), (el) => el.child(div().pb(14).child(this.lifecycle(t, plan))))
-      // One column at any width: the project, then its details below (centred, at a readable width).
-      .child(v_flex().w_full().max_w(860).mx_auto().child(main).child(side));
+    const left = v_flex().flex_1().min_w(0).gap(14).child(hero).child(description).child(milestones);
+    const right = v_flex().when(!narrow, (el) => el.w(340).flex_none()).when(narrow, (el) => el.w_full()).gap(14)
+      .child(queen).child(progress).child(resources).child(activity);
+    return v_flex().flex_1().min_h(0).overflow_y_scrollbar().px(narrow ? 12 : 20).pt(12).pb(24).gap(14)
+      .when(plan.phase && !["building", "done"].includes(plan.phase), (el) => el.child(this.lifecycle(t, plan)))
+      .child((narrow ? v_flex() : h_flex().items_start()).w_full().gap(14).child(left).child(right));
   }
 
   // The queen in her own Herdr tab, as a chat: Miguel's claude-chat view on her session (bubbles, a
@@ -4555,7 +3922,7 @@ export default class PipelineBoard extends View {
         .child(ui.tabs("sort-tabs", [["priority", "Priority"], ["recent", "Newest"], ["milestone", "Milestone"]], this.sortBy ?? "priority",
           (key, cx) => { this.sortBy = key; try { localStorage.setItem("sortBy", key); } catch {} cx.notify(); }, { size: "xs" }))))
       .child(h_flex().id("columns").h(BOARD_H).flex_none().gap(12).overflow_x_scrollbar()
-        .children(COLUMNS.map((col) => this.column(t, col, phases.get(col) ?? col, this.sorted(cards.filter((c) => c.phase === col))))));
+        .children(COLUMNS.map((col) => this.column(t, col, COLUMN_LABEL[col], this.sorted(cards.filter((c) => COLUMN_OF[c.phase] === col))))));
     return v_flex().id("projects").flex_1().min_h(0).gap(14).px(16).py(14).overflow_y_scrollbar()
       .child(sectionHead("My projects", "Each project with its queen, where it is, and what's next.", null))
       .child(h_flex().flex_wrap().items_start().gap(12)
@@ -4988,115 +4355,6 @@ export default class PipelineBoard extends View {
         .child(svg("mods/claude-chat/refresh.svg").size(13)));
   }
 
-  // Each item says what's asked and offers the answers: a stage's own actions (review, release),
-  // the bot's options as buttons, Reply for anything else, Done for a plain to-do.
-  needsStrip(t, list, hiveNeeds = []) {
-    const armed = (c) => Date.now() < (this.armed?.[c.id] ?? 0);
-    return v_flex().gap(10).w_full()
-      .children(hiveNeeds.map(([name, need]) => {
-        const k = projectSlug(name);
-        const queen = this.plans[name]?.queen;
-        return this.needItem(`hneed-${k}`, {
-          edge: HIVE.honey, face: queenIcon(queen, 30, "waiting"), who: queen ?? "Queen", tint: JOB_COLOR.queen, where: name, title: queen ?? null, since: need.at, text: need.text,
-          onClick: (cx) => { this.pickTab(name); cx.notify(); },
-          choices: (need.options ?? []).map((o) => [o, (cx) => this.answerHive(name, need, o, cx)]),
-          tools: [ui.button(`hsess-${k}`, "Open chat", { variant: "outline", size: "xs", onClick: (cx) => (this.queenAgent(name) ? this.popQueen(name) : this.openQueen(name, cx)) })],
-          // A note with nothing to choose (e.g. "Project done"): Dismiss clears it.
-          actions: (need.options ?? []).length ? [] : [ui.button(`hdismiss-${k}`, "Dismiss", { variant: "secondary", onClick: (cx) => this.answerHive(name, need, "Seen", cx) })],
-        });
-      }))
-      .children(list.map((c) => {
-        if (c.stuck && !c.you) return this.stuckItem(t, c);
-        const need = c.raw?.needs ?? {};
-        const options = need.options ?? [];
-        if (need.kind === "permission" && need.from) return this.permissionItem(c, need);
-        // The chat to open: the bot that asked, else the ticket's current bot, else its shepherd.
-        const chat = need.from ?? c.agent ?? c.raw?.agents?.shepherd ?? null;
-        const actions = [];
-        if (c.stage === "review-alpha-pr") actions.push(ui.button(`rev-${c.id}`, "Review changes", { variant: "default", onClick: () => this.openTicket(c, { diff: true, session: true }) }));
-        if (c.stage === "ready-to-ship") actions.push(
-          ui.button(`rev-${c.id}`, "Review", { variant: "secondary", onClick: () => this.openTicket(c, { diff: true }) }),
-          ui.button(`ship-n-${c.id}`, armed(c) ? "Click again to release" : "Release", { variant: armed(c) ? "destructive" : "default", onClick: (cx) => this.ship(c, cx) }));
-        if (!REVIEW.has(c.stage) && !need.auto && !options.length) actions.push(ui.button(`done-${c.id}`, "Mark done", { variant: "secondary", onClick: (cx) => this.needDone(c, cx) }));
-        return this.needItem(`need-${c.id}`, {
-          edge: O.needs, face: this.face({ role: this.askerRole(c), robot: this.askerRobot(c), waiting: true }, 30), who: this.askerRobot(c) ?? JOB(this.askerRole(c)), tint: JOB_COLOR[this.askerRole(c)], where: c.id, title: c.title,
-          since: need.at ?? c.since, text: this.stageAsk(c.raw) ?? need.text ?? c.label, onClick: () => this.openTicket(c),
-          choices: options.map((o) => [o, (cx) => this.answer(c, o, cx)]), actions,
-          tools: [
-            chat ? ui.button(`sess-${c.id}`, "Open chat", { variant: "outline", size: "xs", onClick: () => this.popChat(this.agentOf(c, chat)) }) : null,
-            c.draft ? ui.button(`draft-${c.id}`, "Slack draft", { variant: "ghost", size: "xs", onClick: () => this.openDraft(c) }) : null,
-            !REVIEW.has(c.stage) ? ui.button(`reply-${c.id}`, "Reply", { variant: "ghost", size: "xs", onClick: () => this.openTicket(c) }) : null,
-          ],
-        });
-      }));
-  }
-
-  // A bot stopped at a permission prompt: what it wants to run, and Allow / Deny, which press the key
-  // in its session (a message can't answer a permission dialog).
-  permissionItem(c, need) {
-    const role = this.askerRole(c);
-    const press = (keys, cx) => cx.spawn(async (cx) => {
-      await exec("hc", ["keys", need.from, ...keys]);
-      await exec(PIPE, ["clear", c.id]);
-      await this.load();
-      cx.notify();
-    });
-    return this.needItem(`perm-${c.id}`, {
-      edge: O.review, face: this.face({ role, robot: this.askerRobot(c), waiting: true }, 30), who: this.askerRobot(c) ?? JOB(role), tint: JOB_COLOR[role],
-      where: c.id, title: c.title, since: need.at, onClick: () => this.popChat(this.agentOf(c, need.from)),
-      text: need.text,
-      actions: [
-        ...(need.detail ? [div().w_full().max_w(860).px(10).py(8).rounded(R.md).bg(O.bg).border(1).border_color(O.border)
-          .font_family(MONO).text_size(T.xs).text_color(O.fg).line_height(1.5).child(need.detail)] : []),
-        ui.button(`perm-yes-${c.id}`, "Allow once", { variant: "default", onClick: (cx) => press(["enter"], cx) }),
-        ui.button(`perm-no-${c.id}`, "Deny", { variant: "destructive", onClick: (cx) => press(["esc"], cx) }),
-      ],
-      tools: [ui.button(`perm-chat-${c.id}`, "Open chat", { variant: "outline", size: "xs", onClick: () => this.popChat(this.agentOf(c, need.from)) })],
-    });
-  }
-
-  // Which bot is asking: the one named in needs.from, else the one on the ticket's current stage.
-  askerRole(c) {
-    const from = c.raw?.needs?.from;
-    const hit = Object.entries(c.raw?.agents ?? {}).find(([, a]) => a === (from ?? c.agent));
-    return hit?.[0] ?? "shepherd";
-  }
-  askerRobot(c) { return c.raw?.robots?.[this.askerRole(c)] ?? c.robot ?? null; }
-
-  // One Needs you item. A header (who's asking, on what, how long ago, and small tools on the right),
-  // the question at a readable width, then the answers: numbered rows, one per option, and any stage
-  // actions (Review, Release, Mark done) under them.
-  needItem(id, { edge, face, who, tint = null, where, title, since, text, onClick, choices = [], actions = [], tools = [] }) {
-    const linked = linkify(text);
-    const tl = tools.filter(Boolean);
-    const choice = ([label, fn], i) => h_flex().id(`${id}-c${i}`).w_full().min_h(36).py(7).px(10).gap(10).items_center().rounded(R.md)
-      .border(1).border_color(O.input).bg(O.bg).cursor_pointer().hover((st) => st.bg(O.muted).border_color(O.borderStrong))
-      .on_click((_e, cx) => { cx.stop_propagation(); fn(cx); })
-      .child(div().size(20).flex_none().rounded(R.sm).bg(O.muted).flex().items_center().justify_center().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(String(i + 1)))
-      .child(div().flex_1().min_w(0).text_size(T.base).font_medium().line_height(1.35).child(label));
-    return ui.card(id, { wash: edge }).w_full()
-      .child(h_flex().w_full()
-        .child(div().w(3).flex_none().bg(edge))
-        .child(v_flex().flex_1().min_w(0).px(16).py(12).gap(10)
-          .child(h_flex().gap(8).items_center().min_w(0).cursor_pointer().on_click((_e, cx) => onClick(cx))
-            .when(Boolean(face), (el) => el.child(face))
-            .child(div().flex_none().text_size(T.base).font_semibold().text_color(tint ?? O.fg).child(who))
-            .child(div().flex_none().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(where))
-            .when(Boolean(title), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(O.mutedFg).child(title)))
-            .when(!title, (el) => el.child(div().flex_1()))
-            .when(Boolean(since), (el) => el.child(div().flex_none().text_size(T.xs).text_color(O.passive).child(`${ago(since)} ago`)))
-            .children(tl))
-          .child(div().max_w(860).text_size(T.base).line_height(1.55).text_color(O.fg).child(linked.text))
-          .when(linked.links.length > 0, (el) => el.child(h_flex().gap(6).flex_wrap().pt(2).children(linked.links.map((l, i) =>
-            h_flex().id(`${id}-link-${i}`).h(26).px(10).gap(6).items_center().rounded_full().cursor_pointer()
-              .bg(O.working + "1f").border(1).border_color(O.working + "4d").text_size(T.sm).font_medium().text_color(O.working)
-              .hover((st) => st.bg(O.working + "33"))
-              .on_click((_e, cx) => { cx.stop_propagation(); cx.open_url(l.url); })
-              .child(l.label).child(div().text_size(T.xs).child("↗"))))))
-          .when(choices.length > 0, (el) => el.child(v_flex().w_full().max_w(720).gap(6).children(choices.map(choice))))
-          .when(actions.length > 0, (el) => el.child(h_flex().gap(8).flex_wrap().children(actions)))));
-  }
-
   column(t, key, label, list) {
     const color = COLUMN_COLOR[key] ?? O.passive;
     const ordered = this.sortBy === "milestone" ? list : this.sortBy === "priority" ? this.byPriority(list)
@@ -5114,7 +4372,19 @@ export default class PipelineBoard extends View {
         ...cs.map((c) => this.card(t, c)),
       ]);
     };
-    const body = key === "ready" || key === "preparing" || key === "ship" ? this.byService(t, ordered, key) : grouped();
+    const step = (ph, label, cs) => [h_flex().id(`step-${key}-${ph}`).gap(6).items_center().px(2).pt(2)
+      .child(div().text_size(T.xs).font_semibold().text_color(COLUMN_COLOR[ph] ?? O.mutedFg).child(label))
+      .child(div().flex_1().h(1).bg(O.border))
+      .child(div().text_size(T.xs).text_color(O.passive).child(String(cs.length)))];
+    // Releasing holds four steps: each keeps its own group (the first three by service, with Start or
+    // Resume release on them; then what's going out now).
+    const body = key === "release"
+      ? [["ready", "Ready for prod"], ["preparing", "Preparing"], ["ship", "Ship"], ["releasing", "Going out"]].flatMap(([ph, label]) => {
+          const cs = ordered.filter((c) => c.phase === ph);
+          if (!cs.length) return [];
+          return [...step(ph, label, cs), ...(ph === "releasing" ? cs.map((c) => this.card(t, c)) : this.byService(t, cs, ph))];
+        })
+      : key === "ready" || key === "preparing" || key === "ship" ? this.byService(t, ordered, key) : grouped();
     // A list, as Trello draws them: a rounded panel on the board's backdrop that grows with its cards.
     // A list is as tall as its cards, up to the board's height; past that its cards scroll. A scroll
     // area can't size to what it holds, so the cards' height is measured (colH) and the list set to it.
@@ -5541,3 +4811,6 @@ export default class PipelineBoard extends View {
           .child("Copy")));
   }
 }
+
+// Pages and pieces kept in their own files, as methods on the board.
+Object.assign(PipelineBoard.prototype, assistantsMethods, projectsMethods, needsPageMethods, topbarMethods);

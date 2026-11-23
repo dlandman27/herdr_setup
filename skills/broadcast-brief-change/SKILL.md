@@ -13,6 +13,6 @@ Bots read their brief once, at start. After a change:
    the ledger's tickets (agents per role). Skip terminals that aren't running Claude (`hc read` shows
    a shell) or are gone.
 3. Send each one short message: what changed, the section to re-read and the file path, e.g.
-   `hc send <addr> "Your brief changed: re-read '## Live panels in Hive' in ~/.claude/commands/project-lead.md and follow it from your next round."`
+   `hsend <addr> "Your brief changed: re-read '## Live panels in Hive' in ~/.claude/commands/project-lead.md and follow it from your next round."`
    Other Claude sessions (not hc bots) can be told with SendMessage.
 4. Report how many were told and which were skipped.

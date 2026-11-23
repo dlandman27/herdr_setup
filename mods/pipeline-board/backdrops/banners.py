@@ -6,7 +6,9 @@ import glob, os
 from PIL import Image, ImageDraw
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SIZES = [(424, 120), (544, 120)]  # assistant card (440 - 16), project card (560 - 16)
+# Assistant card (440 - 16); project cards come in steps of 40 (440…640, each minus its 16px frame), so
+# two always fit in a row: the page picks the widest that does (main.js PROJECT_WIDTHS).
+SIZES = [(w - 16, 120) for w in (440, 480, 520, 560, 600, 640)]
 R, S = 16, 2  # corner radius, drawn at 2x
 
 for path in sorted(glob.glob(os.path.join(HERE, "*.png"))):

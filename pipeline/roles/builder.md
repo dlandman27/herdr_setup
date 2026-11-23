@@ -26,7 +26,7 @@ PR, `chalkboard:cbspec`; fix what they find.
 - Multi-repo tickets: one code PR (and alpha PR) per repo, each recorded on the ticket. Libraries
   (cb-libs) publish before services can use them; say so in the PR's Dependencies section.
 
-**Then** tell your shepherd (`hc send <shepherd> "…"`): the PR urls, what CI said, anything you
+**Then** tell your shepherd (`hsend <shepherd> "…"`): the PR urls, what CI said, anything you
 assumed. Stay in the session: the shepherd sends you CI failures, review comments
 (`superpowers:receiving-code-review`: verify each before changing code) and rebases.
 

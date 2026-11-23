@@ -1,0 +1,182 @@
+// The Needs you page: bots' and queens' questions as items with their answers, All clear when
+// nothing waits. (Other Claude sessions' needs are needs.js.) Mixed into PipelineBoard by main.js.
+import { div, image, svg } from "gpui-kit";
+import { JOB_COLOR, MONO, N as NEUTRAL, O, R, T } from "./look.js";
+import { Textarea, h_flex, v_flex } from "gpui-base";
+import { exec, setShared, shared } from "herdr";
+import { projectSlug } from "./hive.js";
+import * as ui from "./ui.js";
+import { sessionNeedItem, sessionNeeds } from "./needs.js";
+import { HIVE, JOB, PIPE, REVIEW, ago, linkify, queenIcon } from "./main.js";
+
+export const needsPageMethods = {
+  // Needs you with nothing waiting: the sleeping ram, a still squiggle under it, and what's going on
+  // meanwhile.
+  allClear() {
+    const scope = this.scopeOf();
+    const agents = (shared("pipeline.side")?.agents ?? []).filter((a) => a.role !== "shepherd" && (scope === "all" || scope === "needs" || a.project === scope));
+    const working = agents.filter((a) => a.status === "working").length;
+    // The sleeping ram (hive/all-clear.png) and the words, filling the page's big box.
+    return v_flex().id("all-clear").flex_1().min_h(0).items_center().justify_center().gap(8).px(28).py(24)
+      .child(image("mods/pipeline-board/hive/all-clear.png").w(this.narrow() ? 220 : 300).h(this.narrow() ? 133 : 182))
+      .child(div().text_size(T.xl).font_semibold().text_color(O.fg).child("All clear"))
+      .child(div().text_size(T.base).text_color(O.mutedFg).child("Nothing needs you right now."))
+      .child(div().max_w(360).text_size(T.sm).text_color(O.passive).text_center()
+        .child(agents.length ? `${working ? `${working} of ${agents.length}` : `${agents.length}`} agent${agents.length === 1 ? "" : "s"} ${working ? "working" : "running"} on their own. Questions land here.` : "Questions from bots and queens land here."));
+  },
+
+  // Needs you (the place): every board's ✋s and queens' questions, then any other Claude session waiting
+  // on Dylan (needs.js), filtered by the tabs at the top. No title: the nav says where you are.
+  needsPage(t, mine, hiveNeeds) {
+    const filter = shared("pipeline.needsFilter") ?? "";
+    const allSess = sessionNeeds(), botN = mine.length + hiveNeeds.length;
+    const bots = filter !== "sessions", sess = filter !== "bots" ? allSess : [];
+    const count = (bots ? botN : 0) + sess.length;
+    const tab = (k, label, n) => [k, label, { count: n, alert: n > 0 }];
+    // A bento page: the big box holds what's waiting (or All clear); beside it, small boxes for what's
+    // going on meanwhile (agents, reviews, issues in flight), each a click to its page.
+    const sd = shared("pipeline.side") ?? {}, narrow = this.narrow();
+    const box = (id) => v_flex().id(id).rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).shadow_sm().overflow_hidden();
+    const go = (scope, page) => setShared("pipeline.goScope", { scope, page, at: Date.now() });
+    const agents = (sd.agents ?? []).filter((a) => a.role !== "shepherd"), working = agents.filter((a) => a.status === "working").length;
+    const prs = (shared("pipeline.deskPrs") ?? []).length;
+    const stat = (id, icon, label, n, sub, color, onClick, extra = null) => box(id).flex_none().p(16).gap(6).cursor_pointer()
+      .hover((st) => st.border_color(color + "66")).on_click((_e, cx) => { onClick(); cx.notify(); })
+      .child(h_flex().gap(8).items_center()
+        .child(svg(`mods/${icon}.svg`).size(14).text_color(color))
+        .child(div().flex_1().text_size(T.xs).font_semibold().text_color(O.mutedFg).child(label.toUpperCase()))
+        .child(div().text_size(T.xs).text_color(O.passive).child("→")))
+      .child(div().text_size(28).font_semibold().text_color(O.fg).child(String(n)))
+      .child(div().text_size(T.sm).text_color(O.mutedFg).child(sub))
+      .when(Boolean(extra), (el) => el.child(extra));
+    const tints = sd.tints ?? {};
+    const side = v_flex().when(!narrow, (el) => el.w(300).flex_none()).gap(14)
+      .child(stat("nd-agents", "pipeline-board/icons/chat", "Agents", agents.length, working ? `${working} working right now` : agents.length ? "all quiet" : "none running",
+        tints.agents ?? O.fg, () => go("agents", "running"),
+        agents.length ? h_flex().gap(4).pt(2).children(agents.slice(0, 8).map((a) => div().size(22).rounded_full().overflow_hidden().child(this.face(a, 22) ?? div()))) : null))
+      .child(stat("nd-reviews", "pr-review/icons/pr", "Reviews", prs, prs ? `PR${prs === 1 ? "" : "s"} waiting on your review` : "nothing to review", tints.prs ?? O.fg, () => go("prs", "review")))
+      .child(stat("nd-flight", "pipeline-board/icons/ticket", "In flight", sd.inFlight ?? 0, "issues being built, tested or shipped", tints.tickets ?? O.fg, () => go("all", "board")));
+    const main = box("needs-main").flex_1().min_w(0).when(!narrow, (el) => el.h_full()).min_h(0)
+      .child(count ? v_flex().id("needs-page").flex_1().min_h(0).p(12).gap(10).overflow_y_scrollbar()
+          .when(bots && mine.length + hiveNeeds.length > 0, (el) => el.child(this.needsStrip(t, mine, hiveNeeds)))
+          .children(sess.map((n) => sessionNeedItem(this, n)))
+        : this.allClear());
+    return v_flex().flex_1().min_h(0).px(narrow ? 12 : 20).pt(12).pb(16).gap(12)
+      .child(h_flex().flex_none()
+        .child(ui.tabs("needs-tabs", [tab("", "Everything", botN + allSess.length), tab("bots", "Bots & queens", botN), tab("sessions", "Claude sessions", allSess.length)],
+          filter, (k, cx) => { setShared("pipeline.needsFilter", k); cx.notify(); })))
+      .child((narrow ? v_flex().overflow_y_scrollbar() : h_flex().items_start()).flex_1().min_h(0).gap(14).child(main).child(side));
+  },
+
+  needReplyEl() { return Textarea.new(this.needReply).w_full().text_size(T.base); },
+
+  // Each item says what's asked and offers the answers: a stage's own actions (review, release),
+  // the bot's options as buttons, Reply for anything else, Done for a plain to-do.
+  needsStrip(t, list, hiveNeeds = []) {
+    const armed = (c) => Date.now() < (this.armed?.[c.id] ?? 0);
+    return v_flex().gap(10).w_full()
+      .children(hiveNeeds.map(([name, need]) => {
+        const k = projectSlug(name);
+        const queen = this.plans[name]?.queen;
+        return this.needItem(`hneed-${k}`, {
+          edge: HIVE.honey, face: queenIcon(queen, 30, "waiting"), who: queen ?? "Queen", tint: JOB_COLOR.queen, where: name, title: queen ?? null, since: need.at, text: need.text,
+          onClick: (cx) => { this.pickTab(name); cx.notify(); },
+          choices: (need.options ?? []).map((o) => [o, (cx) => this.answerHive(name, need, o, cx)]),
+          tools: [ui.button(`hsess-${k}`, "Open chat", { variant: "outline", size: "xs", onClick: (cx) => (this.queenAgent(name) ? this.popQueen(name) : this.openQueen(name, cx)) })],
+          // A note with nothing to choose (e.g. "Project done"): Dismiss clears it.
+          actions: (need.options ?? []).length ? [] : [ui.button(`hdismiss-${k}`, "Dismiss", { variant: "secondary", onClick: (cx) => this.answerHive(name, need, "Seen", cx) })],
+        });
+      }))
+      .children(list.map((c) => {
+        if (c.stuck && !c.you) return this.stuckItem(t, c);
+        const need = c.raw?.needs ?? {};
+        const options = need.options ?? [];
+        if (need.kind === "permission" && need.from) return this.permissionItem(c, need);
+        // The chat to open: the bot that asked, else the ticket's current bot, else its shepherd.
+        const chat = need.from ?? c.agent ?? c.raw?.agents?.shepherd ?? null;
+        const actions = [];
+        if (c.stage === "review-alpha-pr") actions.push(ui.button(`rev-${c.id}`, "Review changes", { variant: "default", onClick: () => this.openTicket(c, { diff: true, session: true }) }));
+        if (c.stage === "ready-to-ship") actions.push(
+          ui.button(`rev-${c.id}`, "Review", { variant: "secondary", onClick: () => this.openTicket(c, { diff: true }) }),
+          ui.button(`ship-n-${c.id}`, armed(c) ? "Click again to release" : "Release", { variant: armed(c) ? "destructive" : "default", onClick: (cx) => this.ship(c, cx) }));
+        if (!REVIEW.has(c.stage) && !need.auto && !options.length) actions.push(ui.button(`done-${c.id}`, "Mark done", { variant: "secondary", onClick: (cx) => this.needDone(c, cx) }));
+        return this.needItem(`need-${c.id}`, {
+          edge: O.needs, face: this.face({ role: this.askerRole(c), robot: this.askerRobot(c), waiting: true }, 30), who: this.askerRobot(c) ?? JOB(this.askerRole(c)), tint: JOB_COLOR[this.askerRole(c)], where: c.id, title: c.title,
+          since: need.at ?? c.since, text: this.stageAsk(c.raw) ?? need.text ?? c.label, onClick: () => this.openTicket(c),
+          choices: options.map((o) => [o, (cx) => this.answer(c, o, cx)]), actions,
+          tools: [
+            chat ? ui.button(`sess-${c.id}`, "Open chat", { variant: "outline", size: "xs", onClick: () => this.popChat(this.agentOf(c, chat)) }) : null,
+            c.draft ? ui.button(`draft-${c.id}`, "Slack draft", { variant: "ghost", size: "xs", onClick: () => this.openDraft(c) }) : null,
+            !REVIEW.has(c.stage) ? ui.button(`reply-${c.id}`, "Reply", { variant: "ghost", size: "xs", onClick: () => this.openTicket(c) }) : null,
+          ],
+        });
+      }));
+  },
+
+  // A bot stopped at a permission prompt: what it wants to run, and Allow / Deny, which press the key
+  // in its session (a message can't answer a permission dialog).
+  permissionItem(c, need) {
+    const role = this.askerRole(c);
+    const press = (keys, cx) => cx.spawn(async (cx) => {
+      await exec("hc", ["keys", need.from, ...keys]);
+      await exec(PIPE, ["clear", c.id]);
+      await this.load();
+      cx.notify();
+    });
+    return this.needItem(`perm-${c.id}`, {
+      edge: O.review, face: this.face({ role, robot: this.askerRobot(c), waiting: true }, 30), who: this.askerRobot(c) ?? JOB(role), tint: JOB_COLOR[role],
+      where: c.id, title: c.title, since: need.at, onClick: () => this.popChat(this.agentOf(c, need.from)),
+      text: need.text,
+      actions: [
+        ...(need.detail ? [div().w_full().max_w(860).px(10).py(8).rounded(R.md).bg(O.bg).border(1).border_color(O.border)
+          .font_family(MONO).text_size(T.xs).text_color(O.fg).line_height(1.5).child(need.detail)] : []),
+        ui.button(`perm-yes-${c.id}`, "Allow once", { variant: "default", onClick: (cx) => press(["enter"], cx) }),
+        ui.button(`perm-no-${c.id}`, "Deny", { variant: "destructive", onClick: (cx) => press(["esc"], cx) }),
+      ],
+      tools: [ui.button(`perm-chat-${c.id}`, "Open chat", { variant: "outline", size: "xs", onClick: () => this.popChat(this.agentOf(c, need.from)) })],
+    });
+  },
+
+  // Which bot is asking: the one named in needs.from, else the one on the ticket's current stage.
+  askerRole(c) {
+    const from = c.raw?.needs?.from;
+    const hit = Object.entries(c.raw?.agents ?? {}).find(([, a]) => a === (from ?? c.agent));
+    return hit?.[0] ?? "shepherd";
+  },
+
+  askerRobot(c) { return c.raw?.robots?.[this.askerRole(c)] ?? c.robot ?? null; },
+
+  // One Needs you item. A header (who's asking, on what, how long ago, and small tools on the right),
+  // the question at a readable width, then the answers: numbered rows, one per option, and any stage
+  // actions (Review, Release, Mark done) under them.
+  needItem(id, { edge, face, who, tint = null, where, title, since, text, onClick, choices = [], actions = [], tools = [] }) {
+    const linked = linkify(text);
+    const tl = tools.filter(Boolean);
+    const choice = ([label, fn], i) => h_flex().id(`${id}-c${i}`).w_full().min_h(36).py(7).px(10).gap(10).items_center().rounded(R.md)
+      .border(1).border_color(O.input).bg(O.bg).cursor_pointer().hover((st) => st.bg(O.muted).border_color(O.borderStrong))
+      .on_click((_e, cx) => { cx.stop_propagation(); fn(cx); })
+      .child(div().size(20).flex_none().rounded(R.sm).bg(O.muted).flex().items_center().justify_center().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(String(i + 1)))
+      .child(div().flex_1().min_w(0).text_size(T.base).font_medium().line_height(1.35).child(label));
+    return ui.card(id, { wash: edge }).w_full()
+      .child(h_flex().w_full()
+        .child(div().w(3).flex_none().bg(edge))
+        .child(v_flex().flex_1().min_w(0).px(16).py(12).gap(10)
+          .child(h_flex().gap(8).items_center().min_w(0).cursor_pointer().on_click((_e, cx) => onClick(cx))
+            .when(Boolean(face), (el) => el.child(face))
+            .child(div().flex_none().text_size(T.base).font_semibold().text_color(tint ?? O.fg).child(who))
+            .child(div().flex_none().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(where))
+            .when(Boolean(title), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(O.mutedFg).child(title)))
+            .when(!title, (el) => el.child(div().flex_1()))
+            .when(Boolean(since), (el) => el.child(div().flex_none().text_size(T.xs).text_color(O.passive).child(`${ago(since)} ago`)))
+            .children(tl))
+          .child(div().max_w(860).text_size(T.base).line_height(1.55).text_color(O.fg).child(linked.text))
+          .when(linked.links.length > 0, (el) => el.child(h_flex().gap(6).flex_wrap().pt(2).children(linked.links.map((l, i) =>
+            h_flex().id(`${id}-link-${i}`).h(26).px(10).gap(6).items_center().rounded_full().cursor_pointer()
+              .bg(O.working + "1f").border(1).border_color(O.working + "4d").text_size(T.sm).font_medium().text_color(O.working)
+              .hover((st) => st.bg(O.working + "33"))
+              .on_click((_e, cx) => { cx.stop_propagation(); cx.open_url(l.url); })
+              .child(l.label).child(div().text_size(T.xs).child("↗"))))))
+          .when(choices.length > 0, (el) => el.child(v_flex().w_full().max_w(720).gap(6).children(choices.map(choice))))
+          .when(actions.length > 0, (el) => el.child(h_flex().gap(8).flex_wrap().children(actions)))));
+  },
+};

@@ -45,6 +45,7 @@ export const MONO = "Geist Mono";
 export const COLUMN_COLOR = {
   todo: O.passive, build: O.working, alpha: O.violet, approval: O.review, beta: O.validating, ready: O.ready,
   preparing: O.review, ship: O.needs, releasing: O.working, shipped: O.passive,
+  review: O.violet, release: O.ready,
 };
 
 const VALIDATING = new Set(["ci-running", "qa-alpha", "qa-beta", "waiting-game", "deploying-alpha", "deploying-beta", "shipping", "monitoring"]);
@@ -115,6 +116,7 @@ export function applyMode(light) {
   Object.assign(COLUMN_COLOR, {
     todo: O.passive, build: O.working, alpha: O.violet, approval: O.review, beta: O.validating, ready: O.ready,
     preparing: O.review, ship: O.needs, releasing: O.working, shipped: O.passive,
+  review: O.violet, release: O.ready,
   });
   return light;
 }

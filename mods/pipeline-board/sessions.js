@@ -36,6 +36,12 @@ export function openSession(s) {
 }
 // Archived chats: out of the Chats list (all but its Archived filter) until unarchived. Shared, so saved.
 export const archived = () => new Set(shared("pipeline.sessArchived") ?? []);
+// Review sessions (the pre-push cbreview / spec runs: in the "rev" folder, or titled "REPO: …" or "You
+// are reviewing a change…") archive themselves once they've finished; unarchiving one keeps it out for good.
+export const isReviewSession = (s) => String(s?.cwd ?? "").split("/").pop() === "rev"
+  || /^\s*(REPO:|You are reviewing a change)/.test(String(s?.title ?? ""));
+export const keptReviews = () => new Set(shared("pipeline.sessKept") ?? []);
+export function keepReview(id) { setShared("pipeline.sessKept", [...keptReviews(), id]); }
 export function toggleArchive(id) {
   const a = archived();
   if (a.has(id)) a.delete(id);
@@ -208,7 +214,9 @@ export function sessionsPage(view, cx) {
   // which spilled out of their row.
   const oneLine = (t) => String(t ?? "").replace(/\s+/g, " ").trim();
   const titleFor = (s) => oneLine(bots.has(s.id) ? botName(bots.get(s.id)) : titleOf(s)) || "Untitled";
-  const arch = archived();
+  const kept = keptReviews(), stored = archived();
+  const liveNow = (x) => Boolean(x.active || herdrTerm(x.id));
+  const arch = new Set([...stored, ...all.filter((x) => isReviewSession(x) && !kept.has(x.id) && !liveNow(x)).map((x) => x.id)]);
   const list = all.filter((s) => (filter === "archived" ? arch.has(s.id) : !arch.has(s.id) && (filter === "all" || (filter === "bots") === bots.has(s.id)))
     && (!q || `${titleFor(s)} ${s.cwd} ${s.first ?? ""} ${s.last ?? ""}`.toLowerCase().includes(q)));
   const day = (iso) => {
@@ -270,7 +278,7 @@ export function sessionsPage(view, cx) {
           .when(Boolean(s.last), (el) => el.child(div().flex_1().min_w(0).truncate().text_color(O.mutedFg).child(oneLine(s.last))))))
       .when(hov || isArch, (el) => el.child(div().id(`ssa-${s.id}`).size(26).flex_none().rounded(R.md).flex().items_center().justify_center()
         .text_color(O.mutedFg).hover((st) => st.bg(O.fg + "1f").text_color(O.fg)).tooltip(isArch ? "Unarchive" : "Archive")
-        .on_click((_e, cx) => { cx.stop_propagation(); toggleArchive(s.id); cx.notify(); })
+        .on_click((_e, cx) => { cx.stop_propagation(); if (isArch && !stored.has(s.id)) keepReview(s.id); else toggleArchive(s.id); cx.notify(); })
         .child(svg("mods/workspace-chrome/archive.svg").size(14))));
   };
 

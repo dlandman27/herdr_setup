@@ -196,6 +196,7 @@ CAST.update(MORE)
 # Work assistants (pipeline/assistants.json): one character each.
 CAST.update({
     "Ted Lasso": part("assistant", hair="short", hair_c="#c9a227", beard="mustache", beard_c="#c9a227", hat="cap", hat_c="#3f5bd6", glasses=False),
+    "Gordon Ramsay": part("assistant", hair="swept", hair_c="#e0b44c", beard="stubble", beard_c="#c9a227"),
 })
 
 # Scooby is a dog: his own face.

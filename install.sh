@@ -22,6 +22,7 @@ chmod +x "$REPO/pipeline/bin/"*
 mkdir -p "$HOME/.local/bin"
 ln -sf "$PIPE_HOME/bin/pipe" "$HOME/.local/bin/pipe"
 ln -sf "$PIPE_HOME/bin/ship" "$HOME/.local/bin/ship"
+ln -sf "$PIPE_HOME/bin/hsend" "$HOME/.local/bin/hsend"   # bots message each other with it
 ln -sf "$REPO/pipeline/bin/hive" "$HOME/.local/bin/hive"
 
 # ── Claude Code commands ─────────────────────────────────────────────────────
