@@ -806,7 +806,12 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
           .child(div().text_size(T.sm).italic().text_color(MORE).child(`${word}…`))
           .when(lastMine > 0 && since < 36000, (e2) => e2.child(div().text_size(T.xs).text_color(O.passive).child(dur(since)))));
       }))
-      .when((view.trUp ?? 0) > 400 && Boolean(view.trScroll), (el) => el.child(div().absolute().left(0).right(0).bottom(14).flex().justify_center()
+      // The message box is part of the conversation: docked at the bottom of its card, under the thread
+      // (only the thread scrolls).
+      .when(Boolean(composer), (el) => el.child(div().flex_none().pt(8).child(composer)))
+      // (↓ Latest floats just above the box.)
+      .when((view.trUp ?? 0) > 400 && Boolean(view.trScroll), (el) => el.child(div().absolute().left(0).right(0)
+        .bottom(composer ? (view.bubSz.compose?.h ?? 64) + 24 : 14).flex().justify_center()
         .child(squiggled(h_flex().id("tr-latest").h(30).px(14).gap(6).items_center().rounded_full().cursor_pointer().bg(NEUTRAL[900])
           .shadow_lg().text_size(T.sm).text_color(MORE).hover((st) => st.bg(NEUTRAL[800]))
           .on_click((_e, cx) => {
@@ -816,6 +821,5 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
             view.trUp = 0;
             cx.notify();
           })
-          .child("↓").child("Latest"), "latest", view.bubSz, MORE + "d9", { r: 15, amp: 1, period: 10 })))))
-    .when(Boolean(composer), (el) => el.child(composer));
+          .child("↓").child("Latest"), "latest", view.bubSz, MORE + "d9", { r: 15, amp: 1, period: 10 })))));
 }
