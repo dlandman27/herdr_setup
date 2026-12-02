@@ -808,7 +808,8 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
       }))
       // The message box is part of the conversation: docked at the bottom of its card, under the thread
       // (only the thread scrolls).
-      .when(Boolean(composer), (el) => el.child(div().flex_none().pt(8).child(composer)))
+      // (Inset like the thread's text, px 10 + the card's 6, so its edges line up with the messages.)
+      .when(Boolean(composer), (el) => el.child(div().flex_none().px(10).pt(8).pb(4).child(composer)))
       // (↓ Latest floats just above the box.)
       .when((view.trUp ?? 0) > 400 && Boolean(view.trScroll), (el) => el.child(div().absolute().left(0).right(0)
         .bottom(composer ? (view.bubSz.compose?.h ?? 64) + 24 : 14).flex().justify_center()
