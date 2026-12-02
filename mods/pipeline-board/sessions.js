@@ -750,8 +750,10 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
     .when(!canSend, (el) => el.opacity(0.4).cursor_default())
     .child(div().child(busy ? "Starting…" : "Send"))
     .child(svg("mods/pipeline-board/icons/arrow-up.svg").size(13)), "send", view.bubSz, EMBER + "d9", { r: 16, amp: 1, period: 14 });
+  // A plain field, no squiggle: a slightly lighter fill than the conversation card and a hairline edge
+  // that turns soft ember while you type (the squiggles stay for your messages and Send).
   const card = v_flex().id("ss-compose-card").flex_none().rounded(R.lg)
-    .bg(NEUTRAL[900] + "f2")
+    .bg(NEUTRAL[800] + (isLight() ? "" : "99")).border(1).border_color(focused ? EMBER + "99" : O.border)
     .key_context(matches?.length ? "HiveCmdList" : "HiveCompose")
     .children([cmdMenu, tray].filter(Boolean))
     .child(h_flex().id("ss-compose").gap(8).items_end().p(10)
@@ -770,8 +772,8 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
     cx.notify();
   };
   const composer = isSub ? null : ["up", "down", "tab", "escape"].reduce((el, k) => el.on_action(`hive_cmd_${k}`, (_e, cx) => cmdKey(k, cx)),
-    squiggled(card, "compose", view.bubSz, focused ? EMBER + "8c" : TOOLS + "66",
-      { r: 14, amp: 1, period: 16, width: 1.5 })).on_action("hive_interrupt", (_e, cx) => interrupt(cx));
+    card.on_size_change((size, cx) => { const o = view.bubSz.compose; if (!o || Math.abs(o.h - size.height) > 0.5) { view.bubSz.compose = { w: size.width, h: size.height }; cx.notify(); } }))
+    .on_action("hive_interrupt", (_e, cx) => interrupt(cx));
   return v_flex().flex_1().min_h(0).when(!pane && !inbox, (el) => el.px(view.narrow?.() ? 12 : 20).pt(8).pb(16)).when(pane, (el) => el.p(8)).gap(12)
     .when(!pane && !inbox, (el) => el.child(tabs(view, id)))
     // The rounded frame keeps a 6px inset the scrolling content never enters (Herdr clips to
