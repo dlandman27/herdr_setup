@@ -4207,6 +4207,15 @@ export default class PipelineBoard extends View {
         .when(Boolean(doc[i]), (el) => el.child(this.button(t, `sd-doc-${i}`, "Open in Notion", (cx) => cx.open_url(doc[i]), null, "primary")))
         .when(closable, (el) => el.child(this.button(t, `sd-close`, "Close", (cx) => { this.step[plan.project] = null; cx.notify(); }))))
       .when(Boolean(body), (el) => el.child(body))
+      // A doc step with no doc yet: say where it's at (being written, or stuck on a question for you).
+      .when(i >= 1 && i <= 3 && !doc[i], (el) => {
+        const here = STEP_OF[plan.phase] === i, ask = here && plan.needs?.text;
+        const text = ask ? `Waiting on you: ${plan.needs.text}` : here ? `${PHASE_LABEL[plan.phase] ?? "In progress"}. The link shows here once it's in Notion.`
+          : (STEP_OF[plan.phase] ?? 5) < i ? "Not started yet." : "No document on record for this step.";
+        return el.child(h_flex().gap(8).items_start().p(10).rounded(R.md).bg((ask ? O.needs : O.muted) + (ask ? "1f" : "")).border(1).border_color(ask ? O.needs + "55" : O.border)
+          .child(ui.dot(ask ? O.needs : here ? O.working : O.passive, 7).mt(5))
+          .child(div().flex_1().min_w(0).text_size(T.sm).line_height(1.45).text_color(O.fg).child(text)));
+      })
       .child(v_flex().gap(5)
         .child(div().text_size(T.xs).text_color(O.passive).child("WHAT THE QUEEN DID"))
         .when(log.length === 0, (el) => el.child(div().text_size(T.sm).text_color(O.passive).child(
