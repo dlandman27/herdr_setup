@@ -243,6 +243,7 @@ export function sessionsPage(view, cx) {
   const earlierCap = view.chatEarlier ?? 40;
   const groups = [["Needs you", needList], ["Pinned", pinnedList], ["Live now", liveList],
     ...["Today", "Yesterday", "This week"].map((g) => [g, rest.filter((x) => day(x.at) === g)]), ["Earlier", earlierAll.slice(0, earlierCap)]].filter(([, l]) => l.length);
+  const folded = new Set(shared("pipeline.chatFold") ?? []);
   const folders = [...new Set(all.map((x) => x.cwd).filter(Boolean))].slice(0, 8);
   const tint = SQ.you;
 
@@ -328,9 +329,22 @@ export function sessionsPage(view, cx) {
     .child(v_flex().id("ss-list").flex_1().min_h(0).p(6).gap(2).overflow_y_scrollbar()
       .when(!list.length, (el) => el.child(div().p(16).text_size(T.sm).text_color(O.mutedFg)
         .child(view.sessLoading && !all.length ? "Reading your chats…" : q ? "No chat matches." : "No chats here yet.")))
-      .children(groups.flatMap(([g, l]) => [h_flex().flex_none().px(10).pt(10).pb(4).gap(8).items_center().child(ui.label(g.toUpperCase()))
-        .child(div().font_family(MONO).text_size(T.xs).text_color(O.passive).child(String(g === "Earlier" ? earlierAll.length : l.length))), ...l.map(row)]))
-      .when(earlierAll.length > earlierCap, (el) => el.child(h_flex().flex_none().justify_center().py(8)
+      // Each group's header folds it (a chevron, then the name and count); folded groups are kept across restarts.
+      .children(groups.flatMap(([g, l]) => {
+        const shut = folded.has(g);
+        return [h_flex().id(`ss-grp-${g}`).flex_none().px(10).pt(10).pb(4).gap(6).items_center().rounded(R.md).cursor_pointer()
+          .hover((st) => st.bg(O.hover)).on_click((_e, cx) => {
+            const next = new Set(folded);
+            if (shut) next.delete(g); else next.add(g);
+            setShared("pipeline.chatFold", [...next]);
+            cx.notify();
+          })
+          .child(svg(`mods/workspace-chrome/chevron-${shut ? "right" : "down"}.svg`).size(12).flex_none().text_color(O.passive))
+          .child(ui.label(g.toUpperCase()))
+          .child(div().font_family(MONO).text_size(T.xs).text_color(O.passive).child(String(g === "Earlier" ? earlierAll.length : l.length))),
+          ...(shut ? [] : l.map(row))];
+      }))
+      .when(earlierAll.length > earlierCap && !folded.has("Earlier"), (el) => el.child(h_flex().flex_none().justify_center().py(8)
         .child(ui.button("ss-earlier", `Show ${Math.min(40, earlierAll.length - earlierCap)} earlier`, { variant: "ghost", size: "xs",
           onClick: (cx) => { view.chatEarlier = earlierCap + 40; cx.notify(); } })))));
 
