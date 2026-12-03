@@ -3533,8 +3533,8 @@ export default class PipelineBoard extends View {
     return div().flex_1().min_h(0).flex().flex_col().px(narrow ? 12 : 20).pt(12).pb(16)
       .child(v_flex().id("ov-panel").flex_1().min_h(0).w_full().rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_hidden()
         .when(Boolean(tabs), (el) => el.child(tabs))
-        .child((narrow ? v_flex().overflow_y_scrollbar() : h_flex().items_start()).id("ov-body").flex_1().min_h(0).w_full()
-          .child(narrow ? propsBox : main().h_full()).child(narrow ? main() : propsBox)));
+        .child((narrow ? v_flex().overflow_y_scrollbar() : h_flex()).id("ov-body").flex_1().min_h(0).w_full()
+          .child(narrow ? propsBox : main()).child(narrow ? main() : v_flex().flex_none().child(propsBox))));
   }
 
   // A Linear picture, downloaded once into the mod's avatars folder (image() only reads the app's own
