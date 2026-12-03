@@ -43,7 +43,7 @@ export const rightTabsMethods = {
     else {
       // What you open yourself takes the place of an empty New tab you were on.
       const blank = front && tabs.findIndex((t) => t.key === st.active && t.view?.kind === "newtab");
-      const tab = { key, view, dot: !front };
+      const tab = { key, view, dot: !front, at: Date.now() };
       if (blank >= 0 && blank !== false) tabs.splice(blank, 1, tab); else tabs.push(tab);
     }
     const active = front ? key : st.active;
@@ -59,9 +59,12 @@ export const rightTabsMethods = {
     if (!tab) { this.addTab({ kind: "newtab", n: Date.now() }); return this.showRight(); }
     // A tab whose terminal has ended: a terminal tab goes; a chat shows its conversation instead (Herdr
     // drops a block showing an ended terminal, panel and all).
-    const live = new Set(terminals().filter((x) => x.state === "live").map((x) => x.address));
+    // (A just-opened terminal isn't listed for a moment: only one Herdr says has ended, or that's gone
+    // and is more than 15s old, counts.)
+    const known = new Map(terminals().map((x) => [x.address, x.state]));
     const addr = tab.view.kind === "term" ? tab.view.addr : ["chat", "terminal"].includes(tab.view.kind) ? tab.view.agent?.addr : null;
-    if (addr && !live.has(addr)) {
+    const ended = addr && (known.has(addr) ? known.get(addr) !== "live" : Date.now() - (tab.at ?? 0) > 15000);
+    if (ended) {
       const sid = tab.view.agent?.session && (typeof tab.view.agent.session === "string" ? tab.view.agent.session : tab.view.agent.session.id);
       const tabs = st.tabs.filter((t) => t.key !== tab.key);
       if (sid) tabs.splice(st.tabs.indexOf(tab), 0, { key: `session:${sid}`, view: { kind: "session", id: sid, title: tab.view.agent?.who ?? "Chat" } });
