@@ -759,7 +759,8 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
     .children([cmdMenu, tray].filter(Boolean))
     .child(h_flex().id("ss-compose").gap(8).items_end().p(10)
       .when(!elsewhere, (el) => el.child(iconBtn("ss-attach", "mods/pipeline-board/icons/paperclip.svg", "Attach images (or paste one)", (cx) => pickImages(view, cx))))
-      .child(div().flex_1().min_h(36).pt(6).child(elsewhere
+      // As tall as the buttons, text centred in it, so one line sits level with them (more lines grow up).
+      .child(div().flex_1().min_w(0).min_h(32).flex().items_center().child(elsewhere
         ? div().py(2).px(4).text_size(T.sm).text_color(O.mutedFg).child("Running in another terminal: /exit it there (or Continue here anyway) to chat here.")
         : Textarea.new(view.sessReply).w_full().text_size(T.base).text_color(O.fg)))
       // Its terminal, for what the conversation can't show (a permission prompt, a menu).
