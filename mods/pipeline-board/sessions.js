@@ -868,7 +868,7 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
           lastMine > 0 && since < 36000 ? dur(since) : null));
       })
       .when(!working && blocked && !isSub && !need, (el) => el.child(activityRow("waiting", activity.color, activity.label, null)))
-      .when(justDone && !isSub, (el) => el.child(activityRow("done", O.ready, "Done", null))))
+      .when(justDone && !isSub && !need, (el) => el.child(activityRow("done", O.ready, "Done", null))))
       // The message box is part of the conversation: docked at the bottom of its card, under the thread
       // (only the thread scrolls).
       // (Inset like the thread's text, px 10 + the card's 6, so its edges line up with the messages.)

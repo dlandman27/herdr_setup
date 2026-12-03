@@ -3,7 +3,8 @@
 // (left, width, opacity, spin), so nothing is redrawn per frame: a render has 50ms in all.
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { O, T, SQ } from "./look.js";
+import { O, T, R, SQ, MONO } from "./look.js";
+import * as ui from "./ui.js";
 import { squiggleDots } from "./squiggle.js";
 
 const WAVE = "mods/pipeline-board/hive/squiggle-h.svg";
@@ -122,12 +123,13 @@ export function answerKeys(qs, picks) {
   return groups;
 }
 
-export function questionCard(need, press, openTerm, { markdown, squiggled, sizes, mono, picks }) {
+export function questionCard(need, press, openTerm, { markdown, squiggled, sizes, picks }) {
+  // Drawn like a Needs you item (a card washed in the needs colour with its stripe down the left, the
+  // answers as the same bordered rows), so it reads as the same thing in the chat. A pick is a
+  // selection: the app's squiggle round the row, in ember (yours).
   const qs = need.questions ?? [];
   const oneShot = need.dialog && qs.length === 1 && !qs[0].multiSelect;
-  // Red only says "needs you" (the outline and the header); the rest is the chat's own colours: quiet
-  // neutral rows, your picks in ember (yours), Send in ember like the message box's.
-  const red = O.needs, you = SQ.you;
+  const edge = need.kind === "permission" ? O.review : O.needs;
   const chosen = (qi) => picks[qi] ?? [];
   const pick = (qi, i, multi, cx) => {
     const now = chosen(qi);
@@ -138,52 +140,48 @@ export function questionCard(need, press, openTerm, { markdown, squiggled, sizes
   const sendAll = (cx) => press(answerKeys(qs, picks), cx);
   const option = (q, qi, o, i) => {
     const on = chosen(qi).includes(i);
-    const mark = q.multiSelect ? (on ? "✓" : "") : String(i + 1);
-    return h_flex().id(`tq-opt-${qi}-${i}`).w_full().gap(10).items_start().px(12).py(9).rounded(10)
-      .bg(on ? you + "1f" : O.fg + "08").border(1).border_color(on ? you + "8c" : O.fg + "14")
-      .when(Boolean(press), (el) => el.cursor_pointer().hover((st) => st.bg(on ? you + "2e" : O.fg + "12"))
+    const box = div().size(20).flex_none().rounded(R.sm).flex().items_center().justify_center().font_family(MONO).text_size(T.xs)
+      .bg(on ? SQ.you + "33" : O.muted).text_color(on ? SQ.you : O.mutedFg)
+      .child(q.multiSelect ? (on ? "✓" : "") : String(i + 1));
+    const row = h_flex().id(`tq-opt-${qi}-${i}`).w_full().min_h(36).py(7).px(10).gap(10).items_center().rounded(R.md)
+      .border(1).border_color(on ? O.input + "00" : O.input).bg(O.bg)
+      .when(Boolean(press), (el) => el.cursor_pointer().hover((st) => st.bg(O.muted))
         .on_click((_e, cx) => (oneShot ? press([String(i + 1)], cx) : pick(qi, i, Boolean(q.multiSelect), cx))))
-      .child(div().flex_none().size(20).when(Boolean(q.multiSelect), (el) => el.rounded(5)).when(!q.multiSelect, (el) => el.rounded_full())
-        .when(on, (el) => el.bg(you)).when(!on, (el) => el.border(1.5).border_color(O.fg + "40"))
-        .flex().items_center().justify_center()
-        .text_size(T.xs).font_bold().text_color(on ? "#1c1917" : O.mutedFg).child(mark))
-      .child(div().flex_1().min_w(0).flex().flex_col().gap(2)
-        .child(div().text_size(T.sm).font_semibold().text_color(O.fg).child(o.label ?? String(o)))
-        .when(Boolean(o.description), (el) => el.child(div().text_size(T.xs).text_color(O.mutedFg).child(o.description))));
+      .child(box)
+      .child(div().flex_1().min_w(0).flex().flex_col().gap(1)
+        .child(div().text_size(T.base).font_medium().line_height(1.35).text_color(O.fg).child(o.label ?? String(o)))
+        .when(Boolean(o.description), (el) => el.child(div().text_size(T.sm).text_color(O.mutedFg).child(o.description))));
+    return on ? squiggled(row, `tq-sel-${qi}-${i}`, sizes, SQ.you + "d9", { r: 8, amp: 1.1, period: 10 }) : row;
   };
-  const head = h_flex().gap(8).items_center()
-    // (Just the ring: the mark's box is sized for the working row's wider animations.)
-    .child(div().w(20).h(16).flex_none().overflow_hidden().child(activityMark("waiting", red)))
-    .child(div().text_size(T.sm).font_semibold().text_color(O.fg)
-      .child(need.kind === "permission" ? "Wants your permission" : qs.length > 1 ? `Asking you ${qs.length} questions` : "Asking you"));
+  const what = need.kind === "permission" ? "wants your permission" : qs.length > 1 ? `has ${qs.length} questions` : "has a question";
+  const head = h_flex().gap(8).items_center().min_w(0)
+    .child(div().w(20).h(16).flex_none().overflow_hidden().child(activityMark("waiting", edge)))
+    .child(div().flex_none().text_size(T.base).font_semibold().text_color(O.fg).child("Claude"))
+    .child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(O.mutedFg).child(what));
   let body;
   if (need.kind === "permission") {
     body = [
-      need.text ? div().text_size(T.base).text_color(O.fg).child(need.text) : null,
-      need.detail ? div().w_full().px(10).py(8).rounded(8).bg(O.bg).border(1).border_color(O.border).font_family(mono).text_size(T.xs).text_color(O.fg).child(need.detail) : null,
+      need.text ? div().text_size(T.base).line_height(1.55).text_color(O.fg).child(need.text) : null,
+      need.detail ? div().w_full().px(10).py(8).rounded(R.md).bg(O.bg).border(1).border_color(O.border).font_family(MONO).text_size(T.xs).line_height(1.5).text_color(O.fg).child(need.detail) : null,
       press ? h_flex().gap(8)
-        .child(h_flex().id("tq-allow").h(30).px(14).items_center().rounded_full().bg(O.ready).cursor_pointer().text_size(T.sm).font_semibold().text_color("#0b1a10")
-          .hover((st) => st.opacity(0.85)).on_click((_e, cx) => press(["enter"], cx)).child("Allow once"))
-        .child(h_flex().id("tq-deny").h(30).px(14).items_center().rounded_full().bg(O.fg + "0f").cursor_pointer().text_size(T.sm).font_semibold().text_color(O.fg)
-          .hover((st) => st.bg(O.fg + "1a")).on_click((_e, cx) => press(["esc"], cx)).child("Deny")) : null,
+        .child(ui.button("tq-allow", "Allow once", { variant: "default", onClick: (cx) => press(["enter"], cx) }))
+        .child(ui.button("tq-deny", "Deny", { variant: "destructive", onClick: (cx) => press(["esc"], cx) })) : null,
     ];
   } else if (qs.length) {
     body = qs.map((q, qi) => div().w_full().flex().flex_col().gap(6)
-      .when(qs.length > 1, (el) => el.child(div().text_size(T.xs).font_semibold().text_color(O.mutedFg)
-        .child(`${qi + 1} of ${qs.length}${q.header ? ` · ${q.header}` : ""}${q.multiSelect ? " · pick any" : ""}`)))
-      .when(qs.length === 1 && Boolean(q.multiSelect), (el) => el.child(div().text_size(T.xs).font_semibold().text_color(O.mutedFg).child("Pick any")))
-      .child(div().w_full().child(markdown(q.question ?? "", `tq-q-${qi}`)))
-      .children((q.options ?? []).map((o, i) => option(q, qi, o, i))));
-    if (!oneShot && press) body.push(h_flex().id("tq-send").h(32).px(16).gap(6).items_center().rounded_full().flex_none()
-      .text_size(T.sm).font_semibold()
-      .when(ready, (el) => el.bg(you).text_color("#1c1917").cursor_pointer().hover((st) => st.bg("#fbbf24")).on_click((_e, cx) => sendAll(cx)))
-      .when(!ready, (el) => el.bg(O.muted).text_color(O.mutedFg))
-      .child(ready ? "Send answers" : qs.length > 1 ? "Answer each question to send" : "Pick at least one"));
+      .when(qs.length > 1 || Boolean(q.multiSelect), (el) => el.child(ui.label(
+        [qs.length > 1 ? `${qi + 1} of ${qs.length}` : null, q.header, q.multiSelect ? "pick any" : null].filter(Boolean).join(" · "))))
+      .child(div().w_full().text_size(T.base).line_height(1.55).child(markdown(q.question ?? "", `tq-q-${qi}`)))
+      .child(div().w_full().flex().flex_col().gap(6).children((q.options ?? []).map((o, i) => option(q, qi, o, i)))));
+    if (!oneShot && press) body.push(h_flex().gap(10).items_center()
+      .child(ui.button("tq-send", "Send answers", { variant: ready ? "default" : "secondary", onClick: ready ? (cx) => sendAll(cx) : null }))
+      .when(!ready, (el) => el.child(div().text_size(T.sm).text_color(O.mutedFg).child(qs.length > 1 ? "Answer each question first" : "Pick at least one"))));
   } else body = [need.text ? div().w_full().child(markdown(need.text, "tq-text")) : null];
-  const foot = h_flex().gap(10).items_center()
-    .when(Boolean(openTerm), (el) => el.child(div().id("tq-term").text_size(T.xs).text_color(O.mutedFg).cursor_pointer()
-      .hover((st) => st.text_color(O.fg)).on_click(() => openTerm()).child("Something else? Answer in its terminal ›")))
-    .when(!press, (el) => el.child(div().text_size(T.xs).text_color(O.mutedFg).child("It isn't in a Herdr terminal: answer it where it's running.")));
-  return squiggled(div().id("tq-card").w_full().max_w(640).flex().flex_col().gap(12).p(16).rounded(14).bg(O.fg + "06")
-    .child(head).children(body.filter(Boolean)).child(foot), "question", sizes, red + "99", { r: 14, amp: 1.1, period: 13 });
+  const foot = h_flex().gap(8).items_center()
+    .when(Boolean(openTerm), (el) => el.child(ui.button("tq-term", "Answer in its terminal", { variant: "ghost", size: "xs", onClick: () => openTerm() })))
+    .when(!press, (el) => el.child(div().text_size(T.sm).text_color(O.mutedFg).child("It isn't in a Herdr terminal: answer it where it's running.")));
+  return ui.card("tq-card", { wash: edge }).w_full().max_w(680).overflow_hidden()
+    .child(h_flex().w_full()
+      .child(div().w(3).flex_none().bg(edge))
+      .child(div().flex_1().min_w(0).flex().flex_col().px(16).py(12).gap(12).child(head).children(body.filter(Boolean)).child(foot)));
 }
