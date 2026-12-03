@@ -144,7 +144,7 @@ export function questionCard(need, press, openTerm, { markdown, squiggled, sizes
       .bg(on ? SQ.you + "33" : O.muted).text_color(on ? SQ.you : O.mutedFg)
       .child(q.multiSelect ? (on ? "✓" : "") : String(i + 1));
     const row = h_flex().id(`tq-opt-${qi}-${i}`).w_full().min_h(36).py(7).px(10).gap(10).items_center().rounded(R.md)
-      .border(1).border_color(on ? O.input + "00" : O.input).bg(O.bg)
+      .border(1).border_color(O.input).bg(O.bg)
       .when(Boolean(press), (el) => el.cursor_pointer().hover((st) => st.bg(O.muted))
         .on_click((_e, cx) => (oneShot ? press([String(i + 1)], cx) : pick(qi, i, Boolean(q.multiSelect), cx))))
       .child(box)
