@@ -50,7 +50,7 @@ export const needsPageMethods = {
       .child(div().text_size(T.sm).text_color(O.mutedFg).child(sub))
       .when(Boolean(extra), (el) => el.child(extra));
     const tints = sd.tints ?? {};
-    const side = v_flex().when(!narrow, (el) => el.w(300).flex_none()).gap(14)
+    const side = v_flex().when(!narrow, (el) => el.w(300).flex_none()).gap(8)
       .child(stat("nd-agents", "pipeline-board/icons/chat", "Agents", agents.length, working ? `${working} working right now` : agents.length ? "all quiet" : "none running",
         tints.agents ?? O.fg, () => go("agents", "running"),
         agents.length ? h_flex().gap(4).pt(2).children(agents.slice(0, 8).map((a) => div().size(22).rounded_full().overflow_hidden().child(this.face(a, 22) ?? div()))) : null))
@@ -65,7 +65,7 @@ export const needsPageMethods = {
       .child(h_flex().flex_none()
         .child(ui.tabs("needs-tabs", [tab("", "Everything", botN + allSess.length), tab("bots", "Bots & queens", botN), tab("sessions", "Claude sessions", allSess.length)],
           filter, (k, cx) => { setShared("pipeline.needsFilter", k); cx.notify(); })))
-      .child((narrow ? v_flex().overflow_y_scrollbar() : h_flex().items_start()).flex_1().min_h(0).gap(14).child(main).child(side));
+      .child((narrow ? v_flex().overflow_y_scrollbar() : h_flex().items_start()).flex_1().min_h(0).gap(8).child(main).child(side));
   },
 
   needReplyEl() { return Textarea.new(this.needReply).w_full().text_size(T.base); },

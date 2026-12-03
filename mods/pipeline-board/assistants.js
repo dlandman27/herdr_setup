@@ -162,11 +162,11 @@ export const assistantsMethods = {
       this.asSlideT = this.renderCx?.timer.after(16, (cx) => { this.asSlid = true; cx.notify(); });
     }
     // The cards in a grid (they reflow when the side panel is open).
-    const grid = v_flex().flex_1().min_w(0).h_full().min_h(0).gap(14).overflow_y_scrollbar().pb(16)
+    const grid = v_flex().flex_1().min_w(0).h_full().min_h(0).gap(8).overflow_y_scrollbar().pb(16)
       // Today's standup draft, until it's marked sent: open the thread, copy it, or mark it sent.
       .children(this.standupCard())
       .when(!list.length, (el) => el.child(ui.emptyState("as-none", "No assistants yet", "Add one to pipeline/assistants.json with its skill in skills/.")))
-      .child(h_flex().flex_wrap().gap(14).items_start()
+      .child(h_flex().flex_wrap().gap(8).items_start()
       .children(list.map((a) => this.assistantCard(a, { selected: open?.name === a.name })))
       // A new one: a Claude session that asks what it should do and sets it up.
       .child(v_flex().id("as-new").w(W).h(H).flex_none().rounded(22).border(2).border_dashed().border_color(O.fg + "26")
@@ -177,7 +177,7 @@ export const assistantsMethods = {
         .child(div().max_w(320).text_center().text_size(T.sm).text_color(O.mutedFg)
           .child("Claude asks what it should do and when it runs, then sets it up."))));
     const narrow = this.narrow();
-    return h_flex().flex_1().min_h(0).items_start().gap(14).px(narrow ? 12 : 20).pt(16)
+    return h_flex().flex_1().min_h(0).items_start().gap(8).px(narrow ? 12 : 20).pt(16)
       .when(!(narrow && open), (el) => el.child(grid))
       // The side panel: the open bot's result and runs, sliding in from the right; × shuts it.
       .when(Boolean(open), (el) => el.child(v_flex().id("as-side").relative().when(narrow, (e2) => e2.flex_1()).when(!narrow, (e2) => e2.w(520).flex_none()).min_w(0).h_full().pb(16)
@@ -274,7 +274,7 @@ export const assistantsMethods = {
             .child(div().w(64).flex_none().text_size(T.xs).text_color(colorOf(xs)).child(xs));
         })));
     const narrow = this.narrow();
-    return v_flex().flex_1().min_h(0).h_full().gap(14).child(result).child(list);
+    return v_flex().flex_1().min_h(0).h_full().gap(8).child(result).child(list);
   },
 
   // Today's standup draft, on the Assistants page: the text, copy, and the thread to send it in.
