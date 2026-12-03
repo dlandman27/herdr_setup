@@ -10,7 +10,7 @@ import { View, div, svg, image } from "gpui-kit";
 import { wavyLine, wavyOutline } from "./squiggle.js";
 import { O, T, R, SANS, MONO, COLUMN_COLOR, JOB_COLOR, statusColor, N as NEUTRAL, applyMode, themeIsLight, isLight } from "./look.js";
 import { ScrollHandle } from "gpui-base";
-import { v_flex, h_flex, Scrollbar, HoverCard, TextareaState, Textarea, TextView, InputState, Input, Popup } from "gpui-base";
+import { v_flex, h_flex, Scrollbar, HoverCard, TextareaState, Textarea, TextView, InputState, Input, Popup, Popover } from "gpui-base";
 import { nextCommand, exec, home, agents, terminals, panes, spaces, focused, layout as herdrLayout, window as herdrWindow, run, theme, props, openOverlay, closeOverlay, watchFolder, shared, setShared, notify, playSound } from "herdr";
 import * as fs from "fs/promises";
 import { layout, phaseOf, fillAsset, projectsOf, projectSlug, milestoneShort, ledgerPhase } from "./hive.js";
@@ -1170,10 +1170,9 @@ export default class PipelineBoard extends View {
       .when(Boolean(lead), (el) => el.child(on ? lead.text_color(tint) : lead))
       .child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(on ? O.fg : O.fg + "cc").child(label))
       .when(Boolean(right), (el) => el.child(right));
-    // Each place's colour: its background's tint (Tickets → the All-tickets board, Projects → the open
-    // project's). Its selection squiggles and icons take it.
-    const tintOf = (key) => BACKDROP_TINT[this.backdropOf(key === "tickets" ? "board" : key === "needs" ? "needs"
-      : key === "projects" ? (names.includes(scope) ? scope : "projects") : key)] ?? O.fg;
+    // Each place's colour: its background's tint (Tickets → the All-tickets board). Projects keeps its
+    // own, whichever project is open. Its selection squiggles and icons take it.
+    const tintOf = (key) => BACKDROP_TINT[this.backdropOf(key === "tickets" ? "board" : key)] ?? O.fg;
     // Icons stay neutral; only the selected row's takes its place's colour (sub does that).
     const ico = (path) => svg(`mods/${path}.svg`).size(15).flex_none().text_color(O.fg + "b3");
     const inside = {
@@ -3304,15 +3303,15 @@ export default class PipelineBoard extends View {
       this.renderCx.spawn(async (cx) => {
         try {
           if (!this.key) this.key = (await exec("security", ["find-generic-password", "-s", LINEAR_KEYCHAIN, "-w"])).stdout?.trim();
-          const fields = `name description content url color priorityLabel startDate targetDate progress lead { name displayName avatarUrl }
+          const fields = `id name description content url color priorityLabel startDate targetDate progress lead { id name displayName avatarUrl }
             teams { nodes { name key } } projectMilestones { nodes { name description targetDate progress } }`;
           const ask = async (extra) => {
             const res = await fetch("https://api.linear.app/graphql", { method: "POST", headers: { "Content-Type": "application/json", Authorization: this.key },
               body: JSON.stringify({ query: `query($n: String!) { projects(first: 1, filter: { name: { eq: $n } }) { nodes { ${fields} ${extra} } } }`, variables: { n: name } }) });
             return res.json();
           };
-          let j = await ask("status { name color } members { nodes { name displayName avatarUrl } }");
-          if (j.errors) j = await ask("status { name color }");
+          let j = await ask("status { id name color type } members { nodes { id name displayName avatarUrl } }");
+          if (j.errors) j = await ask("status { id name color type }");
           if (j.errors) j = await ask("state");
           const node = j.data?.projects?.nodes?.[0] ?? null;
           this.linProj[name] = { at: Date.now(), data: node, error: j.errors?.[0]?.message ?? null };
@@ -3352,7 +3351,7 @@ export default class PipelineBoard extends View {
     const docs = [["PRD", plan.docs?.prd], ["Tech plan", plan.docs?.tech], ["Breakdown", plan.docs?.breakdown], ["Linear", lp.url]].filter(([, u]) => u);
 
     // A Linear user's picture (their avatar), or their initials when they have none.
-    const face = (u, size = 16) => (u?.avatarUrl ? image(u.avatarUrl).size(size).flex_none().rounded_full() : initials(u?.displayName ?? u?.name, size));
+    const face = (u, size = 16) => { const f = this.linAvatar(u?.avatarUrl); return f ? image(f).size(size).flex_none().rounded_full() : initials(u?.displayName ?? u?.name, size); };
     const initials = (n, size = 16) => div().size(size).flex_none().rounded_full().bg(NEUTRAL[700]).flex().items_center().justify_center()
       .text_size(Math.round(size * 0.45)).font_bold().text_color(O.fg)
       .child(String(n ?? "").split(/[\s.@]+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join(""));
@@ -3384,6 +3383,42 @@ export default class PipelineBoard extends View {
         .when(!shut, (el) => el.child(body));
     };
 
+    // ── Editing (written to Linear) ──
+    // Each property opens a menu under it (a Popover: anchored, on top, shut by a press outside).
+    const meta = this.linearMeta();
+    const save = (input, patch) => { this.ovEdit = null; this.editProject(name, input, patch); };
+    const item = (id, icon, text, on, pick) => h_flex().id(id).h(30).px(8).gap(8).items_center().rounded(R.md).cursor_pointer().hover((st) => st.bg(O.hover))
+      .on_click((_e, cx) => { pick(); cx.notify(); })
+      .child(div().w(16).flex_none().flex().items_center().justify_center().child(icon ?? div()))
+      .child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(O.fg).child(text))
+      .when(Boolean(on), (el) => el.child(div().text_size(T.sm).text_color(O.fg).child("✓")));
+    const STATUS_ICON = { backlog: "status-backlog", planned: "status-unstarted", started: "status-started", paused: "status-review", completed: "status-completed", canceled: "status-canceled" };
+    const people = () => (meta?.users ?? []);
+    const menus = {
+      status: () => (meta?.statuses ?? []).map((st) => item(`ove-st-${st.id}`, svg(`mods/pr-review/icons/${STATUS_ICON[st.type] ?? "status-started"}.svg`).size(14).text_color(st.color ?? O.mutedFg),
+        st.name, lp.status?.id === st.id, () => save({ statusId: st.id }, { status: st }))),
+      priority: () => [[0, "No priority"], [1, "Urgent"], [2, "High"], [3, "Medium"], [4, "Low"]].map(([n, l]) => item(`ove-pr-${n}`,
+        svg(`mods/pr-review/icons/priority-${n}.svg`).size(14).text_color(n === 1 ? "#f2994a" : O.mutedFg), l, prioN === n, () => save({ priority: n }, { priorityLabel: l }))),
+      lead: () => [item("ove-lead-none", null, "No lead", !lp.lead, () => save({ leadId: null }, { lead: null })),
+        ...people().map((u) => item(`ove-lead-${u.id}`, face(u, 16), u.displayName ?? u.name, lp.lead?.id === u.id, () => save({ leadId: u.id }, { lead: u })))],
+      members: () => people().map((u) => {
+        const on = memberNodes.some((m) => m.id === u.id);
+        const next = on ? memberNodes.filter((m) => m.id !== u.id) : [...memberNodes, u];
+        return item(`ove-mem-${u.id}`, face(u, 16), u.displayName ?? u.name, on, () => { this.editProject(name, { memberIds: next.map((m) => m.id) }, { members: { nodes: next } }); });
+      }),
+      start: () => [this.calendar("ovc-start", lp.startDate, (d) => save({ startDate: d }, { startDate: d }))],
+      target: () => [this.calendar("ovc-target", lp.targetDate, (d) => save({ targetDate: d }, { targetDate: d }))],
+    };
+    // `trigger` opens the menu for `kind`; `key` keeps the main column's and the sidebar's apart.
+    const editable = (key, kind, trigger) => Popover.new(`ovpop-${key}`).anchor("top_left")
+      .open(this.ovEdit === key && Boolean(lp.id))
+      .on_open_change((o, cx) => { this.ovEdit = o ? key : null; cx.notify(); })
+      .trigger(trigger.cursor_pointer())
+      .content(v_flex().id(`ovmenu-${key}`).w(kind === "start" || kind === "target" ? 252 : 240).max_h(340).mt(4).p(6).gap(2)
+        .rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg().overflow_y_scrollbar()
+        .when(!meta && ["status", "lead", "members"].includes(kind), (el) => el.child(div().p(8).text_size(T.sm).text_color(O.mutedFg).child("Reading Linear…")))
+        .children(menus[kind]()));
+
     // ── Main column ──
     const badge = div().size(36).flex_none().rounded(R.md).bg(lcolor + "2d").flex().items_center().justify_center()
       .child(emoji ? div().text_size(20).child(emoji) : svg("mods/pr-review/icons/project.svg").size(20).text_color(lcolor));
@@ -3396,11 +3431,11 @@ export default class PipelineBoard extends View {
       .child(div().text_size(24).font_semibold().text_color(O.fg).child(lp.name ?? name))
       .when(Boolean(lp.description), (el) => el.child(div().text_size(T.md).line_height(1.5).text_color(O.mutedFg).child(lp.description)))
       .child(h_flex().gap(2).flex_wrap()
-        .child(pill("ovp-status", statusIcon(), status))
-        .child(pill("ovp-prio", prioIcon(), lp.priorityLabel || "No priority"))
-        .when(Boolean(lead), (el) => el.child(pill("ovp-lead", face(lp.lead, 16), lead)))
-        .when(members.length > 0, (el) => el.child(pill("ovp-members", h_flex().children(memberNodes.slice(0, 3).map((m) => face(m, 16))), `${members.length} member${members.length === 1 ? "" : "s"}`)))
-        .when(Boolean(lp.targetDate), (el) => el.child(pill("ovp-target", svg("mods/pipeline-board/icons/calendar.svg").size(14).text_color(O.mutedFg), fmt(lp.targetDate, true))))
+        .child(editable("m-status", "status", pill("ovp-status", statusIcon(), status)))
+        .child(editable("m-prio", "priority", pill("ovp-prio", prioIcon(), lp.priorityLabel || "No priority")))
+        .child(editable("m-lead", "lead", pill("ovp-lead", lead ? face(lp.lead, 16) : initials("?", 16), lead ?? "Lead")))
+        .child(editable("m-members", "members", pill("ovp-members", h_flex().children(memberNodes.slice(0, 3).map((m) => face(m, 16))), members.length ? `${members.length} member${members.length === 1 ? "" : "s"}` : "Members")))
+        .child(editable("m-target", "target", pill("ovp-target", svg("mods/pipeline-board/icons/calendar.svg").size(14).text_color(O.mutedFg), fmt(lp.targetDate, true) ?? "Target date")))
         .children((lp.teams?.nodes ?? []).map((tm) => pill(`ovp-team-${tm.key}`, div().text_size(T.xs).font_bold().text_color(O.mutedFg).child(tm.key), tm.name))));
     const label = (text) => div().text_size(T.sm).font_medium().text_color(O.mutedFg).child(text);
     const resources = v_flex().gap(6).child(label("Resources"))
@@ -3439,11 +3474,17 @@ export default class PipelineBoard extends View {
         ? this.openCenter({ key: `q-${projectSlug(name)}`, project: name, role: "queen", who: plan.queen, queen: plan.queen, addr: plan.lead })
         : this.startQueen(name)) }));
     const properties = section("props", "Properties", null, v_flex().gap(2)
-      .child(prop("Status", h_flex().gap(6).items_center().child(statusIcon()).child(status)))
-      .child(prop("Priority", h_flex().gap(6).items_center().child(prioIcon()).child(lp.priorityLabel || "No priority")))
-      .child(prop("Lead", lead ? h_flex().gap(6).items_center().child(face(lp.lead, 18)).child(lead) : div().text_color(O.passive).child("No lead")))
-      .child(prop("Members", members.length ? h_flex().gap(6).items_center().child(h_flex().children(memberNodes.slice(0, 3).map((m) => face(m, 18)))).child(members.join(", ")) : div().text_color(O.passive).child("None")))
-      .child(prop("Dates", div().child(`${fmt(lp.startDate) ?? "Start"}  →  ${fmt(lp.targetDate, true) ?? "Target"}`)))
+      .child(prop("Status", editable("s-status", "status", h_flex().id("ovs-v-status").gap(6).items_center().px(4).rounded(R.sm).hover((st) => st.bg(O.hover)).child(statusIcon()).child(status))))
+      .child(prop("Priority", editable("s-prio", "priority", h_flex().id("ovs-v-prio").gap(6).items_center().px(4).rounded(R.sm).hover((st) => st.bg(O.hover)).child(prioIcon()).child(lp.priorityLabel || "No priority"))))
+      .child(prop("Lead", editable("s-lead", "lead", h_flex().id("ovs-v-lead").gap(6).items_center().px(4).rounded(R.sm).hover((st) => st.bg(O.hover))
+        .when(Boolean(lead), (el) => el.child(face(lp.lead, 18)).child(lead)).when(!lead, (el) => el.text_color(O.passive).child("No lead")))))
+      .child(prop("Members", editable("s-members", "members", h_flex().id("ovs-v-mem").min_w(0).gap(6).items_center().px(4).rounded(R.sm).hover((st) => st.bg(O.hover))
+        .when(members.length > 0, (el) => el.child(h_flex().children(memberNodes.slice(0, 3).map((m) => face(m, 18)))).child(div().min_w(0).truncate().child(members.join(", "))))
+        .when(!members.length, (el) => el.text_color(O.passive).child("None")))))
+      .child(prop("Dates", h_flex().gap(4).items_center()
+        .child(editable("s-start", "start", div().id("ovs-v-start").px(4).rounded(R.sm).hover((st) => st.bg(O.hover)).text_color(lp.startDate ? O.fg : O.passive).child(fmt(lp.startDate) ?? "Start")))
+        .child(div().text_color(O.passive).child("→"))
+        .child(editable("s-target", "target", div().id("ovs-v-target").px(4).rounded(R.sm).hover((st) => st.bg(O.hover)).text_color(lp.targetDate ? O.fg : O.passive).child(fmt(lp.targetDate, true) ?? "Target")))))
       .children((lp.teams?.nodes ?? []).slice(0, 1).map((tm) => prop("Teams", div().child(tm.name))))
       .child(prop("Queen", queenRow)));
     const sideMs = section("ms", "Milestones", null, v_flex().gap(4)
@@ -3474,6 +3515,95 @@ export default class PipelineBoard extends View {
       .child(v_flex().id("ov-panel").flex_1().min_h(0).w_full().rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_hidden()
         .when(Boolean(tabs), (el) => el.child(tabs))
         .child((narrow ? v_flex().overflow_y_scrollbar() : h_flex()).id("ov-body").flex_1().min_h(0).w_full().child(main).child(side)));
+  }
+
+  // A Linear picture, downloaded once into the mod's avatars folder (image() only reads the app's own
+  // files); null until it's there.
+  linAvatar(url) {
+    if (!url) return null;
+    const file = `lin-${url.split("/").filter(Boolean).slice(-2).join("-").replace(/[^\w.-]/g, "_")}.png`;
+    this.linAv ??= {};
+    if (this.linAv[file] === "ok") return `mods/pipeline-board/avatars/${file}`;
+    if (!this.linAv[file] && this.renderCx) {
+      this.linAv[file] = "busy";
+      const path = `${home()}/.config/herdr-app/mods/pipeline-board/avatars/${file}`;
+      this.renderCx.spawn(async (cx) => {
+        const r = await exec("sh", ["-c", 'mkdir -p "$(dirname "$1")"; [ -s "$1" ] || curl -sSL --max-time 15 -o "$1" "$2"; [ -s "$1" ]', "sh", path, url]).catch(() => ({ code: 1 }));
+        this.linAv[file] = r.code === 0 ? "ok" : "failed";
+        cx.notify();
+      });
+    }
+    return null;
+  }
+
+  // Linear's project statuses and its people, for the Overview's menus (read once every 30 minutes).
+  linearMeta() {
+    const have = this.linMeta;
+    if ((!have || Date.now() - have.at > 1800000) && !this.linMetaBusy && this.renderCx) {
+      this.linMetaBusy = true;
+      this.renderCx.spawn(async (cx) => {
+        try {
+          if (!this.key) this.key = (await exec("security", ["find-generic-password", "-s", LINEAR_KEYCHAIN, "-w"])).stdout?.trim();
+          const res = await fetch("https://api.linear.app/graphql", { method: "POST", headers: { "Content-Type": "application/json", Authorization: this.key },
+            body: JSON.stringify({ query: "{ projectStatuses { nodes { id name color type position } } users(first: 200, filter: { active: { eq: true } }) { nodes { id name displayName avatarUrl isMe } } }" }) });
+          const j = await res.json();
+          const users = (j.data?.users?.nodes ?? []).sort((a, b) => (b.isMe - a.isMe) || String(a.displayName ?? a.name).localeCompare(String(b.displayName ?? b.name)));
+          this.linMeta = { at: Date.now(), statuses: (j.data?.projectStatuses?.nodes ?? []).sort((a, b) => a.position - b.position), users };
+        } catch { this.linMeta = { at: Date.now(), statuses: [], users: [] }; }
+        this.linMetaBusy = false;
+        cx.notify();
+      });
+    }
+    return have ?? null;
+  }
+
+  // Change a project in Linear (projectUpdate): shown at once, read back from Linear after.
+  editProject(name, input, patch) {
+    const entry = this.linProj?.[name], id = entry?.data?.id;
+    if (!id || !this.renderCx) return;
+    entry.data = { ...entry.data, ...patch };
+    this.renderCx.spawn(async (cx) => {
+      try {
+        const res = await fetch("https://api.linear.app/graphql", { method: "POST", headers: { "Content-Type": "application/json", Authorization: this.key },
+          body: JSON.stringify({ query: "mutation($id: String!, $input: ProjectUpdateInput!) { projectUpdate(id: $id, input: $input) { success } }", variables: { id, input } }) });
+        const j = await res.json();
+        if (j.errors || !j.data?.projectUpdate?.success) notify({ title: "Linear didn't take it", body: j.errors?.[0]?.message ?? "projectUpdate failed", level: "error" });
+      } catch (e) { notify({ title: "Couldn't reach Linear", body: String(e?.message ?? e), level: "error" }); }
+      if (this.linProj?.[name]) this.linProj[name].at = 0; // read it again
+      cx.notify();
+    });
+    this.renderCx.notify?.();
+  }
+
+  // A month to pick a date from: ‹ month › and its days; the picked one ringed, today in the accent. Clear at the foot.
+  calendar(id, value, pick) {
+    this.calMonth ??= {};
+    const base = value ? new Date(`${value}T12:00:00`) : new Date();
+    const cur = this.calMonth[id] ?? { y: base.getFullYear(), m: base.getMonth() };
+    const first = new Date(cur.y, cur.m, 1), days = new Date(cur.y, cur.m + 1, 0).getDate();
+    const pad = (n) => String(n).padStart(2, "0");
+    const iso = (d) => `${cur.y}-${pad(cur.m + 1)}-${pad(d)}`;
+    const today = (() => { const x = new Date(); return `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`; })();
+    const move = (k) => (_e, cx) => { const d = new Date(cur.y, cur.m + k, 1); this.calMonth[id] = { y: d.getFullYear(), m: d.getMonth() }; cx.notify(); };
+    const cells = [...Array(first.getDay()).fill(null), ...Array.from({ length: days }, (_, i) => i + 1)];
+    const weeks = [];
+    for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7));
+    const cell = (d) => {
+      if (!d) return div().size(32);
+      const on = value === iso(d), now = today === iso(d);
+      return div().id(`${id}-d${d}`).size(32).flex().items_center().justify_center().rounded(R.md).cursor_pointer().text_size(T.sm)
+        .text_color(on ? "#ffffff" : now ? O.working : O.fg).when(on, (el) => el.bg(O.working)).when(!on, (el) => el.hover((st) => st.bg(O.hover)))
+        .on_click((_e, cx) => { pick(iso(d)); cx.notify(); }).child(String(d));
+    };
+    return v_flex().gap(4).p(2)
+      .child(h_flex().h(30).items_center()
+        .child(div().id(`${id}-prev`).size(28).flex().items_center().justify_center().rounded(R.md).cursor_pointer().hover((st) => st.bg(O.hover)).on_click(move(-1)).child("‹"))
+        .child(div().flex_1().text_center().text_size(T.sm).font_semibold().text_color(O.fg).child(first.toLocaleString("en-US", { month: "long", year: "numeric" })))
+        .child(div().id(`${id}-next`).size(28).flex().items_center().justify_center().rounded(R.md).cursor_pointer().hover((st) => st.bg(O.hover)).on_click(move(1)).child("›")))
+      .child(h_flex().children(["S", "M", "T", "W", "T", "F", "S"].map((w, i) => div().id(`${id}-w${i}`).size(32).flex().items_center().justify_center().text_size(T.xs).text_color(O.passive).child(w))))
+      .children(weeks.map((w, i) => h_flex().id(`${id}-wk${i}`).children(w.map(cell))))
+      .when(Boolean(value), (el) => el.child(div().id(`${id}-clear`).h(30).mt(2).flex().items_center().justify_center().rounded(R.md).cursor_pointer()
+        .hover((st) => st.bg(O.hover)).text_size(T.sm).text_color(O.mutedFg).on_click((_e, cx) => { pick(null); cx.notify(); }).child("Clear date")));
   }
 
   // The queen in her own Herdr tab, as a chat: Miguel's claude-chat view on her session (bubbles, a
