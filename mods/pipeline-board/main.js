@@ -3376,7 +3376,7 @@ export default class PipelineBoard extends View {
     this.ovFold ??= new Set();
     const section = (key, title, right, body) => {
       const shut = this.ovFold.has(key);
-      return v_flex().w_full().px(20).py(16).gap(10).border_b(1).border_color(O.border)
+      return v_flex().w_full().px(20).py(16).gap(10)
         .child(h_flex().gap(6).items_center()
           .child(h_flex().id(`ovs-${key}`).gap(4).items_center().cursor_pointer().text_size(T.sm).font_medium().text_color(O.mutedFg).hover((st) => st.text_color(O.fg))
             .on_click((_e, cx) => { if (shut) this.ovFold.delete(key); else this.ovFold.add(key); cx.notify(); })
@@ -3484,10 +3484,11 @@ export default class PipelineBoard extends View {
     const milestones = v_flex().gap(4).child(label("Milestones"))
       .when(!ms.length, (el) => el.child(div().text_size(T.sm).text_color(O.passive).child("No milestones yet.")))
       .children(ms.map(milestoneRow));
-    const main = v_flex().id("ov-main").flex_1().min_w(0).min_h(0).overflow_y_scrollbar()
+    // The main column (built at the end, once Progress and Activity exist).
+    const main = () => v_flex().id("ov-main").flex_1().min_w(0).min_h(0).overflow_y_scrollbar()
       .child(v_flex().w_full().max_w(760).mx_auto().px(narrow ? 16 : 40).py(28).gap(28)
         .when(plan.phase && !["building", "done"].includes(plan.phase), (el) => el.child(this.lifecycle(t, plan)))
-        .child(head).child(resources).child(description).child(milestones));
+        .child(head).child(resources).child(description).child(milestones).child(progress).child(activity));
 
     // ── Sidebar ──
     const queenRow = h_flex().flex_1().min_w(0).gap(6).items_center()
@@ -3512,34 +3513,28 @@ export default class PipelineBoard extends View {
         .child(editable("s-target", "target", div().id("ovs-v-target").px(4).rounded(R.sm).hover((st) => st.bg(O.hover)).text_color(lp.targetDate ? O.fg : O.passive).child(fmt(lp.targetDate, true) ?? "Target")))))
       .children((lp.teams?.nodes ?? []).slice(0, 1).map((tm) => prop("Teams", div().child(tm.name))))
       .child(prop("Queen", queenRow)));
-    const sideMs = section("ms", "Milestones", null, v_flex().gap(4)
-      .when(!ms.length, (el) => el.child(div().text_size(T.sm).text_color(O.passive).child("No milestones yet.")))
-      .children(ms.map((m, i) => h_flex().id(`ovsm-${i}`).h(28).gap(8).items_center()
-        .child(diamond(m, 13))
-        .child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(O.fg).child(m.name))
-        .child(div().flex_none().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(`${pct(m)}%`)))));
     const num = (label, n, color) => v_flex().flex_1().gap(2)
       .child(h_flex().gap(6).items_center().child(div().size(8).rounded(2).bg(color)).child(div().text_size(T.sm).text_color(O.mutedFg).child(label)))
       .child(div().text_size(T.lg).font_semibold().text_color(O.fg).child(String(n)));
     const seg = (n, color) => div().h_full().bg(color).w(`${Math.max(0, Math.min(100, (100 * n) / Math.max(1, scope)))}%`);
-    const progress = section("prog", "Progress", null, v_flex().gap(12)
+    const progress = v_flex().gap(12).child(label("Progress"))
       .child(h_flex().gap(8).child(num("Scope", scope, O.passive)).child(num("Started", started, HIVE.honey)).child(num("Completed", completed, lcolor)))
-      .child(h_flex().w_full().h(6).rounded_full().bg(NEUTRAL[800]).overflow_hidden().child(seg(completed, lcolor)).child(seg(started, HIVE.honey))));
+      .child(h_flex().w_full().h(6).rounded_full().bg(NEUTRAL[800]).overflow_hidden().child(seg(completed, lcolor)).child(seg(started, HIVE.honey)));
     const log = [...(plan.log ?? [])].reverse().slice(0, 8);
-    const activity = section("act", "Activity", null, v_flex().gap(10)
+    const activity = v_flex().gap(10).child(label("Activity"))
       .when(!log.length, (el) => el.child(div().text_size(T.sm).text_color(O.passive).child("Nothing yet.")))
       .children(log.map((x, i) => h_flex().id(`ova-${i}`).gap(8).items_start()
         .child(div().pt(1).flex_none().child(queenIcon(plan.queen, 14, "off")))
         .child(div().flex_1().min_w(0).text_size(T.sm).line_height(1.45).text_color(O.mutedFg)
-          .child(`${twoLines(x.text ?? "", 110)} · ${ago(x.at)}`)))));
-    const side = v_flex().id("ov-side").when(!narrow, (el) => el.w(320).flex_none().border_l(1).border_color(O.border)).when(narrow, (el) => el.w_full().border_t(1).border_color(O.border))
-      .min_h(0).overflow_y_scrollbar()
-      .child(properties).child(sideMs).child(progress).child(activity);
-
-    return div().flex_1().min_h(0).flex().flex_col().px(narrow ? 12 : 20).pt(12).pb(16)
-      .child(v_flex().id("ov-panel").flex_1().min_h(0).w_full().rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_hidden()
-        .when(Boolean(tabs), (el) => el.child(tabs))
-        .child((narrow ? v_flex().overflow_y_scrollbar() : h_flex()).id("ov-body").flex_1().min_h(0).w_full().child(main).child(side)));
+          .child(`${twoLines(x.text ?? "", 110)} · ${ago(x.at)}`))));
+    // Two bento boxes 8px apart: the main one (its page tabs, then the column) and Properties beside it.
+    const panel = (id) => v_flex().id(id).rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_hidden();
+    const mainBox = panel("ov-panel").flex_1().min_w(0).min_h(0)
+      .when(Boolean(tabs), (el) => el.child(tabs))
+      .child(main());
+    const propsBox = panel("ov-props").when(!narrow, (el) => el.w(320).flex_none()).when(narrow, (el) => el.w_full()).max_h_full().child(properties);
+    return (narrow ? v_flex().overflow_y_scrollbar() : h_flex().items_start()).id("ov-page").flex_1().min_h(0).w_full().gap(8).px(narrow ? 12 : 20).pt(12).pb(16)
+      .child(narrow ? propsBox : mainBox.h_full()).child(narrow ? mainBox : propsBox);
   }
 
   // A Linear picture, downloaded once into the mod's avatars folder (image() only reads the app's own
