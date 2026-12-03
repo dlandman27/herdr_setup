@@ -14,6 +14,14 @@ const AS_CARD = { w: 440, h: 470 }; // every assistant card the same size (the n
 // An assistant's name: what it does ("Standup Bot"); its character only draws its face.
 const asName = (a) => a.label ?? `${a.title} Bot`;
 
+// "Wed, Dec 3, 9:05 AM": Herdr's JS ignores toLocaleString's options, so dates are built by hand.
+const stamp = (t) => {
+  const d = new Date(t);
+  if (isNaN(d)) return "";
+  const h = d.getHours() % 12 || 12, m = String(d.getMinutes()).padStart(2, "0");
+  return `${"Sun Mon Tue Wed Thu Fri Sat".split(" ")[d.getDay()]}, ${"Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ")[d.getMonth()]} ${d.getDate()}, ${h}:${m} ${d.getHours() < 12 ? "AM" : "PM"}`;
+};
+
 export const assistantsMethods = {
   // Work assistants (pipeline/assistants.json): each on its schedule, once a day, by the chores copy.
   // Their result files feed the Assistants page.
@@ -162,7 +170,7 @@ export const assistantsMethods = {
       this.asSlideT = this.renderCx?.timer.after(16, (cx) => { this.asSlid = true; cx.notify(); });
     }
     // The cards in a grid (they reflow when the side panel is open).
-    const grid = v_flex().flex_1().min_w(0).h_full().min_h(0).gap(8).overflow_y_scrollbar().pb(16)
+    const grid = v_flex().id("as-grid").flex_1().min_w(0).h_full().min_h(0).gap(8).p(12).overflow_y_scrollbar()
       // Today's standup draft, until it's marked sent: open the thread, copy it, or mark it sent.
       .children(this.standupCard())
       .when(!list.length, (el) => el.child(ui.emptyState("as-none", "No assistants yet", "Add one to pipeline/assistants.json with its skill in skills/.")))
@@ -177,14 +185,20 @@ export const assistantsMethods = {
         .child(div().max_w(320).text_center().text_size(T.sm).text_color(O.mutedFg)
           .child("Claude asks what it should do and when it runs, then sets it up."))));
     const narrow = this.narrow();
-    return h_flex().flex_1().min_h(0).items_start().gap(8).px(12).py(4)
+    // One main container, like Projects: its bar, then the cards, and the open assistant's boxes inside it on the right.
+    const bar = h_flex().flex_none().h(48).px(14).gap(8).items_center().border_b(1).border_color(O.border)
+      .child(div().flex_1().text_size(T.md).font_semibold().text_color(O.fg).child("Assistants"))
+      .child(ui.button("as-new-btn", this.asMaking ? "Starting…" : "＋ New assistant", { variant: "default", size: "xs", onClick: (cx) => this.newAssistant(cx) }));
+    const inside = h_flex().id("as-body").flex_1().min_h(0).w_full()
       .when(!(narrow && open), (el) => el.child(grid))
       // The side panel: the open bot's result and runs, sliding in from the right; × shuts it.
-      .when(Boolean(open), (el) => el.child(v_flex().id("as-side").relative().when(narrow, (e2) => e2.flex_1()).when(!narrow, (e2) => e2.w(520).flex_none()).min_w(0).h_full().pb(16)
+      .when(Boolean(open), (el) => el.child(v_flex().id("as-side").relative().when(narrow, (e2) => e2.flex_1()).when(!narrow, (e2) => e2.w(520).flex_none()).min_w(0).h_full().p(12).pl(0)
         .left(this.asSlid ? 0 : 48).opacity(this.asSlid ? 1 : 0)
         .transition("left", { duration: 240, easing: "ease-out" }).transition("opacity", { duration: 200, easing: "ease-out" })
-        .child(this.assistantPage(open))))
-;
+        .child(this.assistantPage(open))));
+    return v_flex().flex_1().min_h(0).px(12).py(4)
+      .child(v_flex().id("as-main").flex_1().min_h(0).w_full().rounded(R.box).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_hidden()
+        .child(bar).child(inside));
   },
 
   // Shutting the side panel: it slides back out, then goes.
@@ -237,8 +251,9 @@ export const assistantsMethods = {
     const sel = runs.find((x) => x.started === this.asRunSel?.[a.name]) ?? runs[0];
     const statusOf = (x) => (x.addr && liveAddr.has(x.addr) && !x.result ? "running" : x.result?.status ?? (x.error ? "error" : "ended"));
     const colorOf = (st) => (st === "running" ? O.working : st === "drafted" ? O.ready : st === "error" ? O.needs : O.passive);
-    const when = (x) => new Date(x.started).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-    const panel = (id) => v_flex().id(id).rounded(R.box).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).shadow_sm().overflow_hidden();
+    // (Herdr's JS ignores toLocaleString's options, so "Wed, Dec 3, 9:05 AM" is built here.)
+    const when = (x) => stamp(x.started);
+    const panel = (id) => v_flex().id(id).rounded(R.lg).bg(NEUTRAL[800]).border(1).border_color(O.cardEdge).overflow_hidden();
     const head = (title, right = null) => h_flex().flex_none().h(48).px(16).gap(8).items_center().border_b(1).border_color(O.border)
       .child(div().flex_1().text_size(T.base).font_semibold().text_color(O.fg).child(title)).when(Boolean(right), (el) => el.child(right));
     const st = sel ? statusOf(sel) : null, r = sel?.result, alive = sel?.addr && liveAddr.has(sel.addr);
@@ -254,7 +269,7 @@ export const assistantsMethods = {
           .child(div().flex_1().min_h(0).overflow_y_scrollbar()
             .child(r?.text ? div().max_w(760).text_size(T.base).line_height(1.6).text_color(O.fg).child(r.text)
               : div().text_size(T.sm).text_color(sel.error ? O.failed : O.mutedFg).child(sel.error ?? (st === "running" ? "Working on it…" : "This run left no result."))))
-          .when(Boolean(r?.since), (el) => el.child(div().text_size(T.xs).text_color(O.passive).child(`Covers since ${new Date(r.since).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}`)))
+          .when(Boolean(r?.since), (el) => el.child(div().text_size(T.xs).text_color(O.passive).child(`Covers since ${stamp(r.since)}`)))
           .child(h_flex().flex_none().gap(8)
             .when(Boolean(r?.text), (el) => el.child(ui.button("asr-copy", "Copy", { variant: "default", size: "sm", onClick: () => exec("zsh", ["-c", `printf %s ${JSON.stringify(r.text)} | pbcopy`]) })))
             .when(Boolean(r?.thread), (el) => el.child(ui.button("asr-thread", "Open thread", { variant: "outline", size: "sm", onClick: () => exec("open", [r.thread]) })))
