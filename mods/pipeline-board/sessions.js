@@ -4,12 +4,13 @@
 // quiet session (claude --resume) in a Herdr terminal and opens it in the centre chat view.
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, Textarea, Popup } from "gpui-base";
-import { exec, shared, setShared, terminals, home } from "herdr";
+import { exec, shared, setShared, terminals, agents, home } from "herdr";
 import { O, T, R, MONO, N as NEUTRAL, isLight, SQ } from "./look.js";
 import * as ui from "./ui.js";
 import { DESK, HSEND } from "./home.js";
 import { markdown } from "./md.js";
 import { wavyOutline, squiggled, railed, squiggleDots } from "./squiggle.js";
+import { activityOf, activityRow } from "./activity.js";
 
 function ago(iso) {
   if (!iso) return "";
@@ -557,6 +558,16 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
   const tail = items[items.length - 1];
   const working = Boolean(s.active || herdrTerm(id)) && !isSub && Boolean(tail) && !view.tr?.loading
     && (Boolean(tail.tools) || Boolean(tail.thought) || Boolean(tail.pending) || (tail.role === "user" && tail.kind !== "command"));
+  // What it's doing (reading, editing, running, delegating, waiting on you), for the animation under the
+  // thread; Herdr's "blocked" on its terminal means a prompt is waiting. A turn that just ended shows Done briefly.
+  const liveTerm = herdrTerm(id);
+  const blocked = Boolean(liveTerm) && agents().some((a) => a.address === liveTerm.address && a.status === "blocked");
+  view.wasWorking ??= {}; view.doneAt ??= {};
+  if (working || blocked) view.doneAt[id] = 0;
+  else if (view.wasWorking[id]) view.doneAt[id] = Date.now();
+  view.wasWorking[id] = working || blocked;
+  const activity = (working || blocked) && !isSub ? activityOf(tail, blocked) : null;
+  const justDone = !working && !blocked && Date.now() - (view.doneAt[id] || 0) < 4000;
   // The card's top bar: ‹ back, the title with its folder · branch · when under it, and the state or
   // Continue on the right. (Folder only; the full path on hover.)
   const header = v_flex().flex_none().gap(6).px(8).pt(6).pb(12).border_b(1).border_color(O.border)
@@ -806,10 +817,12 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
         // How long since your last message, and a working word that changes every few seconds.
         const since = Math.max(0, Math.round((Date.now() - lastMine) / 1000));
         const word = VERBS[(hashOf(id) + Math.floor(Date.now() / 4000)) % VERBS.length][0];
-        return el.child(h_flex().id("tm-working").pl(2).pt(2).gap(8).items_center().child(squiggleDots(MORE))
-          .child(div().text_size(T.sm).italic().text_color(MORE).child(`${word}…`))
-          .when(lastMine > 0 && since < 36000, (e2) => e2.child(div().text_size(T.xs).text_color(O.passive).child(dur(since)))));
-      }))
+        // The animation and label follow what it's doing; thinking keeps the squiggly dots and a working word.
+        return el.child(activityRow(activity?.kind ?? "thinking", activity?.color ?? MORE, activity?.label ?? `${word}…`,
+          lastMine > 0 && since < 36000 ? dur(since) : null));
+      })
+      .when(!working && blocked && !isSub, (el) => el.child(activityRow("waiting", activity.color, activity.label, null)))
+      .when(justDone && !isSub, (el) => el.child(activityRow("done", O.ready, "Done", null))))
       // The message box is part of the conversation: docked at the bottom of its card, under the thread
       // (only the thread scrolls).
       // (Inset like the thread's text, px 10 + the card's 6, so its edges line up with the messages.)
