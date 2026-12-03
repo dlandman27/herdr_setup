@@ -3488,7 +3488,7 @@ export default class PipelineBoard extends View {
     const main = () => v_flex().id("ov-main").flex_1().min_w(0).min_h(0).overflow_y_scrollbar()
       .child(v_flex().w_full().max_w(760).mx_auto().px(narrow ? 16 : 40).py(28).gap(28)
         .when(plan.phase && !["building", "done"].includes(plan.phase), (el) => el.child(this.lifecycle(t, plan)))
-        .child(head).child(resources).child(description).child(milestones).child(progress).child(activity));
+        .child(head).child(resources).child(description).child(milestones));
 
     // ── Sidebar ──
     const queenRow = h_flex().flex_1().min_w(0).gap(6).items_center()
@@ -3517,24 +3517,33 @@ export default class PipelineBoard extends View {
       .child(h_flex().gap(6).items_center().child(div().size(8).rounded(2).bg(color)).child(div().text_size(T.sm).text_color(O.mutedFg).child(label)))
       .child(div().text_size(T.lg).font_semibold().text_color(O.fg).child(String(n)));
     const seg = (n, color) => div().h_full().bg(color).w(`${Math.max(0, Math.min(100, (100 * n) / Math.max(1, scope)))}%`);
-    const progress = v_flex().gap(12).child(label("Progress"))
+    const sideMs = section("ms", "Milestones", null, v_flex().gap(4)
+      .when(!ms.length, (el) => el.child(div().text_size(T.sm).text_color(O.passive).child("No milestones yet.")))
+      .children(ms.map((m, i) => h_flex().id(`ovsm-${i}`).h(28).gap(8).items_center()
+        .child(diamond(m, 13))
+        .child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(O.fg).child(m.name))
+        .child(div().flex_none().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(`${pct(m)}%`)))));
+    const progress = section("prog", "Progress", null, v_flex().gap(12)
       .child(h_flex().gap(8).child(num("Scope", scope, O.passive)).child(num("Started", started, HIVE.honey)).child(num("Completed", completed, lcolor)))
-      .child(h_flex().w_full().h(6).rounded_full().bg(NEUTRAL[800]).overflow_hidden().child(seg(completed, lcolor)).child(seg(started, HIVE.honey)));
+      .child(h_flex().w_full().h(6).rounded_full().bg(NEUTRAL[700]).overflow_hidden().child(seg(completed, lcolor)).child(seg(started, HIVE.honey))));
     const log = [...(plan.log ?? [])].reverse().slice(0, 8);
-    const activity = v_flex().gap(10).child(label("Activity"))
+    const activity = section("act", "Activity", null, v_flex().gap(10)
       .when(!log.length, (el) => el.child(div().text_size(T.sm).text_color(O.passive).child("Nothing yet.")))
       .children(log.map((x, i) => h_flex().id(`ova-${i}`).gap(8).items_start()
         .child(div().pt(1).flex_none().child(queenIcon(plan.queen, 14, "off")))
         .child(div().flex_1().min_w(0).text_size(T.sm).line_height(1.45).text_color(O.mutedFg)
-          .child(`${twoLines(x.text ?? "", 110)} · ${ago(x.at)}`))));
-    // One bento box: its page tabs, then the column with Properties as a box of its own inside it, on the right.
-    const propsBox = v_flex().id("ov-props").when(!narrow, (el) => el.w(300).flex_none().mt(12).mr(12)).when(narrow, (el) => el.mx(12).mt(12))
-      .rounded(R.lg).bg(NEUTRAL[800]).border(1).border_color(O.cardEdge).overflow_hidden().child(properties);
+          .child(`${twoLines(x.text ?? "", 110)} · ${ago(x.at)}`)))));
+    // One bento box: its page tabs, then the column, and on the right lighter boxes of their own inside it
+    // (Properties, Milestones, Progress, Activity), from the top, scrolling on their own.
+    const inner = (id, body) => v_flex().id(id).w_full().flex_none().rounded(R.lg).bg(NEUTRAL[800]).border(1).border_color(O.cardEdge).overflow_hidden().child(body);
+    const propsBox = v_flex().id("ov-props").justify_start().gap(8).p(12)
+      .when(!narrow, (el) => el.w(324).flex_none().h_full().min_h(0).overflow_y_scrollbar())
+      .child(inner("ovb-props", properties)).child(inner("ovb-ms", sideMs)).child(inner("ovb-prog", progress)).child(inner("ovb-act", activity));
     return div().flex_1().min_h(0).flex().flex_col().px(narrow ? 12 : 20).pt(12).pb(16)
       .child(v_flex().id("ov-panel").flex_1().min_h(0).w_full().rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_hidden()
         .when(Boolean(tabs), (el) => el.child(tabs))
         .child((narrow ? v_flex().overflow_y_scrollbar() : h_flex()).id("ov-body").flex_1().min_h(0).w_full()
-          .child(narrow ? propsBox : main()).child(narrow ? main() : v_flex().flex_none().child(propsBox))));
+          .child(narrow ? propsBox : main()).child(narrow ? main() : propsBox)));
   }
 
   // A Linear picture, downloaded once into the mod's avatars folder (image() only reads the app's own
