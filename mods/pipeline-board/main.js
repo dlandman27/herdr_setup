@@ -3527,14 +3527,14 @@ export default class PipelineBoard extends View {
         .child(div().pt(1).flex_none().child(queenIcon(plan.queen, 14, "off")))
         .child(div().flex_1().min_w(0).text_size(T.sm).line_height(1.45).text_color(O.mutedFg)
           .child(`${twoLines(x.text ?? "", 110)} · ${ago(x.at)}`))));
-    // Two bento boxes 8px apart: the main one (its page tabs, then the column) and Properties beside it.
-    const panel = (id) => v_flex().id(id).rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_hidden();
-    const mainBox = panel("ov-panel").flex_1().min_w(0).min_h(0)
-      .when(Boolean(tabs), (el) => el.child(tabs))
-      .child(main());
-    const propsBox = panel("ov-props").when(!narrow, (el) => el.w(320).flex_none()).when(narrow, (el) => el.w_full()).max_h_full().child(properties);
-    return (narrow ? v_flex().overflow_y_scrollbar() : h_flex().items_start()).id("ov-page").flex_1().min_h(0).w_full().gap(8).px(narrow ? 12 : 20).pt(12).pb(16)
-      .child(narrow ? propsBox : mainBox.h_full()).child(narrow ? mainBox : propsBox);
+    // One bento box: its page tabs, then the column with Properties as a box of its own inside it, on the right.
+    const propsBox = v_flex().id("ov-props").when(!narrow, (el) => el.w(300).flex_none().mt(12).mr(12)).when(narrow, (el) => el.mx(12).mt(12))
+      .rounded(R.lg).bg(NEUTRAL[800] + "66").border(1).border_color(O.cardEdge).overflow_hidden().child(properties);
+    return div().flex_1().min_h(0).flex().flex_col().px(narrow ? 12 : 20).pt(12).pb(16)
+      .child(v_flex().id("ov-panel").flex_1().min_h(0).w_full().rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_hidden()
+        .when(Boolean(tabs), (el) => el.child(tabs))
+        .child((narrow ? v_flex().overflow_y_scrollbar() : h_flex().items_start()).id("ov-body").flex_1().min_h(0).w_full()
+          .child(narrow ? propsBox : main().h_full()).child(narrow ? main() : propsBox)));
   }
 
   // A Linear picture, downloaded once into the mod's avatars folder (image() only reads the app's own
