@@ -1,6 +1,6 @@
 // The Projects place: a profile card per project, and Import from Linear.
 // Mixed into PipelineBoard by main.js.
-import { div, svg } from "gpui-kit";
+import { div, image, svg } from "gpui-kit";
 import { MONO, N as NEUTRAL, O, R, T } from "./look.js";
 import { Input, h_flex, v_flex } from "gpui-base";
 import { exec, notify, setShared, shared } from "herdr";
@@ -90,6 +90,7 @@ export const projectsMethods = {
     const avatar = (who) => {
       const n = who?.displayName ?? who?.name;
       if (!n) return div().size(18).rounded_full().border(1).border_color(O.passive);
+      if (who?.avatarUrl) return div().id(`pl-lead-${n}`).child(image(who.avatarUrl).size(18).rounded_full()).tooltip(n);
       const ini = n.split(/[\s.@]+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
       return div().id(`pl-lead-${n}`).size(18).rounded_full().bg(NEUTRAL[700]).flex().items_center().justify_center().text_size(8).font_bold().text_color(O.fg).child(ini).tooltip(n);
     };

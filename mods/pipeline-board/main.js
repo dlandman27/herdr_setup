@@ -3249,7 +3249,11 @@ export default class PipelineBoard extends View {
       .children([[0, "Idea"], [1, "PRD"], [2, "Tech plan"], [3, "Breakdown"]].map(([i]) => this.stepDetail(t, plan, i, { 1: plan.docs?.prd, 2: plan.docs?.tech, 3: plan.docs?.breakdown }, false)))
       // The breakdown's tickets, by milestone (once a view on the Board page).
       .child(ui.card("ptickets").p(16).gap(8).child(ui.label("TICKETS")).child(this.ticketsByMilestone(plan)));
-    else body = this.overview(t, name, plan, state, cards);
+    // The Overview carries the page tabs inside its own panel (Linear's project header).
+    else return this.overview(t, name, plan, state, cards,
+      h_flex().flex_none().h(44).px(12).items_center().border_b(1).border_color(O.border)
+        .child(div().id("proj-pages-in").w_full().min_w(0).overflow_x_scroll()
+          .child(ui.tabs(`proj-pages-${projectSlug(name)}`, pages, "overview", (k, cx) => { this.go(name, k); cx.notify(); }).flex_none())));
     return v_flex().flex_1().min_h(0).child(head).child(body);
   }
 
@@ -3300,14 +3304,14 @@ export default class PipelineBoard extends View {
       this.renderCx.spawn(async (cx) => {
         try {
           if (!this.key) this.key = (await exec("security", ["find-generic-password", "-s", LINEAR_KEYCHAIN, "-w"])).stdout?.trim();
-          const fields = `name description content url color priorityLabel startDate targetDate progress lead { name displayName }
+          const fields = `name description content url color priorityLabel startDate targetDate progress lead { name displayName avatarUrl }
             teams { nodes { name key } } projectMilestones { nodes { name description targetDate progress } }`;
           const ask = async (extra) => {
             const res = await fetch("https://api.linear.app/graphql", { method: "POST", headers: { "Content-Type": "application/json", Authorization: this.key },
               body: JSON.stringify({ query: `query($n: String!) { projects(first: 1, filter: { name: { eq: $n } }) { nodes { ${fields} ${extra} } } }`, variables: { n: name } }) });
             return res.json();
           };
-          let j = await ask("status { name color } members { nodes { name displayName } }");
+          let j = await ask("status { name color } members { nodes { name displayName avatarUrl } }");
           if (j.errors) j = await ask("status { name color }");
           if (j.errors) j = await ask("state");
           const node = j.data?.projects?.nodes?.[0] ?? null;
@@ -3324,7 +3328,7 @@ export default class PipelineBoard extends View {
   // project (its Linear icon, name and summary), its properties as pills, resources, the description
   // and the milestones; a sidebar beside it (its own scroll) folds into Properties (with the queen),
   // Milestones, Progress and Activity (the queen's moves). Linear's fields come from its API.
-  overview(t, name, plan, state, cards) {
+  overview(t, name, plan, state, cards, tabs = null) {
     const lp = this.linearProject(name) ?? {};
     const narrow = this.narrow();
     const mine = cards.filter((c) => c.project === name);
@@ -3343,9 +3347,12 @@ export default class PipelineBoard extends View {
     const live = state !== "idle";
     const prioN = { Urgent: 1, High: 2, Medium: 3, Low: 4 }[lp.priorityLabel] ?? 0;
     const lead = lp.lead?.displayName ?? lp.lead?.name;
-    const members = (lp.members?.nodes ?? []).map((m) => m.displayName ?? m.name);
+    const memberNodes = lp.members?.nodes ?? [];
+    const members = memberNodes.map((m) => m.displayName ?? m.name);
     const docs = [["PRD", plan.docs?.prd], ["Tech plan", plan.docs?.tech], ["Breakdown", plan.docs?.breakdown], ["Linear", lp.url]].filter(([, u]) => u);
 
+    // A Linear user's picture (their avatar), or their initials when they have none.
+    const face = (u, size = 16) => (u?.avatarUrl ? image(u.avatarUrl).size(size).flex_none().rounded_full() : initials(u?.displayName ?? u?.name, size));
     const initials = (n, size = 16) => div().size(size).flex_none().rounded_full().bg(NEUTRAL[700]).flex().items_center().justify_center()
       .text_size(Math.round(size * 0.45)).font_bold().text_color(O.fg)
       .child(String(n ?? "").split(/[\s.@]+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join(""));
@@ -3391,8 +3398,8 @@ export default class PipelineBoard extends View {
       .child(h_flex().gap(2).flex_wrap()
         .child(pill("ovp-status", statusIcon(), status))
         .child(pill("ovp-prio", prioIcon(), lp.priorityLabel || "No priority"))
-        .when(Boolean(lead), (el) => el.child(pill("ovp-lead", initials(lead, 16), lead)))
-        .when(members.length > 0, (el) => el.child(pill("ovp-members", initials(members[0], 16), `${members.length} member${members.length === 1 ? "" : "s"}`)))
+        .when(Boolean(lead), (el) => el.child(pill("ovp-lead", face(lp.lead, 16), lead)))
+        .when(members.length > 0, (el) => el.child(pill("ovp-members", h_flex().children(memberNodes.slice(0, 3).map((m) => face(m, 16))), `${members.length} member${members.length === 1 ? "" : "s"}`)))
         .when(Boolean(lp.targetDate), (el) => el.child(pill("ovp-target", svg("mods/pipeline-board/icons/calendar.svg").size(14).text_color(O.mutedFg), fmt(lp.targetDate, true))))
         .children((lp.teams?.nodes ?? []).map((tm) => pill(`ovp-team-${tm.key}`, div().text_size(T.xs).font_bold().text_color(O.mutedFg).child(tm.key), tm.name))));
     const label = (text) => div().text_size(T.sm).font_medium().text_color(O.mutedFg).child(text);
@@ -3434,8 +3441,8 @@ export default class PipelineBoard extends View {
     const properties = section("props", "Properties", null, v_flex().gap(2)
       .child(prop("Status", h_flex().gap(6).items_center().child(statusIcon()).child(status)))
       .child(prop("Priority", h_flex().gap(6).items_center().child(prioIcon()).child(lp.priorityLabel || "No priority")))
-      .child(prop("Lead", lead ? h_flex().gap(6).items_center().child(initials(lead, 18)).child(lead) : div().text_color(O.passive).child("No lead")))
-      .child(prop("Members", members.length ? h_flex().gap(6).items_center().child(initials(members[0], 18)).child(members.join(", ")) : div().text_color(O.passive).child("None")))
+      .child(prop("Lead", lead ? h_flex().gap(6).items_center().child(face(lp.lead, 18)).child(lead) : div().text_color(O.passive).child("No lead")))
+      .child(prop("Members", members.length ? h_flex().gap(6).items_center().child(h_flex().children(memberNodes.slice(0, 3).map((m) => face(m, 18)))).child(members.join(", ")) : div().text_color(O.passive).child("None")))
       .child(prop("Dates", div().child(`${fmt(lp.startDate) ?? "Start"}  →  ${fmt(lp.targetDate, true) ?? "Target"}`)))
       .children((lp.teams?.nodes ?? []).slice(0, 1).map((tm) => prop("Teams", div().child(tm.name))))
       .child(prop("Queen", queenRow)));
@@ -3464,8 +3471,9 @@ export default class PipelineBoard extends View {
       .child(properties).child(sideMs).child(progress).child(activity);
 
     return div().flex_1().min_h(0).flex().flex_col().px(narrow ? 12 : 20).pt(12).pb(16)
-      .child((narrow ? v_flex().overflow_y_scrollbar() : h_flex()).id("ov-panel").flex_1().min_h(0).w_full().rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_hidden()
-        .child(main).child(side));
+      .child(v_flex().id("ov-panel").flex_1().min_h(0).w_full().rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_hidden()
+        .when(Boolean(tabs), (el) => el.child(tabs))
+        .child((narrow ? v_flex().overflow_y_scrollbar() : h_flex()).id("ov-body").flex_1().min_h(0).w_full().child(main).child(side)));
   }
 
   // The queen in her own Herdr tab, as a chat: Miguel's claude-chat view on her session (bubbles, a
