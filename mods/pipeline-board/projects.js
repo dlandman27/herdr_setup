@@ -179,26 +179,27 @@ export const projectsMethods = {
           onClick: (cx) => { this.importOpen = true; this.loadLinearProjects(cx); this.impSearch?.focus?.(); cx.notify(); } }))
         .child(ui.button("pj-new", "＋ New project", { variant: "default", size: "xs",
           onClick: () => openModal({ mod: "pipeline-board", kind: "dialog", frame: "none", width: 560, height: 440, props: { newHive: true } }) })))
-      .child(v_flex().id("pj-scroll").flex_1().min_h(0).px(narrow ? 12 : 20).pb(132).overflow_y_scrollbar()
-        .child((() => {
-          const list = (side.projects ?? []).filter((p) => !gone.has(p.name));
-          return v_flex().w_full().rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_hidden()
-            .child(head)
+      // One panel the page's full height: the column header stays put, the rows (and Archived) scroll in it.
+      .child(div().flex_1().min_h(0).flex().flex_col().px(narrow ? 12 : 20).pb(16).child((() => {
+        const list = (side.projects ?? []).filter((p) => !gone.has(p.name));
+        return v_flex().flex_1().min_h(0).w_full().rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_hidden()
+          .child(head.flex_none())
+          .child(v_flex().id("pj-scroll").flex_1().min_h(0).overflow_y_scrollbar()
             .when(!list.length, (el) => el.child(div().p(16).text_size(T.sm).text_color(O.passive).child("No projects. Start one, or import one from Linear.")))
-            .children(list.map((p, i) => row(p, i === list.length - 1)));
-        })())
-          // Archived projects: a fold (shut to start, kept across restarts), each with Bring back.
-          .when(removed.length > 0, (el) => el.child(v_flex().w_full().pt(20).gap(4)
-            .child(h_flex().id("pj-archived").px(10).py(6).gap(6).items_center().rounded(R.md).cursor_pointer().hover((st) => st.bg(O.hover))
-              .on_click((_e, cx) => { setShared("pipeline.archivedOpen", !archOpen); cx.notify(); })
-              .child(svg(`mods/workspace-chrome/chevron-${archOpen ? "down" : "right"}.svg`).size(12).flex_none().text_color(O.passive))
-              .child(ui.label("ARCHIVED"))
-              .child(div().font_family(MONO).text_size(T.xs).text_color(O.passive).child(String(removed.length))))
-            .when(archOpen, (el) => el.children(removed.map((n) => h_flex().id(`pj-arch-${projectSlug(n)}`).h(44).px(10).gap(10).items_center().rounded(R.md)
-              .bg(NEUTRAL[900] + "cc").border(1).border_color(O.cardEdge)
-              .child(this.scopeCircle(22, n))
-              .child(div().flex_1().min_w(0).truncate().text_size(T.base).text_color(O.fg).child(n.split(":")[0]))
-              .child(ui.button(`pc-back-${projectSlug(n)}`, "Bring back", { variant: "secondary", size: "xs", onClick: (cx) => this.setRemoved(n, false, cx) }))))))))
+            .children(list.map((p, i) => row(p, false)))
+            // Archived projects: a fold (shut to start, kept across restarts), each with Bring back.
+            .when(removed.length > 0, (el) => el.child(v_flex().w_full().p(8).gap(4)
+              .child(h_flex().id("pj-archived").px(8).py(6).gap(6).items_center().rounded(R.md).cursor_pointer().hover((st) => st.bg(O.hover))
+                .on_click((_e, cx) => { setShared("pipeline.archivedOpen", !archOpen); cx.notify(); })
+                .child(svg(`mods/workspace-chrome/chevron-${archOpen ? "down" : "right"}.svg`).size(12).flex_none().text_color(O.passive))
+                .child(ui.label("ARCHIVED"))
+                .child(div().font_family(MONO).text_size(T.xs).text_color(O.passive).child(String(removed.length))))
+              .when(archOpen, (el) => el.children(removed.map((n) => h_flex().id(`pj-arch-${projectSlug(n)}`).h(44).px(8).gap(10).items_center().rounded(R.md)
+                .hover((st) => st.bg(O.hover))
+                .child(badge(n))
+                .child(div().flex_1().min_w(0).truncate().text_size(T.base).text_color(O.mutedFg).child(n))
+                .child(ui.button(`pc-back-${projectSlug(n)}`, "Bring back", { variant: "secondary", size: "xs", onClick: (cx) => this.setRemoved(n, false, cx) }))))))));
+      })()))
       .children([importModal].filter(Boolean));
   },
 };
