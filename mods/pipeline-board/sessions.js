@@ -744,12 +744,15 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
     .on_click((_e, cx) => onClick(cx)).child(svg(icon).size(15));
   // Nothing typed and no picture waiting: Send is disabled.
   const canSend = !busy && !elsewhere && (typed.trim().length > 0 || pending.length > 0);
-  const sendBtn = squiggled(h_flex().id("ss-send").h(32).px(14).gap(6).items_center().rounded_full().flex_none()
-    .bg(EMBER + (focused ? "26" : "1a")).text_size(T.sm).font_semibold().text_color(isLight() ? "#92400e" : "#fcd34d")
-    .when(canSend, (el) => el.cursor_pointer().hover((st) => st.bg(EMBER + "4d")).on_click((_e, cx) => send(cx)))
-    .when(!canSend, (el) => el.opacity(0.4).cursor_default())
+  // A plain solid button (the box around it is the squiggle): ember when there's something to send,
+  // a quiet grey pill when not.
+  const sendInk = canSend ? "#1c1917" : O.mutedFg;
+  const sendBtn = h_flex().id("ss-send").h(32).px(14).gap(6).items_center().rounded_full().flex_none()
+    .text_size(T.sm).font_semibold().text_color(sendInk)
+    .when(canSend, (el) => el.bg(EMBER).cursor_pointer().hover((st) => st.bg("#fbbf24")).on_click((_e, cx) => send(cx)))
+    .when(!canSend, (el) => el.bg(O.muted).cursor_default())
     .child(div().child(busy ? "Starting…" : "Send"))
-    .child(svg("mods/pipeline-board/icons/arrow-up.svg").size(13)), "send", view.bubSz, EMBER + "d9", { r: 16, amp: 1, period: 14 });
+    .child(svg("mods/pipeline-board/icons/arrow-up.svg").size(13).text_color(sendInk));
   const card = v_flex().id("ss-compose-card").flex_none().rounded(R.lg)
     .bg(NEUTRAL[900] + "f2")
     .key_context(matches?.length ? "HiveCmdList" : "HiveCompose")
