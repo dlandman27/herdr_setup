@@ -865,7 +865,7 @@ export default class PipelineBoard extends View {
       if (packed !== this.packedSide) { this.packedSide = packed; setShared("pipeline.side", side); }
       // Dragged narrower than COLLAPSE_AT: collapse it, and put its width back for when it returns.
       // The nav's panel: translucent, no border or shadow, a step quieter than the page's card.
-      return mouseBack(v_flex().id("hive-root"), this).relative().size_full().min_h(0).pt(8).rounded(18).overflow_hidden().bg(O.rail + "d9").font_family(SANS).text_size(T.base).text_color(O.fg)
+      return mouseBack(v_flex().id("hive-root"), this).relative().size_full().min_h(0).pt(8).rounded(18).overflow_hidden().bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).font_family(SANS).text_size(T.base).text_color(O.fg)
         .on_size_change((size, cx) => {
           // Rail or full nav: decided once the width settles (160 ms), so a slide open or shut doesn't
           // flip between them on the way. (The timer is kept: GPUI cancels a dropped one.)

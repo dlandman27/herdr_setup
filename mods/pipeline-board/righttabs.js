@@ -217,7 +217,7 @@ export const rightTabsMethods = {
       .on_click((_e, c) => { if (!this.ntBusy) onClick(c); })
       .child(svg(`mods/${path}.svg`).size(16).text_color(O.fg))
       .child(div().text_size(T.base).text_color(O.fg).child(busy ? "Starting…" : label));
-    return v_flex().id("nt-page").size_full().min_h(0).bg(NEUTRAL[900]).font_family(SANS).text_color(O.fg).overflow_y_scrollbar()
+    return v_flex().id("nt-page").size_full().min_h(0).font_family(SANS).text_color(O.fg).overflow_y_scrollbar()
       .child(v_flex().w_full().max_w(620).mx_auto().px(20).pt(48).pb(24).gap(18)
         .child(h_flex().h(44).px(14).gap(10).items_center().rounded_full().bg(NEUTRAL[800]).border(1).border_color(O.border)
           .child(svg("mods/workspace-chrome/search.svg").size(15).flex_none().text_color(O.mutedFg))
