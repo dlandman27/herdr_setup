@@ -11,12 +11,15 @@ through `pipe hive need`). It doesn't rely on Herdr's agent status, which Claude
   Stop                         the turn ended on a question (last paragraph has a "?")
   UserPromptSubmit / PostToolUse AskUserQuestion / SessionEnd   answered: clear what this session raised
 """
-import json, os, subprocess, sys, time
+import json, os, re, subprocess, sys, time
 
 PIPE = os.path.join(os.path.dirname(os.path.realpath(__file__)), "pipe")
 ROOT = os.environ.get("PIPELINE_ROOT") or os.path.expanduser("~/.claude/pipeline")
 TICKETS = os.path.join(ROOT, "tickets")
 NEEDS = os.path.join(ROOT, "needs")
+# Which Herdr terminal each Claude session is in (one file per session, holding the address), so Hive
+# can match a terminal Herdr says is blocked to its chat.
+TERMS = os.path.join(ROOT, "terms")
 
 
 def labels(addr):
@@ -108,6 +111,22 @@ def hive_of(addr):
     return None, None, None
 
 
+def remember_term(addr, sid):
+    """Record the session's terminal (only when it changed)."""
+    if not sid or not re.fullmatch(r"[0-9a-f-]{36}", sid):
+        return
+    path = os.path.join(TERMS, sid)
+    try:
+        if open(path).read() == addr:
+            return
+    except OSError:
+        pass
+    os.makedirs(TERMS, exist_ok=True)
+    with open(path + ".tmp", "w") as f:
+        f.write(addr)
+    os.replace(path + ".tmp", path)
+
+
 def remember_session(addr, lab, ev):
     """Keep each bot's Claude session id in the ledger (or its queen's hive), so it can be reopened
     after Herdr restarts. Only writes when it changed."""
@@ -147,7 +166,8 @@ def ticket_need(tid, addr, lab, ev):
     who = lab.get("pipe.robot") or lab.get("pipe.role") or "bot"
     name, tool = ev.get("hook_event_name"), ev.get("tool_name")
 
-    if name == "PreToolUse" and tool == "AskUserQuestion":
+    # (Claude Code also raises a PermissionRequest for AskUserQuestion: that is the question, not a permission.)
+    if name in ("PreToolUse", "PermissionRequest") and tool == "AskUserQuestion":
         qs = (ev.get("tool_input") or {}).get("questions") or []
         if qs:
             q = qs[0]
@@ -253,7 +273,8 @@ def session_need(addr, ev):
     if not sid:
         return
     name, tool = ev.get("hook_event_name"), ev.get("tool_name")
-    if name == "PreToolUse" and tool == "AskUserQuestion":
+    # (Claude Code also raises a PermissionRequest for AskUserQuestion: that is the question, not a permission.)
+    if name in ("PreToolUse", "PermissionRequest") and tool == "AskUserQuestion":
         qs = [{"question": q.get("question", ""), "header": q.get("header"), "multiSelect": bool(q.get("multiSelect")),
                "options": [{"label": o.get("label", ""), "description": o.get("description")} for o in q.get("options") or []]}
               for q in (ev.get("tool_input") or {}).get("questions") or []]
@@ -287,6 +308,7 @@ def main():
     addr = os.environ.get("HC_TERMINAL_ID")
     lab = labels(addr) if addr else {}
     if addr:
+        remember_term(addr, ev.get("session_id"))
         remember_session(addr, lab, ev)
     tid = lab.get("pipe.ticket")
     if tid:

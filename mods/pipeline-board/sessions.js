@@ -233,7 +233,13 @@ export function sessionsPage(view, cx) {
   const inHerdr = (id) => termNames.has(`claude-${String(id).slice(0, 8)}`) || (addrOf[id] && termAddrs.has(addrOf[id]));
   const isLive = (s) => Boolean(s.active || inHerdr(s.id));
   // Chats waiting on an answer from you (pipe-hook's list) go first, in a Needs you group.
-  const needIds = new Set((shared("pipeline.sessNeeds") ?? []).map((n) => n.id));
+  // A chat is waiting when pipe-hook recorded it, or when Herdr says its terminal is blocked on a prompt
+  // (what the sidebar goes by).
+  const blockedAddrs = new Set(agents().filter((a) => a.status === "blocked").map((a) => a.address));
+  const liveTerms = terminals().filter((x) => x.state === "live");
+  const blockedIds = list.filter((s) => liveTerms.some((x) => blockedAddrs.has(x.address)
+    && (x.name === `claude-${String(s.id).slice(0, 8)}` || addrOf[s.id] === x.address || s.addr === x.address))).map((s) => s.id);
+  const needIds = new Set([...(shared("pipeline.sessNeeds") ?? []).map((n) => n.id), ...blockedIds]);
   const needList = list.filter((s) => needIds.has(s.id));
   const pinnedList = list.filter((s) => !needIds.has(s.id) && pins.has(s.id));
   const liveList = list.filter((s) => !needIds.has(s.id) && !pins.has(s.id) && isLive(s));

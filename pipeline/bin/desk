@@ -397,11 +397,19 @@ def running_sessions():
         _running = set(re.findall(r"claude\b[^\n]*--(?:resume|session-id)[ =]([0-9a-f-]{36})", r.stdout))
     return _running
 
+def term_of(sid):
+    """The Herdr terminal the session was last in (pipe-hook records it), or None."""
+    try:
+        return open(os.path.join(ROOT, "terms", sid)).read().strip() or None
+    except OSError:
+        return None
+
 def session_info(path):
     import time
     sid = os.path.basename(path)[:-6]
     info = {"id": sid, "path": path, "title": None, "cwd": None, "branch": None, "first": None, "last": None, "at": None,
-            "active": sid in running_sessions() or time.time() - os.path.getmtime(path) < 30, "size": os.path.getsize(path)}
+            "active": sid in running_sessions() or time.time() - os.path.getmtime(path) < 30, "size": os.path.getsize(path),
+            "addr": term_of(sid)}
     custom = None
     for l in _head(path):
         try: d = json.loads(l)
