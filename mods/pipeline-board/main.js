@@ -3307,7 +3307,8 @@ export default class PipelineBoard extends View {
               body: JSON.stringify({ query: `query($n: String!) { projects(first: 1, filter: { name: { eq: $n } }) { nodes { ${fields} ${extra} } } }`, variables: { n: name } }) });
             return res.json();
           };
-          let j = await ask("status { name color }");
+          let j = await ask("status { name color } members { nodes { name displayName } }");
+          if (j.errors) j = await ask("status { name color }");
           if (j.errors) j = await ask("state");
           const node = j.data?.projects?.nodes?.[0] ?? null;
           this.linProj[name] = { at: Date.now(), data: node, error: j.errors?.[0]?.message ?? null };
@@ -3319,15 +3320,17 @@ export default class PipelineBoard extends View {
     return have?.data ?? null;
   }
 
-  // A project's Overview, laid out like Linear's: the project (icon, name, summary), its properties as
-  // chips, resources, the description and the milestones (each with its description and progress); a
-  // sidebar of properties, milestones, progress and activity (the queen's moves). Linear's own fields
-  // come from its API; progress and activity from the plan.
+  // A project's Overview, laid out like Linear's: one full-height panel. The main column has the
+  // project (its Linear icon, name and summary), its properties as pills, resources, the description
+  // and the milestones; a sidebar beside it (its own scroll) folds into Properties (with the queen),
+  // Milestones, Progress and Activity (the queen's moves). Linear's fields come from its API.
   overview(t, name, plan, state, cards) {
     const lp = this.linearProject(name) ?? {};
     const narrow = this.narrow();
     const mine = cards.filter((c) => c.project === name);
     const tint = BACKDROP_TINT[this.backdropOf(name)] ?? HIVE.honey;
+    const li = this.linearIcon(name), lcolor = /^#[0-9a-f]{6}$/i.test(li?.color ?? lp.color ?? "") ? (li?.color ?? lp.color) : tint;
+    const emoji = linearEmoji(li?.icon);
     const ms = (plan.milestones ?? []);
     const lms = new Map((lp.projectMilestones?.nodes ?? []).map((m) => [m.name, m]));
     const tickets = plan.tickets ?? [];
@@ -3338,104 +3341,131 @@ export default class PipelineBoard extends View {
     const fmt = (d, long) => (d ? new Date(`${d}T12:00:00`).toLocaleDateString(undefined, long ? { month: "short", day: "numeric", year: "numeric" } : { month: "short", day: "numeric" }) : null);
     const waiting = mine.filter((c) => c.you || c.stuck).length + (plan.needs ? 1 : 0);
     const live = state !== "idle";
+    const prioN = { Urgent: 1, High: 2, Medium: 3, Low: 4 }[lp.priorityLabel] ?? 0;
+    const lead = lp.lead?.displayName ?? lp.lead?.name;
+    const members = (lp.members?.nodes ?? []).map((m) => m.displayName ?? m.name);
+    const docs = [["PRD", plan.docs?.prd], ["Tech plan", plan.docs?.tech], ["Breakdown", plan.docs?.breakdown], ["Linear", lp.url]].filter(([, u]) => u);
 
-    const chip = (id, icon, text, color) => h_flex().id(id).flex_none().h(28).px(10).gap(7).items_center().rounded(R.md).bg(NEUTRAL[900] + "cc").border(1).border_color(O.cardEdge)
-      .when(Boolean(icon), (el) => el.child(svg(`mods/${icon}.svg`).size(14).flex_none().text_color(color ?? O.mutedFg)))
-      .child(div().text_size(T.sm).text_color(O.fg).child(text));
-    const diamond = (m, size = 16) => {
+    const initials = (n, size = 16) => div().size(size).flex_none().rounded_full().bg(NEUTRAL[700]).flex().items_center().justify_center()
+      .text_size(Math.round(size * 0.45)).font_bold().text_color(O.fg)
+      .child(String(n ?? "").split(/[\s.@]+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join(""));
+    const statusIcon = () => svg(`mods/pr-review/icons/${plan.phase === "done" ? "status-completed" : /backlog/i.test(status) ? "status-backlog" : "status-started"}.svg`).size(14).flex_none()
+      .text_color(plan.phase === "done" ? O.ready : /backlog/i.test(status) ? "#f2994a" : HIVE.honey);
+    const prioIcon = () => svg(`mods/pr-review/icons/priority-${prioN}.svg`).size(14).flex_none().text_color(prioN === 1 ? "#f2994a" : O.mutedFg);
+    const diamond = (m, size = 14) => {
       const p = pct(m);
       return svg(`mods/pipeline-board/icons/${p >= 100 ? "milestone-done" : "milestone"}.svg`).size(size).flex_none()
-        .text_color(p >= 100 ? tint : p > 0 ? HIVE.honey : O.passive);
+        .text_color(p >= 100 ? O.ready : p > 0 ? HIVE.honey : O.passive);
+    };
+    // A property pill (main column) and a property row (sidebar): an icon, then the value.
+    const pill = (id, icon, text) => h_flex().id(id).flex_none().h(28).px(8).gap(6).items_center().rounded(R.md).hover((st) => st.bg(O.hover))
+      .child(icon).child(div().text_size(T.sm).text_color(O.fg).child(text));
+    const prop = (label, value) => h_flex().min_h(30).gap(8).items_center()
+      .child(div().w(84).flex_none().text_size(T.sm).text_color(O.mutedFg).child(label))
+      .child(h_flex().flex_1().min_w(0).gap(6).items_center().text_size(T.sm).text_color(O.fg).child(value));
+    // A folding sidebar section (Linear's: the title with a caret, open to start).
+    this.ovFold ??= new Set();
+    const section = (key, title, right, body) => {
+      const shut = this.ovFold.has(key);
+      return v_flex().w_full().px(20).py(16).gap(10).border_b(1).border_color(O.border)
+        .child(h_flex().gap(6).items_center()
+          .child(h_flex().id(`ovs-${key}`).gap(4).items_center().cursor_pointer().text_size(T.sm).font_medium().text_color(O.mutedFg).hover((st) => st.text_color(O.fg))
+            .on_click((_e, cx) => { if (shut) this.ovFold.delete(key); else this.ovFold.add(key); cx.notify(); })
+            .child(title)
+            .child(svg(`mods/workspace-chrome/chevron-${shut ? "right" : "down"}.svg`).size(11).text_color(O.passive)))
+          .child(div().flex_1()).when(Boolean(right), (el) => el.child(right)))
+        .when(!shut, (el) => el.child(body));
     };
 
-    // A bento page: on the left the project (hero card), its write-up and milestones; on the right
-    // small boxes: the queen, progress, documents, activity. Narrow, they stack.
-    const box = (id, title = null, right = null) => v_flex().id(id).w_full().rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).shadow_sm().overflow_hidden()
-      .when(Boolean(title), (el) => el.child(h_flex().flex_none().h(44).px(16).gap(8).items_center().border_b(1).border_color(O.border)
-        .child(div().flex_1().text_size(T.base).font_semibold().text_color(O.fg).child(title)).when(Boolean(right), (e2) => e2.child(right))));
-    const docs = [["PRD", plan.docs?.prd], ["Tech plan", plan.docs?.tech], ["Breakdown", plan.docs?.breakdown], ["Linear", lp.url]].filter(([, u]) => u);
-    const descOpen = !(this.ovDescShut?.has(name));
-    const milestoneRow = (m, i) => v_flex().id(`ovm-${i}`).py(12).gap(6).when(i > 0, (el) => el.border_t(1).border_color(O.border))
-      .child(h_flex().gap(10).items_center()
-        .child(diamond(m))
-        .child(div().flex_1().min_w(0).truncate().text_size(T.base).font_semibold().text_color(O.fg).child(m.name))
-        .when(Boolean(lms.get(m.name)?.targetDate), (el) => el.child(div().flex_none().text_size(T.sm).text_color(O.mutedFg).child(fmt(lms.get(m.name).targetDate))))
-        .child(div().flex_none().text_size(T.sm).text_color(O.mutedFg).child(`${m.total} issue${m.total === 1 ? "" : "s"} · ${pct(m)}%`)))
-      .child(ui.progress(`ovmp-${i}`, pct(m), { color: pct(m) >= 100 ? O.ready : tint, h: 4 }))
-      .when(Boolean(lms.get(m.name)?.description), (el) => el.child(div().pl(26).text_size(T.sm).line_height(1.5).text_color(O.mutedFg).child(lms.get(m.name).description)));
-
-    // The hero: the project in its colour, what it is, its properties, and what's waiting.
-    const hero = box("ov-hero").p(20).gap(12).bg(tint + "1a").border_color(tint + "40")
-      .child(h_flex().gap(12).items_center()
-        .child(div().size(44).flex_none().rounded(R.md).bg(tint + "33").flex().items_center().justify_center()
-          .child(svg("mods/pr-review/icons/project.svg").size(22).text_color(tint)))
-        .child(div().flex_1().min_w(0).text_size(26).font_bold().text_color(O.fg).child(lp.name ?? name))
-        .when(waiting > 0, (el) => el.child(h_flex().id("ov-wait").flex_none().h(28).px(12).gap(6).items_center().rounded_full().bg(O.needs).cursor_pointer()
+    // ── Main column ──
+    const badge = div().size(36).flex_none().rounded(R.md).bg(lcolor + "2d").flex().items_center().justify_center()
+      .child(emoji ? div().text_size(20).child(emoji) : svg("mods/pr-review/icons/project.svg").size(20).text_color(lcolor));
+    const head = v_flex().gap(10)
+      .child(h_flex().gap(10).items_center().child(badge)
+        .child(div().flex_1())
+        .when(waiting > 0, (el) => el.child(h_flex().id("ov-wait").flex_none().h(26).px(10).gap(6).items_center().rounded_full().bg(O.needs).cursor_pointer()
           .on_click(() => this.go(name, "needs"))
           .child(div().text_size(T.sm).font_semibold().text_color("#ffffff").child(`${waiting} waiting on you →`)))))
-      .when(Boolean(lp.description), (el) => el.child(div().text_size(T.md).line_height(1.5).text_color(O.fg + "cc").child(lp.description)))
+      .child(div().text_size(24).font_semibold().text_color(O.fg).child(lp.name ?? name))
+      .when(Boolean(lp.description), (el) => el.child(div().text_size(T.md).line_height(1.5).text_color(O.mutedFg).child(lp.description)))
+      .child(h_flex().gap(2).flex_wrap()
+        .child(pill("ovp-status", statusIcon(), status))
+        .child(pill("ovp-prio", prioIcon(), lp.priorityLabel || "No priority"))
+        .when(Boolean(lead), (el) => el.child(pill("ovp-lead", initials(lead, 16), lead)))
+        .when(members.length > 0, (el) => el.child(pill("ovp-members", initials(members[0], 16), `${members.length} member${members.length === 1 ? "" : "s"}`)))
+        .when(Boolean(lp.targetDate), (el) => el.child(pill("ovp-target", svg("mods/pipeline-board/icons/calendar.svg").size(14).text_color(O.mutedFg), fmt(lp.targetDate, true))))
+        .children((lp.teams?.nodes ?? []).map((tm) => pill(`ovp-team-${tm.key}`, div().text_size(T.xs).font_bold().text_color(O.mutedFg).child(tm.key), tm.name))));
+    const label = (text) => div().text_size(T.sm).font_medium().text_color(O.mutedFg).child(text);
+    const resources = v_flex().gap(6).child(label("Resources"))
       .child(h_flex().gap(8).flex_wrap()
-        .child(chip("ovp-status", "pr-review/icons/status-started", status, HIVE.honey))
-        .when(Boolean(lp.priorityLabel), (el) => el.child(chip("ovp-prio", "pr-review/icons/priority-2", lp.priorityLabel)))
-        .when(Boolean(lp.lead), (el) => el.child(chip("ovp-lead", null, lp.lead.displayName ?? lp.lead.name)))
-        .when(Boolean(lp.startDate || lp.targetDate), (el) => el.child(chip("ovp-dates", null, `${fmt(lp.startDate) ?? "Start"} → ${fmt(lp.targetDate, true) ?? "Target"}`)))
-        .children((lp.teams?.nodes ?? []).map((tm) => chip(`ovp-team-${tm.key}`, null, tm.name))));
+        .when(!docs.length, (el) => el.child(div().text_size(T.sm).text_color(O.passive).child("No documents yet")))
+        .children(docs.map(([l, u]) => h_flex().id(`ovr-${l}`).h(30).px(10).gap(8).items_center().rounded(R.md).border(1).border_color(O.border).cursor_pointer()
+          .hover((st) => st.bg(O.hover)).on_click(() => open(u))
+          .child(svg(`mods/${l === "Linear" ? "pr-review/icons/linear" : "workspace-chrome/file-text"}.svg`).size(14).flex_none().text_color(O.mutedFg))
+          .child(div().text_size(T.sm).text_color(O.fg).child(l))
+          .child(div().text_size(T.xs).text_color(O.passive).child("↗")))));
+    const description = v_flex().gap(8).child(label("Description"))
+      .when(!lp.content, (el) => el.child(div().text_size(T.base).text_color(O.passive).child(this.linProj?.[name]?.error ? `Couldn't read Linear: ${this.linProj[name].error}` : this.linProj?.[name] ? "No description in Linear." : "Reading Linear…")))
+      .when(Boolean(lp.content), (el) => el.child(markdown(lp.content, "ovd")));
+    const milestoneRow = (m, i) => v_flex().id(`ovm-${i}`).py(10).gap(4).when(i > 0, (el) => el.border_t(1).border_color(O.border))
+      .child(h_flex().gap(10).items_center()
+        .child(diamond(m))
+        .child(div().flex_1().min_w(0).truncate().text_size(T.base).font_medium().text_color(O.fg).child(m.name))
+        .when(Boolean(lms.get(m.name)?.targetDate), (el) => el.child(div().flex_none().text_size(T.sm).text_color(O.mutedFg).child(fmt(lms.get(m.name).targetDate))))
+        .child(div().flex_none().text_size(T.sm).text_color(O.mutedFg).child(`${pct(m)}% of ${m.total}`)))
+      .when(Boolean(lms.get(m.name)?.description), (el) => el.child(div().pl(24).text_size(T.sm).line_height(1.5).text_color(O.mutedFg).child(lms.get(m.name).description)));
+    const milestones = v_flex().gap(4).child(label("Milestones"))
+      .when(!ms.length, (el) => el.child(div().text_size(T.sm).text_color(O.passive).child("No milestones yet.")))
+      .children(ms.map(milestoneRow));
+    const main = v_flex().id("ov-main").flex_1().min_w(0).min_h(0).overflow_y_scrollbar()
+      .child(v_flex().w_full().max_w(760).mx_auto().px(narrow ? 16 : 40).py(28).gap(28)
+        .when(plan.phase && !["building", "done"].includes(plan.phase), (el) => el.child(this.lifecycle(t, plan)))
+        .child(head).child(resources).child(description).child(milestones));
 
-    const description = box("ov-desc", "Description", div().id("ov-desc-t").text_size(T.xs).text_color(O.mutedFg).cursor_pointer()
-        .on_click((_e, cx) => { this.ovDescShut ??= new Set(); if (descOpen) this.ovDescShut.add(name); else this.ovDescShut.delete(name); cx.notify(); })
-        .child(descOpen ? "Hide ▴" : "Show ▾"))
-      .when(descOpen, (el) => el.child(v_flex().p(16).gap(4)
-        .when(!lp.content, (e2) => e2.child(div().text_size(T.base).text_color(O.passive).child(this.linProj?.[name]?.error ? `Couldn't read Linear: ${this.linProj[name].error}` : this.linProj?.[name] ? "No description in Linear." : "Reading Linear…")))
-        .when(Boolean(lp.content), (e2) => e2.child(markdown(lp.content, "ovd")))));
-
-    const milestones = box("ov-ms", "Milestones", div().text_size(T.sm).text_color(O.mutedFg).child(`${ms.filter((m) => pct(m) >= 100).length}/${ms.length} done`))
-      .child(v_flex().px(16).py(4)
-        .when(!ms.length, (el) => el.child(div().py(12).text_size(T.base).text_color(O.passive).child("No milestones yet.")))
-        .children(ms.map(milestoneRow)));
-
-    // The right column's boxes.
-    const queen = box("ov-queen").p(16).gap(12)
-      .child(h_flex().gap(12).items_center()
-        .child(div().size(56).flex_none().rounded_full().bg(HIVE.honey + "26").flex().items_center().justify_center()
-          .child(queenIcon(plan.queen, 44, state === "leading" ? "working" : "off")))
-        .child(v_flex().flex_1().min_w(0).gap(2)
-          .child(div().truncate().text_size(T.md).font_semibold().text_color(HIVE.honey).child(plan.queen ?? "Queen"))
-          .child(h_flex().gap(6).items_center().child(ui.dot(state === "leading" ? O.ready : O.passive, 7))
-            .child(div().text_size(T.sm).text_color(O.mutedFg).child(state === "leading" ? "Leading" : state === "paused" ? "Paused" : "Not running")))))
-      .child(ui.button("ovq-act", live ? "Open chat" : "Start her", { variant: live ? "outline" : "default", size: "sm", onClick: () => (live
+    // ── Sidebar ──
+    const queenRow = h_flex().flex_1().min_w(0).gap(6).items_center()
+      .child(queenIcon(plan.queen, 18, state === "leading" ? "working" : "off"))
+      .child(div().min_w(0).truncate().child(plan.queen ?? "No queen"))
+      .child(div().text_size(T.xs).text_color(state === "leading" ? O.ready : O.passive).child(state === "leading" ? "Leading" : state === "paused" ? "Paused" : "Not running"))
+      .child(div().flex_1())
+      .child(ui.button("ovq-act", live ? "Chat" : "Start", { variant: live ? "ghost" : "secondary", size: "xs", onClick: () => (live
         ? this.openCenter({ key: `q-${projectSlug(name)}`, project: name, role: "queen", who: plan.queen, queen: plan.queen, addr: plan.lead })
         : this.startQueen(name)) }));
-    const bar = (n, color) => div().h(8).rounded_full().bg(color).w(`${Math.max(0, Math.min(100, (100 * n) / Math.max(1, scope)))}%`);
+    const properties = section("props", "Properties", null, v_flex().gap(2)
+      .child(prop("Status", h_flex().gap(6).items_center().child(statusIcon()).child(status)))
+      .child(prop("Priority", h_flex().gap(6).items_center().child(prioIcon()).child(lp.priorityLabel || "No priority")))
+      .child(prop("Lead", lead ? h_flex().gap(6).items_center().child(initials(lead, 18)).child(lead) : div().text_color(O.passive).child("No lead")))
+      .child(prop("Members", members.length ? h_flex().gap(6).items_center().child(initials(members[0], 18)).child(members.join(", ")) : div().text_color(O.passive).child("None")))
+      .child(prop("Dates", div().child(`${fmt(lp.startDate) ?? "Start"}  →  ${fmt(lp.targetDate, true) ?? "Target"}`)))
+      .children((lp.teams?.nodes ?? []).slice(0, 1).map((tm) => prop("Teams", div().child(tm.name))))
+      .child(prop("Queen", queenRow)));
+    const sideMs = section("ms", "Milestones", null, v_flex().gap(4)
+      .when(!ms.length, (el) => el.child(div().text_size(T.sm).text_color(O.passive).child("No milestones yet.")))
+      .children(ms.map((m, i) => h_flex().id(`ovsm-${i}`).h(28).gap(8).items_center()
+        .child(diamond(m, 13))
+        .child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(O.fg).child(m.name))
+        .child(div().flex_none().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(`${pct(m)}%`)))));
     const num = (label, n, color) => v_flex().flex_1().gap(2)
-      .child(h_flex().gap(6).items_center().child(ui.dot(color, 7)).child(div().text_size(T.xs).text_color(O.mutedFg).child(label)))
-      .child(div().text_size(T.xl).font_semibold().text_color(O.fg).child(String(n)));
-    const progress = box("ov-progress", "Progress", div().text_size(T.sm).text_color(O.mutedFg).child(`${Math.round(100 * completed / Math.max(1, scope))}%`))
-      .child(v_flex().p(16).gap(12)
-        .child(h_flex().gap(8).child(num("Scope", scope, O.passive)).child(num("Started", started, HIVE.honey)).child(num("Completed", completed, tint)))
-        .child(h_flex().w_full().h(8).rounded_full().bg(NEUTRAL[800]).overflow_hidden().child(bar(completed, tint)).child(bar(started, HIVE.honey))));
-    const resources = box("ov-docs", "Resources")
-      .child(v_flex().p(8).gap(2)
-        .when(!docs.length, (el) => el.child(div().p(8).text_size(T.sm).text_color(O.passive).child("No documents yet")))
-        .children(docs.map(([l, u]) => h_flex().id(`ovr-${l}`).h(36).px(8).gap(10).items_center().rounded(R.md).cursor_pointer()
-          .hover((st) => st.bg(O.hover)).on_click(() => open(u))
-          .child(svg(`mods/${l === "Linear" ? "pr-review/icons/linear" : "workspace-chrome/file-text"}.svg`).size(15).flex_none().text_color(O.mutedFg))
-          .child(div().flex_1().text_size(T.base).text_color(O.fg).child(l))
-          .child(div().text_size(T.xs).text_color(O.passive).child("↗")))));
-    const log = [...(plan.log ?? [])].reverse().slice(0, 6);
-    const activity = box("ov-activity", "Activity")
-      .child(v_flex().p(16).gap(10)
-        .when(!log.length, (el) => el.child(div().text_size(T.sm).text_color(O.passive).child("Nothing yet.")))
-        .children(log.map((x, i) => h_flex().id(`ova-${i}`).gap(8).items_start()
-          .child(div().pt(5).flex_none().child(ui.dot(HIVE.honey, 6)))
-          .child(div().flex_1().min_w(0).text_size(T.sm).line_height(1.45).text_color(O.fg).child(twoLines(x.text ?? "", 100)))
-          .child(div().flex_none().text_size(T.xs).text_color(O.passive).child(ago(x.at))))));
+      .child(h_flex().gap(6).items_center().child(div().size(8).rounded(2).bg(color)).child(div().text_size(T.sm).text_color(O.mutedFg).child(label)))
+      .child(div().text_size(T.lg).font_semibold().text_color(O.fg).child(String(n)));
+    const seg = (n, color) => div().h_full().bg(color).w(`${Math.max(0, Math.min(100, (100 * n) / Math.max(1, scope)))}%`);
+    const progress = section("prog", "Progress", null, v_flex().gap(12)
+      .child(h_flex().gap(8).child(num("Scope", scope, O.passive)).child(num("Started", started, HIVE.honey)).child(num("Completed", completed, lcolor)))
+      .child(h_flex().w_full().h(6).rounded_full().bg(NEUTRAL[800]).overflow_hidden().child(seg(completed, lcolor)).child(seg(started, HIVE.honey))));
+    const log = [...(plan.log ?? [])].reverse().slice(0, 8);
+    const activity = section("act", "Activity", null, v_flex().gap(10)
+      .when(!log.length, (el) => el.child(div().text_size(T.sm).text_color(O.passive).child("Nothing yet.")))
+      .children(log.map((x, i) => h_flex().id(`ova-${i}`).gap(8).items_start()
+        .child(div().pt(1).flex_none().child(queenIcon(plan.queen, 14, "off")))
+        .child(div().flex_1().min_w(0).text_size(T.sm).line_height(1.45).text_color(O.mutedFg)
+          .child(`${twoLines(x.text ?? "", 110)} · ${ago(x.at)}`)))));
+    const side = v_flex().id("ov-side").when(!narrow, (el) => el.w(320).flex_none().border_l(1).border_color(O.border)).when(narrow, (el) => el.w_full().border_t(1).border_color(O.border))
+      .min_h(0).overflow_y_scrollbar()
+      .child(properties).child(sideMs).child(progress).child(activity);
 
-    const left = v_flex().flex_1().min_w(0).gap(14).child(hero).child(description).child(milestones);
-    const right = v_flex().when(!narrow, (el) => el.w(340).flex_none()).when(narrow, (el) => el.w_full()).gap(14)
-      .child(queen).child(progress).child(resources).child(activity);
-    return v_flex().flex_1().min_h(0).overflow_y_scrollbar().px(narrow ? 12 : 20).pt(12).pb(24).gap(14)
-      .when(plan.phase && !["building", "done"].includes(plan.phase), (el) => el.child(this.lifecycle(t, plan)))
-      .child((narrow ? v_flex() : h_flex().items_start()).w_full().gap(14).child(left).child(right));
+    return div().flex_1().min_h(0).flex().flex_col().px(narrow ? 12 : 20).pt(12).pb(16)
+      .child((narrow ? v_flex().overflow_y_scrollbar() : h_flex()).id("ov-panel").flex_1().min_h(0).w_full().rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_hidden()
+        .child(main).child(side));
   }
 
   // The queen in her own Herdr tab, as a chat: Miguel's claude-chat view on her session (bubbles, a
