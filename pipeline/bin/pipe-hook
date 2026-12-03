@@ -179,7 +179,7 @@ def ticket_need(tid, addr, lab, ev):
         if kind == "permission_prompt":
             # The PermissionRequest hook raised it with the detail; don't replace that with less.
             need = current_need(tid)
-            if not (need and need.get("from") == addr and need.get("kind") == "permission"):
+            if not (need and need.get("from") == addr and (need.get("kind") == "permission" or need.get("options"))):
                 raise_need(tid, addr, who, ev.get("message") or "wants a permission", kind="permission")
         elif kind != "idle_prompt":  # idle is a bot waiting for its shepherd: normal
             raise_need(tid, addr, who, ev.get("message") or "is waiting in its session")
@@ -285,8 +285,10 @@ def session_need(addr, ev):
     elif name == "Notification":
         kind = ev.get("notification_type", "")
         if kind == "permission_prompt":
+            # Don't replace a richer entry: a permission with its detail, or a question with its options (the
+            # question dialog raises this notification too).
             have = read_need(sid)
-            if not (have and have.get("kind") == "permission"):
+            if not (have and have.get("kind") in ("permission", "question")):
                 write_need(addr, ev, "permission", ev.get("message") or "wants a permission")
         elif kind != "idle_prompt" and not read_need(sid):  # idle: done and waiting for a next prompt, not a question
             write_need(addr, ev, "waiting", ev.get("message") or "is waiting in its session")

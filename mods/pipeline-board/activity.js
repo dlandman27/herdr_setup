@@ -149,7 +149,8 @@ export function questionCard(need, press, openTerm, { markdown, squiggled, sizes
         .when(Boolean(o.description), (el) => el.child(div().text_size(T.xs).text_color(O.mutedFg).child(o.description))));
   };
   const head = h_flex().gap(8).items_center()
-    .child(activityMark("waiting", red))
+    // (Just the ring: the mark's box is sized for the working row's wider animations.)
+    .child(div().w(20).h(16).flex_none().overflow_hidden().child(activityMark("waiting", red)))
     .child(div().text_size(T.sm).font_semibold().text_color(red)
       .child(need.kind === "permission" ? "Wants your permission" : qs.length > 1 ? `Asking you ${qs.length} questions` : "Asking you"));
   let body;
