@@ -1,6 +1,6 @@
 ---
 name: pr-review
-description: Watch today's "PR review thread" in #platform from 9:00 to 18:00 ET, checking every 5 minutes. Review every new PR dropped in the thread, approve the good ones on GitHub and mark them :git-approved:, and leave a GitHub comment and a thread reply on the rest. Use when the user says "pr-review" or "/pr-review", or the board starts it at 9:00. For a hands-on pass where Dylan picks what to approve, use pr-triage instead.
+description: Watch today's "PR review thread" in #platform from 9:00 to 18:00 ET, checking every 5 minutes. Review every new PR dropped in the thread, approve the good ones on GitHub and mark them :git-approved:, and leave a GitHub comment on the rest (no Slack reply). Use when the user says "pr-review" or "/pr-review", or the board starts it at 9:00. For a hands-on pass where Dylan picks what to approve, use pr-triage instead.
 ---
 
 # PR Review
@@ -10,7 +10,7 @@ posted by the Daily PR Review Platform bot ("Drop PRs that need review in the ðŸ
 you've reviewed one."). You watch that thread all day as Dylan and review each new PR yourself:
 
 - **looks good:** approve it, then swap ðŸ‘€ for `:git-approved:`.
-- **has concerns:** leave a GitHub review comment and reply in the thread.
+- **has concerns:** leave a GitHub review comment. No Slack reply.
 
 Dylan: Slack `U093DFW90SZ`, GitHub `dylan-chalkboard`.
 
@@ -25,8 +25,8 @@ Dylan: Slack `U093DFW90SZ`, GitHub `dylan-chalkboard`.
   - a draft;
   - Dylan's own PR;
   - a PR marked **needs a human look** (below). Leave those for Dylan.
-- Post only the things this skill describes: reactions on the PR's reply, one thread reply per PR
-  with concerns. Nothing in the channel itself, no DMs.
+- Post to Slack only reactions on the PR's reply. No thread replies (not even to say you left
+  comments or a review), nothing in the channel itself, no DMs.
 
 ## 1. Find today's thread
 
@@ -95,9 +95,7 @@ Dylan: Slack `U093DFW90SZ`, GitHub `dylan-chalkboard`.
 **has concerns**
 - One GitHub review comment holding all the concerns:
   `gh pr review <n> --repo <owner>/<repo> --comment --body "<concerns, one bullet each, file:line first>"`.
-- Reply in the thread under that PR's message, as a reply in the PR review thread (not the
-  channel). Keep it short and friendly, like Dylan:
-  `Left a couple of comments on <owner>/<repo>#<n>: <the main concern in one line>`
+- Don't reply in the thread: the GitHub comment is the whole message.
 - Remove `eyes`. Don't add `git-approved`.
 
 **needs a human look**
