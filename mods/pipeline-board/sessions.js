@@ -361,7 +361,7 @@ export function sessionsPage(view, cx) {
       .child(div().text_size(T.md).font_semibold().text_color(O.fg).child("Pick a chat"))
       .child(div().text_size(T.sm).text_color(O.mutedFg).child("Or start one with +."));
 
-  return h_flex().flex_1().min_h(0).items_start().gap(8).px(narrow ? 12 : 20).py(4)
+  return h_flex().flex_1().min_h(0).items_start().gap(8).px(12).py(4)
     .when(!(narrow && sel), (el) => el.child(inbox))
     .when(!narrow || Boolean(sel), (el) => el.child(v_flex().flex_1().min_w(0).h_full().child(convo)));
 }
