@@ -45,6 +45,20 @@ export const projectsMethods = {
     });
   },
 
+  // Take a project off the board (`pipe hive remove`: nothing is deleted) or put it back.
+  setRemoved(name, removed, cx) {
+    this.pjConfirm = null;
+    const h = (this.hives ?? []).find((x) => x.project === name || x.linear === name);
+    if (h) h.removed = removed ? "now" : null;
+    else if (removed) this.hives = [...(this.hives ?? []), { project: name, removed: "now" }];
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const r = await exec(PIPE, ["hive", removed ? "remove" : "restore", h?.project ?? name]).catch((e) => ({ code: 1, stderr: String(e) }));
+      if (r.code !== 0) notify({ title: removed ? "Couldn't remove it" : "Couldn't put it back", body: (r.stderr || r.stdout || "").trim().split("\n").pop(), level: "error" });
+      this.refreshPlans(cx);
+    });
+  },
+
   // Projects: big cards (backdrop strip, name, where it's at, progress, what's moving, queen); New
   // project and Import from Linear at the top. No page header.
   projectsView() {
@@ -85,6 +99,10 @@ export const projectsMethods = {
             .child(v_flex().flex_1().min_w(0).gap(2)
               .child(div().truncate().text_size(T.xl).font_semibold().text_color(O.fg).child(p.name.split(":")[0]))
               .child(div().truncate().text_size(T.sm).text_color(O.mutedFg).child(`${where}${p.queen ? ` · led by ${p.queen}` : ""}`)))
+            .when(this.pjConfirm === p.name, (el) => el
+              .child(ui.button(`pc-rm-no-${projectSlug(p.name)}`, "Cancel", { variant: "ghost", size: "xs", onClick: (cx) => { this.pjConfirm = null; cx.notify(); } }))
+              .child(ui.button(`pc-rm-yes-${projectSlug(p.name)}`, "Remove", { variant: "destructive", size: "xs", onClick: (cx) => this.setRemoved(p.name, true, cx) })))
+            .when(this.pjConfirm !== p.name, (el) => el
             .child(h_flex().h(32).px(12).gap(6).flex_none().items_center().rounded(R.md).text_size(T.sm).font_medium()
               .bg((leading ? O.ready : O.passive) + "26").text_color(leading ? O.ready : O.mutedFg)
               .child(div().size(7).rounded_full().bg(leading ? O.ready : O.passive))
@@ -92,7 +110,11 @@ export const projectsMethods = {
             .child(div().id(`pc-chat-${projectSlug(p.name)}`).size(32).flex_none().rounded(R.md).border(1).border_color(O.input).flex().items_center().justify_center()
               .when(Boolean(chatQueen), (el) => el.cursor_pointer().hover((st) => st.bg(O.hover)).on_click((_e, cx) => { cx.stop_propagation(); chatQueen(); }))
               .when(!chatQueen, (el) => el.opacity(0.4)).tooltip(chatQueen ? `Chat with ${plan.queen}` : "No queen running")
-              .child(svg("mods/pipeline-board/icons/chat.svg").size(15).text_color(O.fg))))
+              .child(svg("mods/pipeline-board/icons/chat.svg").size(15).text_color(O.fg)))
+            .child(div().id(`pc-rm-${projectSlug(p.name)}`).size(32).flex_none().rounded(R.md).border(1).border_color(O.input).flex().items_center().justify_center()
+              .cursor_pointer().hover((st) => st.bg(O.hover)).tooltip("Remove from the board")
+              .on_click((_e, cx) => { cx.stop_propagation(); this.pjConfirm = p.name; cx.notify(); })
+              .child(svg("mods/pipeline-board/icons/trash.svg").size(15).text_color(O.mutedFg)))))
           // Progress: the bar, then each milestone as a segment (done, current, to come).
           .child(v_flex().gap(6)
             .child(h_flex().text_size(T.sm).font_semibold().text_color(O.fg).child(div().flex_1().child("Progress"))
@@ -104,6 +126,7 @@ export const projectsMethods = {
           .child(h_flex().child(stat(`${p.done}/${p.total}`, "Done")).child(stat(moving, "Moving")).child(stat(p.needs ?? 0, "Waiting on you", p.needs ? O.needs : O.fg))))
         .child(avatar);
     };
+    const removed = (this.hives ?? []).filter((h) => h.removed).map((h) => h.project);
     const loose = cards.filter((c) => !c.project && c.phase !== "shipped").length;
     // Import from Linear: a modal in the middle of the page with a search box over Linear's open projects.
     const q = (this.impSearch?.value() ?? "").trim().toLowerCase();
@@ -143,14 +166,18 @@ export const projectsMethods = {
           onClick: (cx) => { this.importOpen = true; this.loadLinearProjects(cx); this.impSearch?.focus?.(); cx.notify(); } }))
         .child(ui.button("pj-new", "＋ New project", { variant: "default", size: "xs",
           onClick: () => openModal({ mod: "pipeline-board", kind: "dialog", frame: "none", width: 560, height: 440, props: { newHive: true } }) })))
-      .child(div().flex_1().min_h(0).px(narrow ? 12 : 20).pb(132).overflow_y_scrollbar()
+      .child(v_flex().id("pj-scroll").flex_1().min_h(0).px(narrow ? 12 : 20).pb(132).overflow_y_scrollbar()
         .child(h_flex().flex_wrap().gap(gap).items_start()
           .children((side.projects ?? []).map(card))
           .child(v_flex().id("pc-unsorted").when(!narrow, (el) => el.w(W)).when(narrow, (el) => el.w_full()).p(20).gap(6).rounded(R.lg)
             .bg(NEUTRAL[900] + "cc").border(1).border_color(O.cardEdge).cursor_pointer().hover((st) => st.bg(NEUTRAL[800]))
             .on_click((_e, cx) => { this.go("unsorted", "board"); cx.notify(); })
             .child(div().text_size(T.lg).font_semibold().text_color(O.fg).child("No project"))
-            .child(div().text_size(T.sm).text_color(O.mutedFg).child(`${loose} ticket${loose === 1 ? "" : "s"} outside a project`)))))
+            .child(div().text_size(T.sm).text_color(O.mutedFg).child(`${loose} ticket${loose === 1 ? "" : "s"} outside a project`))))
+          // Removed projects, to put back.
+          .when(removed.length > 0, (el) => el.child(h_flex().flex_wrap().pt(20).gap(8).items_center()
+            .child(div().pr(4).child(ui.label("Removed")))
+            .children(removed.map((n) => ui.button(`pc-back-${projectSlug(n)}`, `↩ ${n.split(":")[0]}`, { variant: "secondary", size: "xs", onClick: (cx) => this.setRemoved(n, false, cx) }))))))
       .children([importModal].filter(Boolean));
   },
 };

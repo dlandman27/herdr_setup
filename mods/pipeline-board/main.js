@@ -3710,9 +3710,15 @@ export default class PipelineBoard extends View {
 
   // Projects with Linear tickets of Dylan's, then hives still being planned (no tickets yet).
   hiveNames() {
-    const linear = projectsOf(this.linear?.issues);
-    const planned = (this.hives ?? []).filter((h) => h.phase && h.phase !== "done" && !linear.includes(h.linear ?? h.project)).map((h) => h.project);
+    const gone = new Set(this.removedNames());
+    const linear = projectsOf(this.linear?.issues).filter((n) => !gone.has(n));
+    const planned = (this.hives ?? []).filter((h) => h.phase && h.phase !== "done" && !h.removed && !linear.includes(h.linear ?? h.project)).map((h) => h.project);
     return [...linear, ...planned.filter((n) => !linear.includes(n))];
+  }
+
+  // Projects taken off the board (`pipe hive remove`), by their own and their Linear names.
+  removedNames() {
+    return (this.hives ?? []).filter((h) => h.removed).flatMap((h) => [h.project, h.linear].filter(Boolean));
   }
 
   refreshPlan(name, cx) {

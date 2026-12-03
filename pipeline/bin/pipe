@@ -1961,7 +1961,7 @@ def cmd_project(args):
 
 def cmd_hive(args):
     """hive new NAME --idea TEXT | import NAME (an existing Linear project, already building) | set NAME [--phase P] [--prd URL] [--tech URL] [--breakdown URL] [--linear NAME] |
-  need NAME TEXT [--option A]... [--from T] | clear NAME | log NAME TEXT | ls   a project's life before and around its tickets"""
+  need NAME TEXT [--option A]... [--from T] | clear NAME | log NAME TEXT | remove NAME | restore NAME | ls   a project's life before and around its tickets"""
     if not args:
         die("usage: pipe hive new|set|need|clear|ls …")
     sub, rest = args[0], args[1:]
@@ -1972,7 +1972,7 @@ def cmd_hive(args):
                 try:
                     with open(os.path.join(PROJECTS, n)) as f:
                         h = json.load(f)
-                    out.append({k: h.get(k) for k in ("project", "queen", "phase", "lead", "needs", "docs", "linear")})
+                    out.append({k: h.get(k) for k in ("project", "queen", "phase", "lead", "needs", "docs", "linear", "removed")})
                 except (OSError, json.JSONDecodeError):
                     pass
         print(json.dumps(out, indent=2))
@@ -1997,8 +1997,16 @@ def cmd_hive(args):
             h = {"project": name, "slug": slug(name), "queen": pick_queen({"project": name}), "phase": "building", "idea": "Imported from Linear",
                  "linear": name, "created": now(), "docs": {}, "tickets": [], "milestones": [],
                  "log": [{"at": now(), "text": "Imported from Linear", "phase": "building"}]}
+        elif sub == "remove":
+            # Off the board (a Linear project too: the file remembers, so it doesn't come back). Nothing is deleted.
+            h = h or {"project": name, "slug": slug(name)}
+            h["removed"] = now()
+            h.setdefault("log", []).append({"at": now(), "text": "Removed from the board", "phase": h.get("phase", "building")})
         elif not h:
             die(f"no hive named {name!r} (pipe hive ls)")
+        elif sub == "restore":
+            h.pop("removed", None)
+            h.setdefault("log", []).append({"at": now(), "text": "Back on the board", "phase": h.get("phase", "building")})
         elif sub == "set":
             if o.get("phase"):
                 if o["phase"] not in HIVE_PHASES:
