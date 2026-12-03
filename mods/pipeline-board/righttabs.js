@@ -6,7 +6,7 @@
 // chats and a search. ⌃1…⌃9 pick a tab. Mixed into PipelineBoard by main.js.
 import { div, svg } from "gpui-kit";
 import { Input, h_flex, v_flex } from "gpui-base";
-import { exec, run, setShared, shared } from "herdr";
+import { exec, home, run, setShared, shared } from "herdr";
 import { MONO, N as NEUTRAL, O, R, SANS, T } from "./look.js";
 import { loadSessions, openSession, titleOf } from "./sessions.js";
 
@@ -159,7 +159,7 @@ export const rightTabsMethods = {
     cx.notify();
     const id = ((await exec("uuidgen", []).catch(() => null))?.stdout ?? "").trim().toLowerCase();
     const shell = ["zsh", "-lic", 'exec "$@"', "zsh"];
-    const cwd = shared("pipeline.sideChatCwd") ?? "~/Documents/projects/herdr_setup";
+    const cwd = shared("pipeline.sideChatCwd") ?? `${home()}/Documents/projects/herdr_setup`; // (hc doesn't expand ~)
     const r = id ? await exec("hc", ["run", "--bg", "--json", "--outlive-parent", "--name", `claude-${id.slice(0, 8)}`, "--cwd", cwd, ...shell, "claude", "--session-id", id])
       .catch((e) => ({ code: 1, stderr: String(e) })) : { code: 1 };
     this.ntBusy = null;
@@ -171,12 +171,13 @@ export const rightTabsMethods = {
   async sideTerminal(cx) {
     this.ntBusy = "term";
     cx.notify();
-    const r = await exec("hc", ["run", "--bg", "--json", "--outlive-parent", "--name", `term-${Date.now() % 100000}`, "--cwd", "~", "zsh", "-l"])
+    const r = await exec("hc", ["run", "--bg", "--json", "--outlive-parent", "--name", `term-${Date.now() % 100000}`, "--cwd", home(), "zsh", "-l"])
       .catch((e) => ({ code: 1, stderr: String(e) }));
     this.ntBusy = null;
     let addr = null;
-    try { addr = JSON.parse(r.stdout).address; } catch {}
-    if (!addr) { this.ntError = (r.stderr || "couldn't start a terminal").trim().split("\n").pop(); cx.notify(); return; }
+    let why = null;
+    try { const j = JSON.parse(r.stdout); addr = j.address; why = j.error?.message; } catch {}
+    if (!addr) { this.ntError = (why || r.stderr || "couldn't start a terminal").trim().split("\n").pop(); cx.notify(); return; }
     setShared("pipeline.tabOp", { op: "open", view: { kind: "term", addr }, at: Date.now() });
     cx.notify();
   },
