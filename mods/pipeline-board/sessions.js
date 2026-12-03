@@ -232,13 +232,16 @@ export function sessionsPage(view, cx) {
   const addrOf = shared("pipeline.sessAddr") ?? {};
   const inHerdr = (id) => termNames.has(`claude-${String(id).slice(0, 8)}`) || (addrOf[id] && termAddrs.has(addrOf[id]));
   const isLive = (s) => Boolean(s.active || inHerdr(s.id));
-  const pinnedList = list.filter((s) => pins.has(s.id));
-  const liveList = list.filter((s) => !pins.has(s.id) && isLive(s));
-  const rest = list.filter((s) => !pins.has(s.id) && !isLive(s));
+  // Chats waiting on an answer from you (pipe-hook's list) go first, in a Needs you group.
+  const needIds = new Set((shared("pipeline.sessNeeds") ?? []).map((n) => n.id));
+  const needList = list.filter((s) => needIds.has(s.id));
+  const pinnedList = list.filter((s) => !needIds.has(s.id) && pins.has(s.id));
+  const liveList = list.filter((s) => !needIds.has(s.id) && !pins.has(s.id) && isLive(s));
+  const rest = list.filter((s) => !needIds.has(s.id) && !pins.has(s.id) && !isLive(s));
   // Earlier stops at 40 until "Show earlier" (212 rows in one draw is slow).
   const earlierAll = rest.filter((x) => day(x.at) === "Earlier");
   const earlierCap = view.chatEarlier ?? 40;
-  const groups = [["Pinned", pinnedList], ["Live now", liveList],
+  const groups = [["Needs you", needList], ["Pinned", pinnedList], ["Live now", liveList],
     ...["Today", "Yesterday", "This week"].map((g) => [g, rest.filter((x) => day(x.at) === g)]), ["Earlier", earlierAll.slice(0, earlierCap)]].filter(([, l]) => l.length);
   const folders = [...new Set(all.map((x) => x.cwd).filter(Boolean))].slice(0, 8);
   const tint = SQ.you;
@@ -273,7 +276,9 @@ export function sessionsPage(view, cx) {
       .child(v_flex().flex_1().min_w(0).gap(1)
         .child(h_flex().gap(6).items_center().min_w(0)
           .child(div().flex_1().min_w(0).truncate().text_size(T.sm).font_medium().text_color(on || live ? O.fg : O.fg + "cc").child(titleFor(s)))
-          .when(!live && !hov, (el) => el.child(div().flex_none().text_size(T.xs).text_color(O.passive).child(ago(s.at)))))
+          .when(needIds.has(s.id), (el) => el.child(div().flex_none().px(6).h(16).rounded_full().bg(O.needs + "26").flex().items_center()
+            .text_size(10.5).font_semibold().text_color(O.needs).child("Needs you")))
+          .when(!live && !hov && !needIds.has(s.id), (el) => el.child(div().flex_none().text_size(T.xs).text_color(O.passive).child(ago(s.at)))))
         .child(h_flex().gap(6).items_center().min_w(0).text_size(T.xs)
           .child(div().flex_none().font_medium().text_color(rc).child(repo))
           .when(Boolean(s.last), (el) => el.child(div().flex_1().min_w(0).truncate().text_color(O.mutedFg).child(oneLine(s.last))))))
@@ -572,11 +577,16 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
   // the thread whose buttons press the answer in its terminal. Answered, it leaves the list at once.
   const need = isSub ? null : (shared("pipeline.sessNeeds") ?? []).find((n) => n.id === id && n.kind !== "waiting") ?? null;
   const needAddr = liveTerm?.address ?? need?.addr ?? null;
+  // The card's picks for this question (a new question starts empty).
+  view.qPick ??= {};
+  const pickKey = `${id}|${need?.at ?? ""}`;
+  if (need && !view.qPick[pickKey]) view.qPick[pickKey] = {};
+  const needPicks = need ? view.qPick[pickKey] : null;
   const pressNeed = needAddr ? (keys, cx) => {
     setShared("pipeline.sessNeeds", (shared("pipeline.sessNeeds") ?? []).filter((n) => n.id !== id));
     view.trFast = Date.now();
     cx.spawn(async () => {
-      await exec("hc", ["keys", needAddr, ...keys]).catch(() => null);
+      for (const group of Array.isArray(keys[0]) ? keys : [keys]) await exec("hc", ["keys", needAddr, ...group]).catch(() => null);
       await exec(DESK, ["needs", "--drop", id]).catch(() => null);
     });
     cx.notify();
@@ -828,7 +838,7 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
       // (your message, a tool call, something just sent). Squiggly dots under the thread.
       .when(Boolean(need), (el) => el.child(questionCard(need, pressNeed,
         liveTerm ? () => view.openCenter({ key: `sess-${id}`, addr: liveTerm.address, role: "assistant", who: s.title }, "terminal") : null,
-        { markdown, squiggled, sizes: view.bubSz, mono: MONO })))
+        { markdown, squiggled, sizes: view.bubSz, mono: MONO, picks: needPicks })))
       .when(working && !need, (el) => {
         // How long since your last message, and a working word that changes every few seconds.
         const since = Math.max(0, Math.round((Date.now() - lastMine) / 1000));

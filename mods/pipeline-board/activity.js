@@ -98,24 +98,60 @@ export function activityRow(act, color, label, since) {
 }
 
 // A question the agent is asking (its AskUserQuestion dialog) or a permission it wants, as a card in the
-// thread: each option is a button that presses its number in the session's terminal; a permission is
-// Allow once (Enter) / Deny (Esc). Several questions or multi-select need the terminal itself.
+// thread. One single-choice question: clicking an option answers it. Several questions or pick-several:
+// pick in the card, then Send answers replays the picks as key presses in the dialog (checked against
+// Claude Code's dialog: a single-choice question's number picks it and moves on; a pick-several
+// question's numbers tick options, then Down past them to Next and Enter; the review screen's 1 submits).
+// A permission is Allow once (Enter) / Deny (Esc).
 // `need` is the session's entry from pipe-hook's list (shared "pipeline.sessNeeds"); `press(keys, cx)`
-// sends keys to its terminal (null when it isn't in a Herdr terminal); `openTerm()` opens that terminal.
-export function questionCard(need, press, openTerm, { markdown, squiggled, sizes, mono }) {
+// sends keys (or a list of key groups) to its terminal, null when it isn't in a Herdr terminal;
+// `openTerm()` opens that terminal; `picks` holds the card's choices ({ question index: [option index] }).
+// The dialog's key presses for the picks, in groups (one per screen): a single-choice question's
+// number; a pick-several question's numbers, then Down past its options and "Type something" to
+// Next and Enter; then 1 on the review screen (Submit answers).
+export function answerKeys(qs, picks) {
+  const groups = [];
+  qs.forEach((q, qi) => {
+    const on = picks[qi] ?? [];
+    if (q.multiSelect) {
+      groups.push(on.map((i) => String(i + 1)));
+      groups.push([...Array((q.options ?? []).length + 1).fill("down"), "enter"]);
+    } else groups.push([String(on[0] + 1)]);
+  });
+  groups.push(["1"]);
+  return groups;
+}
+
+export function questionCard(need, press, openTerm, { markdown, squiggled, sizes, mono, picks }) {
   const qs = need.questions ?? [];
-  const simple = need.dialog && qs.length === 1 && !qs[0].multiSelect;
+  const oneShot = need.dialog && qs.length === 1 && !qs[0].multiSelect;
   const red = O.needs;
-  const option = (o, i) => h_flex().id(`tq-opt-${i}`).w_full().gap(10).items_start().px(12).py(8).rounded(10)
-    .bg(red + "12").when(Boolean(press), (el) => el.cursor_pointer().hover((st) => st.bg(red + "2e")).on_click((_e, cx) => press([String(i + 1)], cx)))
-    .child(div().flex_none().size(20).rounded_full().bg(red + "33").flex().items_center().justify_center()
-      .text_size(T.xs).font_bold().text_color(red).child(String(i + 1)))
-    .child(div().flex_1().min_w(0).flex().flex_col().gap(2)
-      .child(div().text_size(T.sm).font_semibold().text_color(O.fg).child(o.label ?? String(o)))
-      .when(Boolean(o.description), (el) => el.child(div().text_size(T.xs).text_color(O.mutedFg).child(o.description))));
+  const chosen = (qi) => picks[qi] ?? [];
+  const pick = (qi, i, multi, cx) => {
+    const now = chosen(qi);
+    picks[qi] = multi ? (now.includes(i) ? now.filter((x) => x !== i) : [...now, i].sort((a, b) => a - b)) : [i];
+    cx.notify();
+  };
+  const ready = qs.length > 0 && qs.every((_, qi) => chosen(qi).length > 0);
+  const sendAll = (cx) => press(answerKeys(qs, picks), cx);
+  const option = (q, qi, o, i) => {
+    const on = chosen(qi).includes(i);
+    const mark = q.multiSelect ? (on ? "✓" : "") : String(i + 1);
+    return h_flex().id(`tq-opt-${qi}-${i}`).w_full().gap(10).items_start().px(12).py(8).rounded(10)
+      .bg(red + (on ? "33" : "12")).border(1).border_color(on ? red + "99" : red + "00")
+      .when(Boolean(press), (el) => el.cursor_pointer().hover((st) => st.bg(red + "2e"))
+        .on_click((_e, cx) => (oneShot ? press([String(i + 1)], cx) : pick(qi, i, Boolean(q.multiSelect), cx))))
+      .child(div().flex_none().size(20).when(Boolean(q.multiSelect), (el) => el.rounded(5)).when(!q.multiSelect, (el) => el.rounded_full())
+        .bg(on ? red : red + "33").flex().items_center().justify_center()
+        .text_size(T.xs).font_bold().text_color(on ? "#ffffff" : red).child(mark))
+      .child(div().flex_1().min_w(0).flex().flex_col().gap(2)
+        .child(div().text_size(T.sm).font_semibold().text_color(O.fg).child(o.label ?? String(o)))
+        .when(Boolean(o.description), (el) => el.child(div().text_size(T.xs).text_color(O.mutedFg).child(o.description))));
+  };
   const head = h_flex().gap(8).items_center()
     .child(activityMark("waiting", red))
-    .child(div().text_size(T.sm).font_semibold().text_color(red).child(need.kind === "permission" ? "Wants your permission" : "Asking you"));
+    .child(div().text_size(T.sm).font_semibold().text_color(red)
+      .child(need.kind === "permission" ? "Wants your permission" : qs.length > 1 ? `Asking you ${qs.length} questions` : "Asking you"));
   let body;
   if (need.kind === "permission") {
     body = [
@@ -129,14 +165,20 @@ export function questionCard(need, press, openTerm, { markdown, squiggled, sizes
     ];
   } else if (qs.length) {
     body = qs.map((q, qi) => div().w_full().flex().flex_col().gap(6)
+      .when(qs.length > 1, (el) => el.child(div().text_size(T.xs).font_semibold().text_color(O.mutedFg)
+        .child(`${qi + 1} of ${qs.length}${q.header ? ` · ${q.header}` : ""}${q.multiSelect ? " · pick any" : ""}`)))
+      .when(qs.length === 1 && Boolean(q.multiSelect), (el) => el.child(div().text_size(T.xs).font_semibold().text_color(O.mutedFg).child("Pick any")))
       .child(div().w_full().child(markdown(q.question ?? "", `tq-q-${qi}`)))
-      .children((q.options ?? []).map((o, i) => option(o, simple ? i : 100 * qi + i)).map((el) => (simple ? el : el.opacity(0.75)))));
+      .children((q.options ?? []).map((o, i) => option(q, qi, o, i))));
+    if (!oneShot && press) body.push(h_flex().id("tq-send").h(32).px(16).gap(6).items_center().rounded_full().flex_none()
+      .text_size(T.sm).font_semibold()
+      .when(ready, (el) => el.bg(red).text_color("#ffffff").cursor_pointer().hover((st) => st.opacity(0.85)).on_click((_e, cx) => sendAll(cx)))
+      .when(!ready, (el) => el.bg(O.muted).text_color(O.mutedFg))
+      .child(ready ? "Send answers" : qs.length > 1 ? "Answer each question to send" : "Pick at least one"));
   } else body = [need.text ? div().w_full().child(markdown(need.text, "tq-text")) : null];
   const foot = h_flex().gap(10).items_center()
-    .when(!simple && need.kind !== "permission" && qs.length > 0, (el) => el.child(div().text_size(T.xs).text_color(O.mutedFg)
-      .child(qs.length > 1 ? "Several questions: answer them in its terminal." : "Pick several in its terminal.")))
     .when(Boolean(openTerm), (el) => el.child(div().id("tq-term").text_size(T.xs).text_color(O.mutedFg).cursor_pointer()
-      .hover((st) => st.text_color(O.fg)).on_click(() => openTerm()).child(simple ? "Something else? Answer in its terminal ›" : "Open its terminal ›")))
+      .hover((st) => st.text_color(O.fg)).on_click(() => openTerm()).child("Something else? Answer in its terminal ›")))
     .when(!press, (el) => el.child(div().text_size(T.xs).text_color(O.mutedFg).child("It isn't in a Herdr terminal: answer it where it's running.")));
   return squiggled(div().id("tq-card").w_full().max_w(640).flex().flex_col().gap(10).p(14).rounded(14).bg(red + "0d")
     .child(head).children(body.filter(Boolean)).child(foot), "question", sizes, red + "b3", { r: 14, amp: 1.1, period: 13 });

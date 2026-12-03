@@ -2050,7 +2050,11 @@ export default class PipelineBoard extends View {
     a = this.withSession(a);
     setShared("pipeline.center", { kind: mode === "terminal" ? "terminal" : "chat", agent: a });
     return editLayout((tree) => {
-      const head = findNode(tree, "agent-head"), body = findNode(tree, "agent-chat");
+      const head = findNode(tree, "agent-head");
+      // Herdr drops a block whose terminal ended (a chat restarted elsewhere): put the slot back under the head.
+      let body = findNode(tree, "agent-chat");
+      const card = findNode(tree, "agent-card");
+      if (head && !body && card) { body = { id: "agent-chat", type: "block", radius: 18, content: null }; card.children = [...(card.children ?? []), body]; }
       if (!head || !body) { notify({ title: "No agent view", body: "Run install.sh: the pipeline layout needs it.", level: "warning" }); return false; }
       head.content = { mod: "pipeline-board", props: { chatBar: a, docked: true, side: "center", mode } };
       body.content = mode === "terminal" ? { terminal: a.addr } : { mod: "claude-chat", props: { terminal: a.addr, skin: "hive", docked: true, side: "center" } };
