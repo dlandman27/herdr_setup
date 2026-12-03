@@ -125,7 +125,9 @@ export function answerKeys(qs, picks) {
 export function questionCard(need, press, openTerm, { markdown, squiggled, sizes, mono, picks }) {
   const qs = need.questions ?? [];
   const oneShot = need.dialog && qs.length === 1 && !qs[0].multiSelect;
-  const red = O.needs;
+  // Red only says "needs you" (the outline and the header); the rest is the chat's own colours: quiet
+  // neutral rows, your picks in ember (yours), Send in ember like the message box's.
+  const red = O.needs, you = SQ.you;
   const chosen = (qi) => picks[qi] ?? [];
   const pick = (qi, i, multi, cx) => {
     const now = chosen(qi);
@@ -137,13 +139,14 @@ export function questionCard(need, press, openTerm, { markdown, squiggled, sizes
   const option = (q, qi, o, i) => {
     const on = chosen(qi).includes(i);
     const mark = q.multiSelect ? (on ? "✓" : "") : String(i + 1);
-    return h_flex().id(`tq-opt-${qi}-${i}`).w_full().gap(10).items_start().px(12).py(8).rounded(10)
-      .bg(red + (on ? "33" : "12")).border(1).border_color(on ? red + "99" : red + "00")
-      .when(Boolean(press), (el) => el.cursor_pointer().hover((st) => st.bg(red + "2e"))
+    return h_flex().id(`tq-opt-${qi}-${i}`).w_full().gap(10).items_start().px(12).py(9).rounded(10)
+      .bg(on ? you + "1f" : O.fg + "08").border(1).border_color(on ? you + "8c" : O.fg + "14")
+      .when(Boolean(press), (el) => el.cursor_pointer().hover((st) => st.bg(on ? you + "2e" : O.fg + "12"))
         .on_click((_e, cx) => (oneShot ? press([String(i + 1)], cx) : pick(qi, i, Boolean(q.multiSelect), cx))))
       .child(div().flex_none().size(20).when(Boolean(q.multiSelect), (el) => el.rounded(5)).when(!q.multiSelect, (el) => el.rounded_full())
-        .bg(on ? red : red + "33").flex().items_center().justify_center()
-        .text_size(T.xs).font_bold().text_color(on ? "#ffffff" : red).child(mark))
+        .when(on, (el) => el.bg(you)).when(!on, (el) => el.border(1.5).border_color(O.fg + "40"))
+        .flex().items_center().justify_center()
+        .text_size(T.xs).font_bold().text_color(on ? "#1c1917" : O.mutedFg).child(mark))
       .child(div().flex_1().min_w(0).flex().flex_col().gap(2)
         .child(div().text_size(T.sm).font_semibold().text_color(O.fg).child(o.label ?? String(o)))
         .when(Boolean(o.description), (el) => el.child(div().text_size(T.xs).text_color(O.mutedFg).child(o.description))));
@@ -151,7 +154,7 @@ export function questionCard(need, press, openTerm, { markdown, squiggled, sizes
   const head = h_flex().gap(8).items_center()
     // (Just the ring: the mark's box is sized for the working row's wider animations.)
     .child(div().w(20).h(16).flex_none().overflow_hidden().child(activityMark("waiting", red)))
-    .child(div().text_size(T.sm).font_semibold().text_color(red)
+    .child(div().text_size(T.sm).font_semibold().text_color(O.fg)
       .child(need.kind === "permission" ? "Wants your permission" : qs.length > 1 ? `Asking you ${qs.length} questions` : "Asking you"));
   let body;
   if (need.kind === "permission") {
@@ -161,8 +164,8 @@ export function questionCard(need, press, openTerm, { markdown, squiggled, sizes
       press ? h_flex().gap(8)
         .child(h_flex().id("tq-allow").h(30).px(14).items_center().rounded_full().bg(O.ready).cursor_pointer().text_size(T.sm).font_semibold().text_color("#0b1a10")
           .hover((st) => st.opacity(0.85)).on_click((_e, cx) => press(["enter"], cx)).child("Allow once"))
-        .child(h_flex().id("tq-deny").h(30).px(14).items_center().rounded_full().bg(O.failed + "26").cursor_pointer().text_size(T.sm).font_semibold().text_color(O.failed)
-          .hover((st) => st.bg(O.failed + "40")).on_click((_e, cx) => press(["esc"], cx)).child("Deny")) : null,
+        .child(h_flex().id("tq-deny").h(30).px(14).items_center().rounded_full().bg(O.fg + "0f").cursor_pointer().text_size(T.sm).font_semibold().text_color(O.fg)
+          .hover((st) => st.bg(O.fg + "1a")).on_click((_e, cx) => press(["esc"], cx)).child("Deny")) : null,
     ];
   } else if (qs.length) {
     body = qs.map((q, qi) => div().w_full().flex().flex_col().gap(6)
@@ -173,7 +176,7 @@ export function questionCard(need, press, openTerm, { markdown, squiggled, sizes
       .children((q.options ?? []).map((o, i) => option(q, qi, o, i))));
     if (!oneShot && press) body.push(h_flex().id("tq-send").h(32).px(16).gap(6).items_center().rounded_full().flex_none()
       .text_size(T.sm).font_semibold()
-      .when(ready, (el) => el.bg(red).text_color("#ffffff").cursor_pointer().hover((st) => st.opacity(0.85)).on_click((_e, cx) => sendAll(cx)))
+      .when(ready, (el) => el.bg(you).text_color("#1c1917").cursor_pointer().hover((st) => st.bg("#fbbf24")).on_click((_e, cx) => sendAll(cx)))
       .when(!ready, (el) => el.bg(O.muted).text_color(O.mutedFg))
       .child(ready ? "Send answers" : qs.length > 1 ? "Answer each question to send" : "Pick at least one"));
   } else body = [need.text ? div().w_full().child(markdown(need.text, "tq-text")) : null];
@@ -181,6 +184,6 @@ export function questionCard(need, press, openTerm, { markdown, squiggled, sizes
     .when(Boolean(openTerm), (el) => el.child(div().id("tq-term").text_size(T.xs).text_color(O.mutedFg).cursor_pointer()
       .hover((st) => st.text_color(O.fg)).on_click(() => openTerm()).child("Something else? Answer in its terminal ›")))
     .when(!press, (el) => el.child(div().text_size(T.xs).text_color(O.mutedFg).child("It isn't in a Herdr terminal: answer it where it's running.")));
-  return squiggled(div().id("tq-card").w_full().max_w(640).flex().flex_col().gap(10).p(14).rounded(14).bg(red + "0d")
-    .child(head).children(body.filter(Boolean)).child(foot), "question", sizes, red + "b3", { r: 14, amp: 1.1, period: 13 });
+  return squiggled(div().id("tq-card").w_full().max_w(640).flex().flex_col().gap(12).p(16).rounded(14).bg(O.fg + "06")
+    .child(head).children(body.filter(Boolean)).child(foot), "question", sizes, red + "99", { r: 14, amp: 1.1, period: 13 });
 }
