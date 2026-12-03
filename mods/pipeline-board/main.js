@@ -2067,6 +2067,9 @@ export default class PipelineBoard extends View {
   popChat(a, { wide = false } = {}) {
     if (this.inPanel()) return this.askBoard("chat", wide ? "wide" : "right", { agent: a });
     a = this.withSession(a);
+    // A plain Claude chat (not a pipeline bot) opens in the board's own chat view, as the Chats page does:
+    // it shows a question or permission as a card you can answer, and what the agent is doing.
+    if (a.role === "assistant" && a.session && !wide) return this.openSide("right", { kind: "session", id: a.session, title: a.who ?? "Chat" });
     setShared("pipeline.chatPopout", { addr: a.addr, agent: a });
     setShared("pipeline.lastChat", a);
     setShared("pipeline.side.right", { kind: "chat", agent: a });
