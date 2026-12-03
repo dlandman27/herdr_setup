@@ -3,7 +3,7 @@
 import { div, image, svg } from "gpui-kit";
 import { MONO, N as NEUTRAL, O, R, T } from "./look.js";
 import { Input, h_flex, v_flex } from "gpui-base";
-import { exec, notify, shared } from "herdr";
+import { exec, notify, setShared, shared } from "herdr";
 import { projectSlug } from "./hive.js";
 import * as ui from "./ui.js";
 import { linearEmoji } from "./linear-icons.js";
@@ -55,6 +55,8 @@ export const projectsMethods = {
     cx.spawn(async (cx) => {
       const r = await exec(PIPE, ["hive", removed ? "remove" : "restore", h?.project ?? name]).catch((e) => ({ code: 1, stderr: String(e) }));
       if (r.code !== 0) notify({ title: removed ? "Couldn't remove it" : "Couldn't put it back", body: (r.stderr || r.stdout || "").trim().split("\n").pop(), level: "error" });
+      this.hivesSeen = Date.now();
+      setShared("pipeline.hivesAt", this.hivesSeen);
       this.refreshPlans(cx);
     });
   },
@@ -127,6 +129,7 @@ export const projectsMethods = {
         .child(avatar);
     };
     const removed = (this.hives ?? []).filter((h) => h.removed).map((h) => h.project);
+    const gone = new Set(this.removedNames()); // hidden here at once; the shared list catches up
     const loose = cards.filter((c) => !c.project && c.phase !== "shipped").length;
     // Import from Linear: a modal in the middle of the page with a search box over Linear's open projects.
     const q = (this.impSearch?.value() ?? "").trim().toLowerCase();
@@ -168,7 +171,7 @@ export const projectsMethods = {
           onClick: () => openModal({ mod: "pipeline-board", kind: "dialog", frame: "none", width: 560, height: 440, props: { newHive: true } }) })))
       .child(v_flex().id("pj-scroll").flex_1().min_h(0).px(narrow ? 12 : 20).pb(132).overflow_y_scrollbar()
         .child(h_flex().flex_wrap().gap(gap).items_start()
-          .children((side.projects ?? []).map(card))
+          .children((side.projects ?? []).filter((p) => !gone.has(p.name)).map(card))
           .child(v_flex().id("pc-unsorted").when(!narrow, (el) => el.w(W)).when(narrow, (el) => el.w_full()).p(20).gap(6).rounded(R.lg)
             .bg(NEUTRAL[900] + "cc").border(1).border_color(O.cardEdge).cursor_pointer().hover((st) => st.bg(NEUTRAL[800]))
             .on_click((_e, cx) => { this.go("unsorted", "board"); cx.notify(); })

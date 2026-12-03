@@ -882,6 +882,9 @@ export default class PipelineBoard extends View {
     this.quietBots();
     const born = shared("pipeline.newHive");
     if (born) { setShared("pipeline.newHive", null); this.pickTab(born); this.refreshPlans(cx); }
+    // A project removed or put back in another copy: read the projects again (the side list comes from here).
+    const hivesAt = shared("pipeline.hivesAt") ?? 0;
+    if (hivesAt !== (this.hivesSeen ?? 0)) { this.hivesSeen = hivesAt; this.refreshPlans(cx); }
     const reopen = shared("pipeline.openTicket");
     if (reopen) {
       setShared("pipeline.openTicket", null);
