@@ -1,15 +1,13 @@
 // The Projects place: a profile card per project, and Import from Linear.
 // Mixed into PipelineBoard by main.js.
-import { div, image, svg } from "gpui-kit";
+import { div, svg } from "gpui-kit";
 import { MONO, N as NEUTRAL, O, R, T } from "./look.js";
 import { Input, h_flex, v_flex } from "gpui-base";
 import { exec, notify, setShared, shared } from "herdr";
 import { projectSlug } from "./hive.js";
 import * as ui from "./ui.js";
 import { linearEmoji } from "./linear-icons.js";
-import { BACKDROP_TINT, HIVE, LINEAR_KEYCHAIN, PIPE, SOLIDS, openModal, queenIcon } from "./main.js";
-
-const PROJECT_WIDTHS = [440, 480, 520, 560, 600, 640]; // project card widths with banners (backdrops/banners.py)
+import { BACKDROP_TINT, HIVE, LINEAR_KEYCHAIN, PIPE, openModal } from "./main.js";
 
 export const projectsMethods = {
   // Projects: a card per project (its backdrop, progress, queen, what's waiting); a click opens it.
@@ -63,72 +61,74 @@ export const projectsMethods = {
     });
   },
 
-  // Projects: big cards (backdrop strip, name, where it's at, progress, what's moving, queen); New
-  // project and Import from Linear at the top. No page header.
+  // Projects: a list like Linear's; New project and Import from Linear at the top. No page header.
   projectsView() {
     const side = shared("pipeline.side") ?? {};
-    const cards = this.cards();
     const narrow = this.narrow();
-    // Each project as a profile card, like the assistants': its backdrop as a banner, its queen in a
-    // round avatar over the banner's edge, name and where it's at, the queen's state and a chat with her,
-    // progress by milestone, then Done / Moving / Waiting. Every card the same size; a click opens it.
-    // Two cards to a row: the widest card (in steps of 40, the banner sizes there are) that fits twice.
-    const gap = 16, room = (this.cw() - 2 * (narrow ? 12 : 20) - gap) / 2;
-    const W = [...PROJECT_WIDTHS].reverse().find((w) => w <= room) ?? PROJECT_WIDTHS[0], H = 430, AV = 96;
-    const card = (p) => {
-      const plan = this.plans[p.name], bd = this.backdropOf(p.name), tint = BACKDROP_TINT[bd] ?? HIVE.honey;
-      const ms = (plan?.milestones ?? []).filter((m) => /^M\d+/.test(m.name));
-      const cur = ms.find((m) => m.done < m.total);
-      const mine = cards.filter((c) => c.project === p.name);
-      const moving = mine.filter((c) => ["build", "alpha", "beta"].includes(c.phase)).length;
+    // Linear's projects list: a header, then one 48px row per project (icon, name and its current
+    // milestone, queen, priority, lead, target date, issues, progress). A click opens it.
+    const cols = narrow ? { queen: 0, prio: 0, lead: 0, target: 0, issues: 0, prog: 72 } : { queen: 132, prio: 56, lead: 44, target: 88, issues: 52, prog: 84 };
+    const cell = (w, el) => (w ? div().w(w).flex_none().flex().items_center().child(el) : null);
+    const date = (d) => {
+      if (!d) return "";
+      const x = new Date(`${d}T12:00:00`), mon = x.toLocaleString("en-US", { month: "short" });
+      return x.getFullYear() === new Date().getFullYear() ? `${mon} ${x.getDate()}` : `${mon} ${x.getDate()}, ${x.getFullYear()}`;
+    };
+    const prioGlyph = (label = "") => {
+      const lvl = { Urgent: 4, High: 3, Medium: 2, Low: 1 }[label] ?? 0;
+      if (lvl === 4) return div().size(14).rounded(R.sm).bg(O.needs).flex().items_center().justify_center().text_size(10).font_bold().text_color("#ffffff").child("!");
+      return h_flex().h(14).gap(2).items_end().children([5, 9, 13].map((hh, i) => div().w(3).h(lvl ? hh : 2).rounded(1).bg(lvl && i < lvl ? O.mutedFg : O.passive + "88")));
+    };
+    const avatar = (who) => {
+      const n = who?.displayName ?? who?.name;
+      if (!n) return div().size(18).rounded_full().border(1).border_color(O.passive);
+      const ini = n.split(/[\s.@]+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
+      return div().id(`pl-lead-${n}`).size(18).rounded_full().bg(NEUTRAL[700]).flex().items_center().justify_center().text_size(8).font_bold().text_color(O.fg).child(ini).tooltip(n);
+    };
+    const head = h_flex().h(32).px(12).gap(8).items_center().text_size(T.xs).font_medium().text_color(O.mutedFg).border_b(1).border_color(O.border)
+      .child(div().flex_1().min_w(0).pl(30).child("Name"))
+      .children([[cols.queen, "Queen"], [cols.prio, "Priority"], [cols.lead, "Lead"], [cols.target, "Target date"], [cols.issues, "Issues"], [cols.prog, "Status"]]
+        .map(([w, l]) => cell(w, div().child(l))).filter(Boolean))
+      .child(div().w(28).flex_none());
+    const row = (p, last) => {
+      const plan = this.plans[p.name], lp = this.linearProject(p.name) ?? {}, slug = projectSlug(p.name);
+      const tint = BACKDROP_TINT[this.backdropOf(p.name)] ?? HIVE.honey;
+      const cur = (plan?.milestones ?? []).filter((m) => /^M\d+/.test(m.name)).find((m) => m.done < m.total);
+      const pct = Math.round(100 * (lp.progress ?? p.done / Math.max(1, p.total)));
       const leading = p.state === "leading";
-      const where = cur ? `On ${cur.name}` : p.finished ? "Done" : plan?.phase === "building" ? "Building" : `Planning · ${plan?.phase ?? ""}`;
-      const stat = (n, label, color = O.fg) => v_flex().flex_1().gap(2).child(div().text_size(T.xl).font_medium().text_color(color).child(String(n))).child(div().text_size(T.xs).text_color(O.mutedFg).child(label));
-      const bw = narrow ? null : W - 16;
-      const banner = SOLIDS[bd] || narrow ? div().h(120).w_full().rounded_t(16).bg(SOLIDS[bd] ?? tint + "55")
-        : image(`mods/pipeline-board/backdrops/${bd}-banner-${bw}.png`).w(bw).h(120).flex_none();
-      const avatar = div().absolute().left(24).top(8 + 120 - AV / 2 - 4).size(AV + 8).rounded_full().bg(NEUTRAL[900]).flex().items_center().justify_center()
-        .child(div().size(AV).rounded_full().overflow_hidden().bg(tint + "33").flex().items_center().justify_center()
-          .child(p.queen ? queenIcon(p.queen, AV - 14, leading ? "working" : "off") : this.scopeCircle(AV - 20, p.name)));
-      const chatQueen = plan?.lead ? () => this.openCenter({ key: `q-${projectSlug(p.name)}`, project: p.name, role: "queen", who: plan.queen, queen: plan.queen, addr: plan.lead }) : null;
-      return v_flex().id(`pc-${projectSlug(p.name)}`).relative().when(!narrow, (el) => el.w(W)).when(narrow, (el) => el.w_full()).h(H).flex_none().overflow_hidden()
-        .p(8).rounded(22).bg(O.fg + "0d").border(1).border_color(O.cardEdge).shadow_sm().cursor_pointer().hover((st) => st.border_color(tint + "66"))
+      const confirm = this.pjConfirm === p.name;
+      return h_flex().id(`pl-${slug}`).h(48).px(12).gap(8).items_center().cursor_pointer().hover((st) => st.bg(O.hover))
+        .when(!last, (el) => el.border_b(1).border_color(O.border))
         .on_click((_e, cx) => { this.go(p.name, "overview"); cx.notify(); })
-        .child(banner)
-        .child(v_flex().relative().flex_1().min_h(0).overflow_hidden().px(16).pt(60).pb(16).gap(14).rounded_b(16).bg(NEUTRAL[900])
-          // Waiting on you, top right (beside the avatar's overhang).
-          .when(p.needs > 0, (el) => el.child(h_flex().absolute().top(12).right(16).h(24).px(9).gap(5).rounded_full().bg(O.needs).items_center()
-            .text_size(T.sm).font_bold().text_color("#ffffff").child(`${p.needs} waiting on you`)))
-          .child(h_flex().gap(10).items_center()
-            .child(v_flex().flex_1().min_w(0).gap(2)
-              .child(div().truncate().text_size(T.xl).font_semibold().text_color(O.fg).child(p.name.split(":")[0]))
-              .child(div().truncate().text_size(T.sm).text_color(O.mutedFg).child(`${where}${p.queen ? ` · led by ${p.queen}` : ""}`)))
-            .when(this.pjConfirm === p.name, (el) => el
-              .child(ui.button(`pc-rm-no-${projectSlug(p.name)}`, "Cancel", { variant: "ghost", size: "xs", onClick: (cx) => { this.pjConfirm = null; cx.notify(); } }))
-              .child(ui.button(`pc-rm-yes-${projectSlug(p.name)}`, "Archive", { variant: "default", size: "xs", onClick: (cx) => this.setRemoved(p.name, true, cx) })))
-            .when(this.pjConfirm !== p.name, (el) => el
-            .child(h_flex().h(32).px(12).gap(6).flex_none().items_center().rounded(R.md).text_size(T.sm).font_medium()
-              .bg((leading ? O.ready : O.passive) + "26").text_color(leading ? O.ready : O.mutedFg)
-              .child(div().size(7).rounded_full().bg(leading ? O.ready : O.passive))
-              .child(leading ? "Leading" : p.state === "paused" ? "Paused" : "No queen"))
-            .child(div().id(`pc-chat-${projectSlug(p.name)}`).size(32).flex_none().rounded(R.md).border(1).border_color(O.input).flex().items_center().justify_center()
-              .when(Boolean(chatQueen), (el) => el.cursor_pointer().hover((st) => st.bg(O.hover)).on_click((_e, cx) => { cx.stop_propagation(); chatQueen(); }))
-              .when(!chatQueen, (el) => el.opacity(0.4)).tooltip(chatQueen ? `Chat with ${plan.queen}` : "No queen running")
-              .child(svg("mods/pipeline-board/icons/chat.svg").size(15).text_color(O.fg)))
-            .child(div().id(`pc-rm-${projectSlug(p.name)}`).size(32).flex_none().rounded(R.md).border(1).border_color(O.input).flex().items_center().justify_center()
-              .cursor_pointer().hover((st) => st.bg(O.hover)).tooltip(p.queen ? `Archive: off the board, and ${p.queen} stops` : "Archive: off the board")
-              .on_click((_e, cx) => { cx.stop_propagation(); this.pjConfirm = p.name; cx.notify(); })
-              .child(svg("mods/pipeline-board/icons/archive.svg").size(15).text_color(O.mutedFg)))))
-          // Progress: the bar, then each milestone as a segment (done, current, to come).
-          .child(v_flex().gap(6)
-            .child(h_flex().text_size(T.sm).font_semibold().text_color(O.fg).child(div().flex_1().child("Progress"))
-              .child(div().font_family(MONO).text_size(T.xs).font_normal().text_color(O.mutedFg).child(`${Math.round(100 * p.done / Math.max(1, p.total))}%`)))
-            .child(ui.progress(`pcp-${projectSlug(p.name)}`, 100 * p.done / Math.max(1, p.total), { color: p.finished ? O.ready : tint, h: 6 }))
-            .when(ms.length > 0, (el) => el.child(h_flex().gap(4).children(ms.map((m, i) => div().id(`pcm-${projectSlug(p.name)}-${i}`).flex_1().h(4).rounded_full()
-              .bg(m.done >= m.total ? O.ready : m === cur ? tint : NEUTRAL[700]).tooltip(`${m.name} · ${m.done}/${m.total}`))))))
-          .child(div().flex_1())
-          .child(h_flex().child(stat(`${p.done}/${p.total}`, "Done")).child(stat(moving, "Moving")).child(stat(p.needs ?? 0, "Waiting on you", p.needs ? O.needs : O.fg))))
-        .child(avatar);
+        // Name: the project's circle, its name, then its current milestone and what's waiting on you.
+        .child(h_flex().flex_1().min_w(0).gap(8).items_center()
+          .child(this.scopeCircle(22, p.name))
+          .child(div().min_w(0).truncate().text_size(T.base).font_medium().text_color(O.fg).child(p.name))
+          .when(Boolean(cur) && !narrow, (el) => el.child(h_flex().flex_none().max_w(220).gap(5).px(6).h(20).items_center().rounded(R.sm).border(1).border_color(O.border)
+            .child(div().size(7).flex_none().rounded(1).border(1).border_color(tint))
+            .child(div().min_w(0).truncate().text_size(T.xs).text_color(O.mutedFg).child(cur.name))))
+          .when(p.needs > 0, (el) => el.child(div().flex_none().h(20).px(7).rounded_full().bg(O.needs).flex().items_center()
+            .text_size(T.xs).font_bold().text_color("#ffffff").child(`${p.needs} waiting`))))
+        .children([
+          cell(cols.queen, h_flex().min_w(0).gap(6).items_center()
+            .child(div().size(7).flex_none().rounded_full().bg(leading ? O.ready : O.passive))
+            .child(div().min_w(0).truncate().text_size(T.sm).text_color(leading ? O.fg : O.mutedFg).child(p.queen ?? "No queen"))),
+          cell(cols.prio, div().id(`pl-prio-${slug}`).child(prioGlyph(lp.priorityLabel)).tooltip(lp.priorityLabel || "No priority")),
+          cell(cols.lead, avatar(lp.lead)),
+          cell(cols.target, div().text_size(T.sm).text_color(O.mutedFg).child(date(lp.targetDate))),
+          cell(cols.issues, div().font_family(MONO).text_size(T.sm).text_color(O.mutedFg).child(String(p.total))),
+          cell(cols.prog, h_flex().gap(6).items_center()
+            .child(div().w(28).child(ui.progress(`plp-${slug}`, pct, { color: p.finished || pct >= 100 ? O.ready : tint, h: 4 })))
+            .child(div().font_family(MONO).text_size(T.xs).text_color(O.fg).child(`${pct}%`))),
+        ].filter(Boolean))
+        // Archive (asks first), at the row's end.
+        .when(confirm, (el) => el
+          .child(ui.button(`pc-rm-no-${slug}`, "Cancel", { variant: "ghost", size: "xs", onClick: (cx) => { this.pjConfirm = null; cx.notify(); } }))
+          .child(ui.button(`pc-rm-yes-${slug}`, "Archive", { variant: "default", size: "xs", onClick: (cx) => this.setRemoved(p.name, true, cx) })))
+        .when(!confirm, (el) => el.child(div().id(`pc-rm-${slug}`).size(28).flex_none().rounded(R.md).flex().items_center().justify_center()
+          .cursor_pointer().hover((st) => st.bg(O.muted)).tooltip(p.queen ? `Archive: off the board, and ${p.queen} stops` : "Archive: off the board")
+          .on_click((_e, cx) => { cx.stop_propagation(); this.pjConfirm = p.name; cx.notify(); })
+          .child(svg("mods/pipeline-board/icons/archive.svg").size(14).text_color(O.passive))));
     };
     const removed = (this.hives ?? []).filter((h) => h.removed).map((h) => h.project);
     const gone = new Set(this.removedNames());
@@ -172,8 +172,13 @@ export const projectsMethods = {
         .child(ui.button("pj-new", "＋ New project", { variant: "default", size: "xs",
           onClick: () => openModal({ mod: "pipeline-board", kind: "dialog", frame: "none", width: 560, height: 440, props: { newHive: true } }) })))
       .child(v_flex().id("pj-scroll").flex_1().min_h(0).px(narrow ? 12 : 20).pb(132).overflow_y_scrollbar()
-        .child(h_flex().flex_wrap().gap(gap).items_start()
-          .children((side.projects ?? []).filter((p) => !gone.has(p.name)).map(card)))
+        .child((() => {
+          const list = (side.projects ?? []).filter((p) => !gone.has(p.name));
+          return v_flex().w_full().rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_hidden()
+            .child(head)
+            .when(!list.length, (el) => el.child(div().p(16).text_size(T.sm).text_color(O.passive).child("No projects. Start one, or import one from Linear.")))
+            .children(list.map((p, i) => row(p, i === list.length - 1)));
+        })())
           // Archived projects: a fold (shut to start, kept across restarts), each with Bring back.
           .when(removed.length > 0, (el) => el.child(v_flex().w_full().pt(20).gap(4)
             .child(h_flex().id("pj-archived").px(10).py(6).gap(6).items_center().rounded(R.md).cursor_pointer().hover((st) => st.bg(O.hover))
