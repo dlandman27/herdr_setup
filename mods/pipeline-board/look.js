@@ -37,7 +37,7 @@ export const JOB_COLOR = {
 export const T = { xs: 11, sm: 12, base: 13, md: 14, lg: 16, xl: 22 };
 // Corner radius: xs for swatches, sm for small controls and chips, md for buttons and inputs,
 // lg for panels and windows, card (20) for cards (Coucou's); round things use rounded_full().
-export const R = { xs: 2, sm: 6, md: 8, lg: 12, card: 20 };
+export const R = { xs: 2, sm: 6, md: 8, lg: 12, card: 12 }; // card = lg: every box, card and menu has the same corners
 export const SANS = "Geist";
 export const MONO = "Geist Mono";
 

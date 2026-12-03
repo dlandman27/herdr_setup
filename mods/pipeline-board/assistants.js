@@ -115,14 +115,14 @@ export const assistantsMethods = {
       const avatar = div().absolute().left(24).top(8 + 120 - AV / 2 - 4).size(AV + 8).rounded_full().bg(NEUTRAL[900]).flex().items_center().justify_center()
         .child(div().size(AV).rounded_full().overflow_hidden().bg(tint + "33").flex().items_center().justify_center()
           .child(a.portrait ? image(`mods/pipeline-board/${a.portrait}`).size(AV) : this.asFace(a, AV - 12)));
-      return v_flex().id(`as-${a.name}`).relative().w(W).h(H).flex_none().overflow_hidden().p(8).rounded(22).bg(O.fg + "0d").border(1).border_color(O.cardEdge).shadow_sm()
+      return v_flex().id(`as-${a.name}`).relative().w(W).h(H).flex_none().overflow_hidden().p(8).rounded(R.lg).bg(O.fg + "0d").border(1).border_color(O.cardEdge).shadow_sm()
         .when(selected, (el) => el.border_2().border_color(tint + "cc"))
         .when(!page, (el) => el.cursor_pointer().when(!selected, (e2) => e2.hover((st) => st.border_color(tint + "66")))
           .on_click((_e, cx) => { if (this.asOpen === a.name) this.closeAs(cx); else { this.asOpen = a.name; cx.notify(); } }))
         // The banner, the avatar over its bottom edge.
         // (Corners baked into the picture: Herdr clips pictures to rectangles, not to rounded boxes.)
         .child(image("mods/pipeline-board/backdrops/sunset-banner-424.png").w(W - 16).h(120).flex_none())
-        .child(v_flex().relative().flex_1().min_h(0).overflow_hidden().px(16).pt(60).pb(16).gap(14).rounded_b(16).bg(NEUTRAL[900])
+        .child(v_flex().relative().flex_1().min_h(0).overflow_hidden().px(16).pt(60).pb(16).gap(14).rounded_b(R.sm).bg(NEUTRAL[900])
           // Details, top right (beside the avatar's overhang); the name starts below the avatar.
           // (Its details open beside it: a click on the card.)
           .child(h_flex().gap(10).items_center()
@@ -169,7 +169,7 @@ export const assistantsMethods = {
       .child(h_flex().flex_wrap().gap(8).items_start()
       .children(list.map((a) => this.assistantCard(a, { selected: open?.name === a.name })))
       // A new one: a Claude session that asks what it should do and sets it up.
-      .child(v_flex().id("as-new").w(W).h(H).flex_none().rounded(22).border(2).border_dashed().border_color(O.fg + "26")
+      .child(v_flex().id("as-new").w(W).h(H).flex_none().rounded(R.lg).border(2).border_dashed().border_color(O.fg + "26")
         .items_center().justify_center().gap(8).cursor_pointer().hover((st) => st.border_color(tint + "99").bg(tint + "0d"))
         .on_click((_e, cx) => this.newAssistant(cx))
         .child(div().size(44).rounded_full().bg(tint + "26").flex().items_center().justify_center().text_size(24).text_color(tint).child("+"))
