@@ -177,7 +177,7 @@ export const assistantsMethods = {
         .child(div().max_w(320).text_center().text_size(T.sm).text_color(O.mutedFg)
           .child("Claude asks what it should do and when it runs, then sets it up."))));
     const narrow = this.narrow();
-    return h_flex().flex_1().min_h(0).items_start().gap(8).px(narrow ? 12 : 20).pt(16)
+    return h_flex().flex_1().min_h(0).items_start().gap(8).px(narrow ? 12 : 20).py(4)
       .when(!(narrow && open), (el) => el.child(grid))
       // The side panel: the open bot's result and runs, sliding in from the right; × shuts it.
       .when(Boolean(open), (el) => el.child(v_flex().id("as-side").relative().when(narrow, (e2) => e2.flex_1()).when(!narrow, (e2) => e2.w(520).flex_none()).min_w(0).h_full().pb(16)

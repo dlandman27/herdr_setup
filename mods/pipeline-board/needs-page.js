@@ -61,7 +61,7 @@ export const needsPageMethods = {
           .when(bots && mine.length + hiveNeeds.length > 0, (el) => el.child(this.needsStrip(t, mine, hiveNeeds)))
           .children(sess.map((n) => sessionNeedItem(this, n)))
         : this.allClear());
-    return v_flex().flex_1().min_h(0).px(narrow ? 12 : 20).pt(12).pb(16).gap(12)
+    return v_flex().flex_1().min_h(0).px(narrow ? 12 : 20).py(4).gap(12)
       .child(h_flex().flex_none()
         .child(ui.tabs("needs-tabs", [tab("", "Everything", botN + allSess.length), tab("bots", "Bots & queens", botN), tab("sessions", "Claude sessions", allSess.length)],
           filter, (k, cx) => { setShared("pipeline.needsFilter", k); cx.notify(); })))

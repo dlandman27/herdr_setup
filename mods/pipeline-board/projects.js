@@ -71,7 +71,8 @@ export const projectsMethods = {
     const cell = (w, el) => (w ? div().w(w).flex_none().flex().items_center().child(el) : null);
     const date = (d) => {
       if (!d) return "";
-      const x = new Date(`${d}T12:00:00`), mon = x.toLocaleString("en-US", { month: "short" });
+      // (Herdr's JS ignores toLocaleString's options, so the month is named here.)
+      const x = new Date(`${d}T12:00:00`), mon = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ")[x.getMonth()];
       return x.getFullYear() === new Date().getFullYear() ? `${mon} ${x.getDate()}` : `${mon} ${x.getDate()}, ${x.getFullYear()}`;
     };
     // Linear's priority glyphs (Urgent is the filled one, in red).
@@ -181,9 +182,9 @@ export const projectsMethods = {
         onClick: (cx) => { this.importOpen = true; this.loadLinearProjects(cx); this.impSearch?.focus?.(); cx.notify(); } }))
       .child(ui.button("pj-new", "＋ New project", { variant: "default", size: "xs",
         onClick: () => openModal({ mod: "pipeline-board", kind: "dialog", frame: "none", width: 560, height: 440, props: { newHive: true } }) }));
-    return v_flex().flex_1().min_h(0).pt(12).relative()
+    return v_flex().flex_1().min_h(0).pt(4).relative()
       // One panel the page's full height: its bar and column header stay put, the rows (and Archived) scroll in it.
-      .child(div().flex_1().min_h(0).flex().flex_col().px(narrow ? 12 : 20).pb(16).child((() => {
+      .child(div().flex_1().min_h(0).flex().flex_col().px(narrow ? 12 : 20).pb(4).child((() => {
         const list = (side.projects ?? []).filter((p) => !gone.has(p.name));
         return v_flex().flex_1().min_h(0).w_full().rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_hidden()
           .child(bar)

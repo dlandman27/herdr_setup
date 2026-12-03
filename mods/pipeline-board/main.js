@@ -3344,7 +3344,8 @@ export default class PipelineBoard extends View {
     const scope = tickets.length, completed = tickets.filter((x) => x.done).length, started = tickets.filter((x) => !x.done && STARTED.has(x.state)).length;
     const pct = (m) => Math.round(100 * (lms.get(m.name)?.progress ?? (m.done / Math.max(1, m.total))));
     const status = lp.status?.name ?? lp.state ?? (plan.phase === "done" ? "Completed" : "In Progress");
-    const fmt = (d, long) => (d ? new Date(`${d}T12:00:00`).toLocaleDateString(undefined, long ? { month: "short", day: "numeric", year: "numeric" } : { month: "short", day: "numeric" }) : null);
+    // (Herdr's JS ignores toLocaleDateString's options: "Jan 6" / "Jan 6, 2027" are built here.)
+    const fmt = (d, long) => { if (!d) return null; const x = new Date(`${d}T12:00:00`); const m = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ")[x.getMonth()]; return long ? `${m} ${x.getDate()}, ${x.getFullYear()}` : `${m} ${x.getDate()}`; };
     const waiting = mine.filter((c) => c.you || c.stuck).length + (plan.needs ? 1 : 0);
     const live = state !== "idle";
     const prioN = { Urgent: 1, High: 2, Medium: 3, Low: 4 }[lp.priorityLabel] ?? 0;
@@ -3539,7 +3540,7 @@ export default class PipelineBoard extends View {
     const propsBox = v_flex().id("ov-props").justify_start().gap(8).p(12)
       .when(!narrow, (el) => el.w(324).flex_none().h_full().min_h(0).overflow_y_scrollbar())
       .child(inner("ovb-props", properties)).child(inner("ovb-ms", sideMs)).child(inner("ovb-prog", progress)).child(inner("ovb-act", activity));
-    return div().flex_1().min_h(0).flex().flex_col().px(narrow ? 12 : 20).pt(12).pb(16)
+    return div().flex_1().min_h(0).flex().flex_col().px(narrow ? 12 : 20).py(4)
       .child(v_flex().id("ov-panel").flex_1().min_h(0).w_full().rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_hidden()
         .when(Boolean(tabs), (el) => el.child(tabs))
         .child((narrow ? v_flex().overflow_y_scrollbar() : h_flex()).id("ov-body").flex_1().min_h(0).w_full()
@@ -3628,7 +3629,7 @@ export default class PipelineBoard extends View {
     return v_flex().gap(4).p(2)
       .child(h_flex().h(30).items_center()
         .child(div().id(`${id}-prev`).size(28).flex().items_center().justify_center().rounded(R.md).cursor_pointer().hover((st) => st.bg(O.hover)).on_click(move(-1)).child("‹"))
-        .child(div().flex_1().text_center().text_size(T.sm).font_semibold().text_color(O.fg).child(first.toLocaleString("en-US", { month: "long", year: "numeric" })))
+        .child(div().flex_1().text_center().text_size(T.sm).font_semibold().text_color(O.fg).child(`${"January February March April May June July August September October November December".split(" ")[cur.m]} ${cur.y}`))
         .child(div().id(`${id}-next`).size(28).flex().items_center().justify_center().rounded(R.md).cursor_pointer().hover((st) => st.bg(O.hover)).on_click(move(1)).child("›")))
       .child(h_flex().children(["S", "M", "T", "W", "T", "F", "S"].map((w, i) => div().id(`${id}-w${i}`).size(32).flex().items_center().justify_center().text_size(T.xs).text_color(O.passive).child(w))))
       .children(weeks.map((w, i) => h_flex().id(`${id}-wk${i}`).children(w.map(cell))))
