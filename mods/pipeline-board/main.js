@@ -1007,9 +1007,10 @@ export default class PipelineBoard extends View {
       .child(h_flex().flex_1().min_h(0).items_start()
         .when(props()?.part !== "main", (el) => el.child(this.sidebar(t, side)))
         .child(v_flex().id("main-area").flex_1().min_w(0).h_full().min_h(0).relative()
-          // Pages pad 20px each side; beside the nav that left gap stacks on the nav's own, so pull the
-          // content in toward it (the clipped strip is only padding).
-          .when(props()?.part === "main" && !hiveHidden(), (el) => el.ml(-12))
+          // Pages pad 12px each side (the clipped strip is only padding): pulled 12 toward an open panel,
+          // which keeps its own 4px gap, and 8 toward the window edge when it's shut, so a page's boxes
+          // sit 4px from whatever is beside them, as the panels do.
+          .when(props()?.part === "main", (el) => el.ml(hiveHidden() ? -8 : -12).mr(dockOpen() ? -12 : -8))
           .on_size_change((size, cx) => {
             const was = this.mainSize?.width ?? 0;
             this.mainSize = size;
@@ -3540,7 +3541,7 @@ export default class PipelineBoard extends View {
     const propsBox = v_flex().id("ov-props").justify_start().gap(8).p(12)
       .when(!narrow, (el) => el.w(324).flex_none().h_full().min_h(0).overflow_y_scrollbar())
       .child(inner("ovb-props", properties)).child(inner("ovb-ms", sideMs)).child(inner("ovb-prog", progress)).child(inner("ovb-act", activity));
-    return div().flex_1().min_h(0).flex().flex_col().px(narrow ? 12 : 20).py(4)
+    return div().flex_1().min_h(0).flex().flex_col().px(12).py(4)
       .child(v_flex().id("ov-panel").flex_1().min_h(0).w_full().rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_hidden()
         .when(Boolean(tabs), (el) => el.child(tabs))
         .child((narrow ? v_flex().overflow_y_scrollbar() : h_flex()).id("ov-body").flex_1().min_h(0).w_full()
