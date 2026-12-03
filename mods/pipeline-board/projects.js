@@ -133,7 +133,6 @@ export const projectsMethods = {
     const removed = (this.hives ?? []).filter((h) => h.removed).map((h) => h.project);
     const gone = new Set(this.removedNames());
     const archOpen = Boolean(shared("pipeline.archivedOpen")); // hidden here at once; the shared list catches up
-    const loose = cards.filter((c) => !c.project && c.phase !== "shipped").length;
     // Import from Linear: a modal in the middle of the page with a search box over Linear's open projects.
     const q = (this.impSearch?.value() ?? "").trim().toLowerCase();
     const found = (this.linImport ?? []).filter((lp) => !q || lp.name.toLowerCase().includes(q) || (lp.lead?.name ?? "").toLowerCase().includes(q));
@@ -174,12 +173,7 @@ export const projectsMethods = {
           onClick: () => openModal({ mod: "pipeline-board", kind: "dialog", frame: "none", width: 560, height: 440, props: { newHive: true } }) })))
       .child(v_flex().id("pj-scroll").flex_1().min_h(0).px(narrow ? 12 : 20).pb(132).overflow_y_scrollbar()
         .child(h_flex().flex_wrap().gap(gap).items_start()
-          .children((side.projects ?? []).filter((p) => !gone.has(p.name)).map(card))
-          .child(v_flex().id("pc-unsorted").when(!narrow, (el) => el.w(W)).when(narrow, (el) => el.w_full()).p(20).gap(6).rounded(R.lg)
-            .bg(NEUTRAL[900] + "cc").border(1).border_color(O.cardEdge).cursor_pointer().hover((st) => st.bg(NEUTRAL[800]))
-            .on_click((_e, cx) => { this.go("unsorted", "board"); cx.notify(); })
-            .child(div().text_size(T.lg).font_semibold().text_color(O.fg).child("No project"))
-            .child(div().text_size(T.sm).text_color(O.mutedFg).child(`${loose} ticket${loose === 1 ? "" : "s"} outside a project`))))
+          .children((side.projects ?? []).filter((p) => !gone.has(p.name)).map(card)))
           // Archived projects: a fold (shut to start, kept across restarts), each with Bring back.
           .when(removed.length > 0, (el) => el.child(v_flex().w_full().pt(20).gap(4)
             .child(h_flex().id("pj-archived").px(10).py(6).gap(6).items_center().rounded(R.md).cursor_pointer().hover((st) => st.bg(O.hover))
