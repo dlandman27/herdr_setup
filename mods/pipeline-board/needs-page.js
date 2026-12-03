@@ -33,14 +33,15 @@ export const needsPageMethods = {
     const bots = filter !== "sessions", sess = filter !== "bots" ? allSess : [];
     const count = (bots ? botN : 0) + sess.length;
     const tab = (k, label, n) => [k, label, { count: n, alert: n > 0 }];
-    // A bento page: the big box holds what's waiting (or All clear); beside it, small boxes for what's
-    // going on meanwhile (agents, reviews, issues in flight), each a click to its page.
+    // One bento box, like a project's Overview: the filter tabs in its top bar; under them what's waiting
+    // (or All clear), and on the right lighter boxes inside it for what's going on meanwhile (agents,
+    // reviews, issues in flight), each a click to its page.
     const sd = shared("pipeline.side") ?? {}, narrow = this.narrow();
     const box = (id) => v_flex().id(id).rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).shadow_sm().overflow_hidden();
     const go = (scope, page) => setShared("pipeline.goScope", { scope, page, at: Date.now() });
     const agents = (sd.agents ?? []).filter((a) => a.role !== "shepherd"), working = agents.filter((a) => a.status === "working").length;
     const prs = (shared("pipeline.deskPrs") ?? []).length;
-    const stat = (id, icon, label, n, sub, color, onClick, extra = null) => box(id).flex_none().p(16).gap(6).cursor_pointer()
+    const stat = (id, icon, label, n, sub, color, onClick, extra = null) => v_flex().id(id).flex_none().rounded(R.lg).bg(NEUTRAL[800]).border(1).border_color(O.cardEdge).p(16).gap(6).cursor_pointer()
       .hover((st) => st.border_color(color + "66")).on_click((_e, cx) => { onClick(); cx.notify(); })
       .child(h_flex().gap(8).items_center()
         .child(svg(`mods/${icon}.svg`).size(14).text_color(color))
@@ -50,22 +51,24 @@ export const needsPageMethods = {
       .child(div().text_size(T.sm).text_color(O.mutedFg).child(sub))
       .when(Boolean(extra), (el) => el.child(extra));
     const tints = sd.tints ?? {};
-    const side = v_flex().when(!narrow, (el) => el.w(300).flex_none()).gap(8)
+    const side = v_flex().id("needs-side").p(12).gap(8).when(!narrow, (el) => el.w(324).flex_none().h_full().min_h(0).overflow_y_scrollbar())
       .child(stat("nd-agents", "pipeline-board/icons/chat", "Agents", agents.length, working ? `${working} working right now` : agents.length ? "all quiet" : "none running",
         tints.agents ?? O.fg, () => go("agents", "running"),
         agents.length ? h_flex().gap(4).pt(2).children(agents.slice(0, 8).map((a) => div().size(22).rounded_full().overflow_hidden().child(this.face(a, 22) ?? div()))) : null))
       .child(stat("nd-reviews", "pr-review/icons/pr", "Reviews", prs, prs ? `PR${prs === 1 ? "" : "s"} waiting on your review` : "nothing to review", tints.prs ?? O.fg, () => go("prs", "review")))
       .child(stat("nd-flight", "pipeline-board/icons/ticket", "In flight", sd.inFlight ?? 0, "issues being built, tested or shipped", tints.tickets ?? O.fg, () => go("all", "board")));
-    const main = box("needs-main").flex_1().min_w(0).when(!narrow, (el) => el.h_full()).min_h(0)
-      .child(count ? v_flex().id("needs-page").flex_1().min_h(0).p(12).gap(10).overflow_y_scrollbar()
+    const list = (count ? v_flex().id("needs-page").flex_1().min_w(0).min_h(0).p(12).gap(10).overflow_y_scrollbar()
           .when(bots && mine.length + hiveNeeds.length > 0, (el) => el.child(this.needsStrip(t, mine, hiveNeeds)))
           .children(sess.map((n) => sessionNeedItem(this, n)))
-        : this.allClear());
-    return v_flex().flex_1().min_h(0).px(12).py(4).gap(12)
-      .child(h_flex().flex_none()
-        .child(ui.tabs("needs-tabs", [tab("", "Everything", botN + allSess.length), tab("bots", "Bots & queens", botN), tab("sessions", "Claude sessions", allSess.length)],
-          filter, (k, cx) => { setShared("pipeline.needsFilter", k); cx.notify(); })))
-      .child((narrow ? v_flex().overflow_y_scrollbar() : h_flex().items_start()).flex_1().min_h(0).gap(8).child(main).child(side));
+        : v_flex().flex_1().min_w(0).child(this.allClear()));
+    const bar = h_flex().flex_none().h(44).px(12).items_center().border_b(1).border_color(O.border)
+      .child(ui.tabs("needs-tabs", [tab("", "Everything", botN + allSess.length), tab("bots", "Bots & queens", botN), tab("sessions", "Claude sessions", allSess.length)],
+        filter, (k, cx) => { setShared("pipeline.needsFilter", k); cx.notify(); }));
+    return v_flex().flex_1().min_h(0).px(12).py(4)
+      .child(box("needs-main").flex_1().min_h(0).w_full()
+        .child(bar)
+        .child((narrow ? v_flex().overflow_y_scrollbar() : h_flex()).id("needs-body").flex_1().min_h(0).w_full()
+          .child(narrow ? side : list).child(narrow ? list : side)));
   },
 
   needReplyEl() { return Textarea.new(this.needReply).w_full().text_size(T.base); },
