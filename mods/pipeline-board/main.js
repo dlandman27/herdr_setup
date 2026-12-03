@@ -3529,7 +3529,7 @@ export default class PipelineBoard extends View {
           .child(`${twoLines(x.text ?? "", 110)} · ${ago(x.at)}`))));
     // One bento box: its page tabs, then the column with Properties as a box of its own inside it, on the right.
     const propsBox = v_flex().id("ov-props").when(!narrow, (el) => el.w(300).flex_none().mt(12).mr(12)).when(narrow, (el) => el.mx(12).mt(12))
-      .rounded(R.lg).bg(NEUTRAL[800] + "66").border(1).border_color(O.cardEdge).overflow_hidden().child(properties);
+      .rounded(R.lg).bg(NEUTRAL[800]).border(1).border_color(O.cardEdge).overflow_hidden().child(properties);
     return div().flex_1().min_h(0).flex().flex_col().px(narrow ? 12 : 20).pt(12).pb(16)
       .child(v_flex().id("ov-panel").flex_1().min_h(0).w_full().rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_hidden()
         .when(Boolean(tabs), (el) => el.child(tabs))
