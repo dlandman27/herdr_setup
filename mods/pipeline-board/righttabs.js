@@ -6,7 +6,7 @@
 // chats and a search. ⌃1…⌃9 pick a tab. Mixed into PipelineBoard by main.js.
 import { div, svg } from "gpui-kit";
 import { Input, h_flex, v_flex } from "gpui-base";
-import { exec, home, run, setShared, shared } from "herdr";
+import { exec, home, run, setShared, shared, terminals } from "herdr";
 import { MONO, N as NEUTRAL, O, R, SANS, T } from "./look.js";
 import { loadSessions, openSession, titleOf } from "./sessions.js";
 
@@ -57,6 +57,17 @@ export const rightTabsMethods = {
     const st = rightTabs();
     let tab = st.tabs.find((t) => t.key === st.active) ?? st.tabs[st.tabs.length - 1];
     if (!tab) { this.addTab({ kind: "newtab", n: Date.now() }); return this.showRight(); }
+    // A tab whose terminal has ended: a terminal tab goes; a chat shows its conversation instead (Herdr
+    // drops a block showing an ended terminal, panel and all).
+    const live = new Set(terminals().filter((x) => x.state === "live").map((x) => x.address));
+    const addr = tab.view.kind === "term" ? tab.view.addr : ["chat", "terminal"].includes(tab.view.kind) ? tab.view.agent?.addr : null;
+    if (addr && !live.has(addr)) {
+      const sid = tab.view.agent?.session && (typeof tab.view.agent.session === "string" ? tab.view.agent.session : tab.view.agent.session.id);
+      const tabs = st.tabs.filter((t) => t.key !== tab.key);
+      if (sid) tabs.splice(st.tabs.indexOf(tab), 0, { key: `session:${sid}`, view: { kind: "session", id: sid, title: tab.view.agent?.who ?? "Chat" } });
+      setShared(KEY, { tabs, active: sid ? `session:${sid}` : (tabs[tabs.length - 1]?.key ?? null) });
+      return this.showRight();
+    }
     if (tab.dot || st.active !== tab.key) setShared(KEY, { tabs: st.tabs.map((t) => (t.key === tab.key ? { ...t, dot: false } : t)), active: tab.key });
     const v = tab.view;
     setShared("pipeline.side.right", v);
