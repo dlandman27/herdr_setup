@@ -510,7 +510,7 @@ export function reviewsPage(view, cx) {
   const pr = all.find((r) => r.id === sel) ?? (lists[tab] ?? []).find((r) => r.group === "ready" || r.group === "open") ?? lists[tab]?.[0] ?? null;
   // Two bento cards with a gap, like Chats: the lists on the left, the open PR on the right.
   const card = (id) => v_flex().id(id).h_full().min_h(0).rounded(R.lg).overflow_hidden().bg(NEUTRAL[900] + "f2").border(1).border_color(O.cardEdge).shadow_sm().text_color(O.fg);
-  return h_flex().flex_1().min_h(0).items_start().gap(8).px(view.narrow?.() ? 12 : 20).pt(12).pb(16)
+  return h_flex().flex_1().min_h(0).items_start().gap(8).px(4).pt(8).pb(8)
     .child(card("prs-list-card").flex_none().child(listPane(view, lists, tab, pr?.id)))
     .child(card("prs-detail-card").flex_1().min_w(0).child(detailPane(view, cx, pr, lists.created.some((r) => r.id === pr?.id))));
 }
