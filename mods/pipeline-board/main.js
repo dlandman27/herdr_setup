@@ -3689,9 +3689,10 @@ export default class PipelineBoard extends View {
     if (!this.woke) {
       try { const w = JSON.parse(localStorage.getItem("queenWoke") || "{}"); this.woke = w.at ?? {}; this.wokePrint = w.print ?? {}; } catch { this.woke = {}; }
     }
+    const archived = new Set(this.removedNames());
     for (const plan of Object.values(this.plans)) {
       const lead = plan?.lead;
-      if (!lead || !live.has(lead) || ["working", "blocked"].includes(status.get(lead))) continue;
+      if (!lead || archived.has(plan.project) || !live.has(lead) || ["working", "blocked"].includes(status.get(lead))) continue;
       if (Date.now() - (this.woke[lead] ?? 0) < QUEEN_TICK_MS) continue;
       // Only when something in her project moved since her last round (a ticket's stage, a question,
       // a PR, a bot coming or going), or once an hour to catch what the ledger can't see. Otherwise

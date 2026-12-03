@@ -45,16 +45,18 @@ export const projectsMethods = {
     });
   },
 
-  // Take a project off the board (`pipe hive remove`: nothing is deleted) or put it back.
+  // Archive a project (`pipe hive remove`: off the board, its queen ended; nothing is deleted) or bring it back.
   setRemoved(name, removed, cx) {
     this.pjConfirm = null;
     const h = (this.hives ?? []).find((x) => x.project === name || x.linear === name);
     if (h) h.removed = removed ? "now" : null;
     else if (removed) this.hives = [...(this.hives ?? []), { project: name, removed: "now" }];
+    const lead = this.plans[name]?.lead;
+    if (removed && lead) exec("hc", ["kill", lead]).catch(() => null); // her work is done; the plan keeps her log
     cx.notify();
     cx.spawn(async (cx) => {
       const r = await exec(PIPE, ["hive", removed ? "remove" : "restore", h?.project ?? name]).catch((e) => ({ code: 1, stderr: String(e) }));
-      if (r.code !== 0) notify({ title: removed ? "Couldn't remove it" : "Couldn't put it back", body: (r.stderr || r.stdout || "").trim().split("\n").pop(), level: "error" });
+      if (r.code !== 0) notify({ title: removed ? "Couldn't archive it" : "Couldn't bring it back", body: (r.stderr || r.stdout || "").trim().split("\n").pop(), level: "error" });
       this.hivesSeen = Date.now();
       setShared("pipeline.hivesAt", this.hivesSeen);
       this.refreshPlans(cx);
@@ -103,7 +105,7 @@ export const projectsMethods = {
               .child(div().truncate().text_size(T.sm).text_color(O.mutedFg).child(`${where}${p.queen ? ` · led by ${p.queen}` : ""}`)))
             .when(this.pjConfirm === p.name, (el) => el
               .child(ui.button(`pc-rm-no-${projectSlug(p.name)}`, "Cancel", { variant: "ghost", size: "xs", onClick: (cx) => { this.pjConfirm = null; cx.notify(); } }))
-              .child(ui.button(`pc-rm-yes-${projectSlug(p.name)}`, "Remove", { variant: "destructive", size: "xs", onClick: (cx) => this.setRemoved(p.name, true, cx) })))
+              .child(ui.button(`pc-rm-yes-${projectSlug(p.name)}`, "Archive", { variant: "default", size: "xs", onClick: (cx) => this.setRemoved(p.name, true, cx) })))
             .when(this.pjConfirm !== p.name, (el) => el
             .child(h_flex().h(32).px(12).gap(6).flex_none().items_center().rounded(R.md).text_size(T.sm).font_medium()
               .bg((leading ? O.ready : O.passive) + "26").text_color(leading ? O.ready : O.mutedFg)
@@ -114,9 +116,9 @@ export const projectsMethods = {
               .when(!chatQueen, (el) => el.opacity(0.4)).tooltip(chatQueen ? `Chat with ${plan.queen}` : "No queen running")
               .child(svg("mods/pipeline-board/icons/chat.svg").size(15).text_color(O.fg)))
             .child(div().id(`pc-rm-${projectSlug(p.name)}`).size(32).flex_none().rounded(R.md).border(1).border_color(O.input).flex().items_center().justify_center()
-              .cursor_pointer().hover((st) => st.bg(O.hover)).tooltip("Remove from the board")
+              .cursor_pointer().hover((st) => st.bg(O.hover)).tooltip(p.queen ? `Archive: off the board, and ${p.queen} stops` : "Archive: off the board")
               .on_click((_e, cx) => { cx.stop_propagation(); this.pjConfirm = p.name; cx.notify(); })
-              .child(svg("mods/pipeline-board/icons/trash.svg").size(15).text_color(O.mutedFg)))))
+              .child(svg("mods/pipeline-board/icons/archive.svg").size(15).text_color(O.mutedFg)))))
           // Progress: the bar, then each milestone as a segment (done, current, to come).
           .child(v_flex().gap(6)
             .child(h_flex().text_size(T.sm).font_semibold().text_color(O.fg).child(div().flex_1().child("Progress"))
@@ -177,9 +179,9 @@ export const projectsMethods = {
             .on_click((_e, cx) => { this.go("unsorted", "board"); cx.notify(); })
             .child(div().text_size(T.lg).font_semibold().text_color(O.fg).child("No project"))
             .child(div().text_size(T.sm).text_color(O.mutedFg).child(`${loose} ticket${loose === 1 ? "" : "s"} outside a project`))))
-          // Removed projects, to put back.
+          // Archived projects, to bring back.
           .when(removed.length > 0, (el) => el.child(h_flex().flex_wrap().pt(20).gap(8).items_center()
-            .child(div().pr(4).child(ui.label("Removed")))
+            .child(div().pr(4).child(ui.label("Archived")))
             .children(removed.map((n) => ui.button(`pc-back-${projectSlug(n)}`, `↩ ${n.split(":")[0]}`, { variant: "secondary", size: "xs", onClick: (cx) => this.setRemoved(n, false, cx) }))))))
       .children([importModal].filter(Boolean));
   },

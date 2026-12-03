@@ -1961,7 +1961,7 @@ def cmd_project(args):
 
 def cmd_hive(args):
     """hive new NAME --idea TEXT | import NAME (an existing Linear project, already building) | set NAME [--phase P] [--prd URL] [--tech URL] [--breakdown URL] [--linear NAME] |
-  need NAME TEXT [--option A]... [--from T] | clear NAME | log NAME TEXT | remove NAME | restore NAME | ls   a project's life before and around its tickets"""
+  need NAME TEXT [--option A]... [--from T] | clear NAME | log NAME TEXT | remove NAME (archive) | restore NAME | ls   a project's life before and around its tickets"""
     if not args:
         die("usage: pipe hive new|set|need|clear|ls …")
     sub, rest = args[0], args[1:]
@@ -2001,12 +2001,12 @@ def cmd_hive(args):
             # Off the board (a Linear project too: the file remembers, so it doesn't come back). Nothing is deleted.
             h = h or {"project": name, "slug": slug(name)}
             h["removed"] = now()
-            h.setdefault("log", []).append({"at": now(), "text": "Removed from the board", "phase": h.get("phase", "building")})
+            h.setdefault("log", []).append({"at": now(), "text": "Archived", "phase": h.get("phase", "building")})
         elif not h:
             die(f"no hive named {name!r} (pipe hive ls)")
         elif sub == "restore":
             h.pop("removed", None)
-            h.setdefault("log", []).append({"at": now(), "text": "Back on the board", "phase": h.get("phase", "building")})
+            h.setdefault("log", []).append({"at": now(), "text": "Back from the archive", "phase": h.get("phase", "building")})
         elif sub == "set":
             if o.get("phase"):
                 if o["phase"] not in HIVE_PHASES:
