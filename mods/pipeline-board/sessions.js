@@ -10,7 +10,7 @@ import * as ui from "./ui.js";
 import { DESK, HSEND } from "./home.js";
 import { markdown } from "./md.js";
 import { wavyOutline, squiggled, railed, squiggleDots } from "./squiggle.js";
-import { activityOf, activityRow } from "./activity.js";
+import { activityOf, activityRow, questionCard } from "./activity.js";
 
 function ago(iso) {
   if (!iso) return "";
@@ -568,6 +568,19 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
   view.wasWorking[id] = working || blocked;
   const activity = (working || blocked) && !isSub ? activityOf(tail, blocked) : null;
   const justDone = !working && !blocked && Date.now() - (view.doneAt[id] || 0) < 4000;
+  // A question or permission it's waiting on (pipe-hook records it; the board polls every 5 s): a card in
+  // the thread whose buttons press the answer in its terminal. Answered, it leaves the list at once.
+  const need = isSub ? null : (shared("pipeline.sessNeeds") ?? []).find((n) => n.id === id && n.kind !== "waiting") ?? null;
+  const needAddr = liveTerm?.address ?? need?.addr ?? null;
+  const pressNeed = needAddr ? (keys, cx) => {
+    setShared("pipeline.sessNeeds", (shared("pipeline.sessNeeds") ?? []).filter((n) => n.id !== id));
+    view.trFast = Date.now();
+    cx.spawn(async () => {
+      await exec("hc", ["keys", needAddr, ...keys]).catch(() => null);
+      await exec(DESK, ["needs", "--drop", id]).catch(() => null);
+    });
+    cx.notify();
+  } : null;
   // The card's top bar: ‹ back, the title with its folder · branch · when under it, and the state or
   // Continue on the right. (Folder only; the full path on hover.)
   const header = v_flex().flex_none().gap(6).px(8).pt(6).pb(12).border_b(1).border_color(O.border)
@@ -813,7 +826,10 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
       .children(items.map(bubble))
       // Working but hasn't said anything yet: the session is running and its last word isn't a reply
       // (your message, a tool call, something just sent). Squiggly dots under the thread.
-      .when(working, (el) => {
+      .when(Boolean(need), (el) => el.child(questionCard(need, pressNeed,
+        liveTerm ? () => view.openCenter({ key: `sess-${id}`, addr: liveTerm.address, role: "assistant", who: s.title }, "terminal") : null,
+        { markdown, squiggled, sizes: view.bubSz, mono: MONO })))
+      .when(working && !need, (el) => {
         // How long since your last message, and a working word that changes every few seconds.
         const since = Math.max(0, Math.round((Date.now() - lastMine) / 1000));
         const word = VERBS[(hashOf(id) + Math.floor(Date.now() / 4000)) % VERBS.length][0];
@@ -821,7 +837,7 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
         return el.child(activityRow(activity?.kind ?? "thinking", activity?.color ?? MORE, activity?.label ?? `${word}…`,
           lastMine > 0 && since < 36000 ? dur(since) : null));
       })
-      .when(!working && blocked && !isSub, (el) => el.child(activityRow("waiting", activity.color, activity.label, null)))
+      .when(!working && blocked && !isSub && !need, (el) => el.child(activityRow("waiting", activity.color, activity.label, null)))
       .when(justDone && !isSub, (el) => el.child(activityRow("done", O.ready, "Done", null))))
       // The message box is part of the conversation: docked at the bottom of its card, under the thread
       // (only the thread scrolls).

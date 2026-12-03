@@ -96,3 +96,48 @@ export function activityRow(act, color, label, since) {
     .child(div().min_w(0).truncate().text_size(T.sm).italic().text_color(color).child(label))
     .when(Boolean(since), (el) => el.child(div().flex_none().text_size(T.xs).text_color(O.passive).child(since)));
 }
+
+// A question the agent is asking (its AskUserQuestion dialog) or a permission it wants, as a card in the
+// thread: each option is a button that presses its number in the session's terminal; a permission is
+// Allow once (Enter) / Deny (Esc). Several questions or multi-select need the terminal itself.
+// `need` is the session's entry from pipe-hook's list (shared "pipeline.sessNeeds"); `press(keys, cx)`
+// sends keys to its terminal (null when it isn't in a Herdr terminal); `openTerm()` opens that terminal.
+export function questionCard(need, press, openTerm, { markdown, squiggled, sizes, mono }) {
+  const qs = need.questions ?? [];
+  const simple = need.dialog && qs.length === 1 && !qs[0].multiSelect;
+  const red = O.needs;
+  const option = (o, i) => h_flex().id(`tq-opt-${i}`).w_full().gap(10).items_start().px(12).py(8).rounded(10)
+    .bg(red + "12").when(Boolean(press), (el) => el.cursor_pointer().hover((st) => st.bg(red + "2e")).on_click((_e, cx) => press([String(i + 1)], cx)))
+    .child(div().flex_none().size(20).rounded_full().bg(red + "33").flex().items_center().justify_center()
+      .text_size(T.xs).font_bold().text_color(red).child(String(i + 1)))
+    .child(div().flex_1().min_w(0).flex().flex_col().gap(2)
+      .child(div().text_size(T.sm).font_semibold().text_color(O.fg).child(o.label ?? String(o)))
+      .when(Boolean(o.description), (el) => el.child(div().text_size(T.xs).text_color(O.mutedFg).child(o.description))));
+  const head = h_flex().gap(8).items_center()
+    .child(activityMark("waiting", red))
+    .child(div().text_size(T.sm).font_semibold().text_color(red).child(need.kind === "permission" ? "Wants your permission" : "Asking you"));
+  let body;
+  if (need.kind === "permission") {
+    body = [
+      need.text ? div().text_size(T.base).text_color(O.fg).child(need.text) : null,
+      need.detail ? div().w_full().px(10).py(8).rounded(8).bg(O.bg).border(1).border_color(O.border).font_family(mono).text_size(T.xs).text_color(O.fg).child(need.detail) : null,
+      press ? h_flex().gap(8)
+        .child(h_flex().id("tq-allow").h(30).px(14).items_center().rounded_full().bg(O.ready).cursor_pointer().text_size(T.sm).font_semibold().text_color("#0b1a10")
+          .hover((st) => st.opacity(0.85)).on_click((_e, cx) => press(["enter"], cx)).child("Allow once"))
+        .child(h_flex().id("tq-deny").h(30).px(14).items_center().rounded_full().bg(O.failed + "26").cursor_pointer().text_size(T.sm).font_semibold().text_color(O.failed)
+          .hover((st) => st.bg(O.failed + "40")).on_click((_e, cx) => press(["esc"], cx)).child("Deny")) : null,
+    ];
+  } else if (qs.length) {
+    body = qs.map((q, qi) => div().w_full().flex().flex_col().gap(6)
+      .child(div().w_full().child(markdown(q.question ?? "", `tq-q-${qi}`)))
+      .children((q.options ?? []).map((o, i) => option(o, simple ? i : 100 * qi + i)).map((el) => (simple ? el : el.opacity(0.75)))));
+  } else body = [need.text ? div().w_full().child(markdown(need.text, "tq-text")) : null];
+  const foot = h_flex().gap(10).items_center()
+    .when(!simple && need.kind !== "permission" && qs.length > 0, (el) => el.child(div().text_size(T.xs).text_color(O.mutedFg)
+      .child(qs.length > 1 ? "Several questions: answer them in its terminal." : "Pick several in its terminal.")))
+    .when(Boolean(openTerm), (el) => el.child(div().id("tq-term").text_size(T.xs).text_color(O.mutedFg).cursor_pointer()
+      .hover((st) => st.text_color(O.fg)).on_click(() => openTerm()).child(simple ? "Something else? Answer in its terminal ›" : "Open its terminal ›")))
+    .when(!press, (el) => el.child(div().text_size(T.xs).text_color(O.mutedFg).child("It isn't in a Herdr terminal: answer it where it's running.")));
+  return squiggled(div().id("tq-card").w_full().max_w(640).flex().flex_col().gap(10).p(14).rounded(14).bg(red + "0d")
+    .child(head).children(body.filter(Boolean)).child(foot), "question", sizes, red + "b3", { r: 14, amp: 1.1, period: 13 });
+}
