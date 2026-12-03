@@ -125,6 +125,9 @@ mine["layout:pipeline"]["cmd-\\"] = "pipeline-board.sidebar"
 mine["layout:pipeline"]["cmd-k"] = "pipeline-board.palette"
 # ctrl-W: close the top bar's current tab and land on the one to its left.
 mine["layout:pipeline"]["ctrl-w"] = "pipeline-board.close-tab"
+# ⌃1…⌃9: the right panel's tabs (in this layout; elsewhere they still pick a space).
+for n in range(1, 10):
+    mine["layout:pipeline"][f"ctrl-{n}"] = f"pipeline-board.tab{n}"
 # [ and ]: toggle the left and right side panels, while the board has focus (so a chat or a terminal
 # still types them).
 mine.setdefault("mod:pipeline-board", {}).update({"[": "pipeline-board.sidebar", "]": "layout.toggle:dock"})

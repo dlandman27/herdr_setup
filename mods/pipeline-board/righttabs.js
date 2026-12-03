@@ -1,0 +1,240 @@
+// The right panel as tabs, like ChatGPT's side panel: everything that opens there (a chat, a Claude
+// session, a bot's show, a terminal, a list) gets a tab in the panel's top bar instead of replacing
+// what was showing. A bot's show arrives as a tab with a dot and doesn't take the panel from you;
+// what you open yourself switches to its tab. Shutting the panel only hides it: the tabs (shared, so
+// kept across restarts) come back as they were. + opens a New tab page: Side chat, Terminal, recent
+// chats and a search. ⌃1…⌃9 pick a tab. Mixed into PipelineBoard by main.js.
+import { div, svg } from "gpui-kit";
+import { Input, h_flex, v_flex } from "gpui-base";
+import { exec, run, setShared, shared } from "herdr";
+import { MONO, N as NEUTRAL, O, R, SANS, T } from "./look.js";
+import { loadSessions, openSession, titleOf } from "./sessions.js";
+
+const KEY = "pipeline.rightTabs";
+
+// One key per thing, so opening it again focuses its tab instead of adding another.
+export const tabKey = (v) => {
+  if (!v) return "none";
+  if (v.kind === "chat" || v.kind === "terminal") return `${v.kind}:${v.agent?.addr ?? v.agent?.key}`;
+  if (v.kind === "term") return `term:${v.addr}`;
+  if (v.kind === "session" || v.kind === "show") return `${v.kind}:${v.id}`;
+  if (v.kind === "newtab") return `newtab:${v.n ?? 0}`;
+  if (v.kind === "page") return `page:${v.scope}|${v.page}`;
+  return v.kind;
+};
+export const rightTabs = () => shared(KEY) ?? { tabs: [], active: null };
+
+const ICON = { chat: "pipeline-board/icons/chat", session: "pipeline-board/icons/chat", show: "workspace-chrome/file-text",
+  term: "workspace-chrome/terminal", terminal: "workspace-chrome/terminal", newtab: "pipeline-board/icons/plus", prs: "pr-review/icons/pr",
+  agents: "pipeline-board/icons/bot", chats: "pipeline-board/icons/chat", page: "pipeline-board/icons/board" };
+const titleOfTab = (v) => (v.kind === "chat" || v.kind === "terminal" ? v.agent?.who ?? "Chat"
+  : v.kind === "term" ? "Terminal" : v.kind === "newtab" ? "New tab" : v.kind === "prs" ? "Reviews" : v.kind === "agents" ? "Agents"
+  : v.kind === "chats" ? "Chats" : v.title ?? v.page ?? "Tab");
+
+export const rightTabsMethods = {
+  // Adds `view` as a tab (or finds its tab) and, unless `background`, makes it the active one.
+  // A background tab gets a dot until it's looked at.
+  addTab(view, { background = false } = {}) {
+    const st = rightTabs(), key = tabKey(view);
+    const tabs = [...st.tabs];
+    const i = tabs.findIndex((t) => t.key === key);
+    const front = !background || !st.active || !tabs.some((t) => t.key === st.active);
+    if (i >= 0) tabs[i] = { ...tabs[i], view, dot: front ? false : tabs[i].dot || background };
+    else {
+      // What you open yourself takes the place of an empty New tab you were on.
+      const blank = front && tabs.findIndex((t) => t.key === st.active && t.view?.kind === "newtab");
+      const tab = { key, view, dot: !front };
+      if (blank >= 0 && blank !== false) tabs.splice(blank, 1, tab); else tabs.push(tab);
+    }
+    const active = front ? key : st.active;
+    setShared(KEY, { tabs: tabs.slice(-12), active });
+    if (front) setShared("pipeline.side.right", view);
+    return active;
+  },
+
+  // The panel as the tabs say: the strip in its top bar, the active tab's view below; slid open if shut.
+  showRight() {
+    const st = rightTabs();
+    let tab = st.tabs.find((t) => t.key === st.active) ?? st.tabs[st.tabs.length - 1];
+    if (!tab) { this.addTab({ kind: "newtab", n: Date.now() }); return this.showRight(); }
+    if (tab.dot || st.active !== tab.key) setShared(KEY, { tabs: st.tabs.map((t) => (t.key === tab.key ? { ...t, dot: false } : t)), active: tab.key });
+    const v = tab.view;
+    setShared("pipeline.side.right", v);
+    const body = v.kind === "newtab" ? { mod: "pipeline-board", props: { part: "newtab", side: "right" } }
+      : v.kind === "term" ? { terminal: v.addr }
+      : this.sideBlocks(v, "right").body;
+    let wasOpen = true;
+    return this.editRight((B, C, P) => {
+      B.content = { mod: "pipeline-board", props: { tabsBar: true, docked: true, side: "right" } };
+      B.hidden = false;
+      C.hidden = false;
+      C.content = body;
+      wasOpen = !P.hidden;
+    }).then(() => {
+      if (!wasOpen) run("layout.show", { id: "dock" });
+      else if ((shared("pipeline.width.right") ?? 999) < 200) run("layout.resize", { id: "dock", px: 420 });
+    });
+  },
+
+  selectTab(key) {
+    const st = rightTabs();
+    if (!st.tabs.some((t) => t.key === key)) return;
+    setShared(KEY, { ...st, active: key });
+    return this.showRight();
+  },
+  selectTabN(n) {
+    const t = rightTabs().tabs[n - 1];
+    if (t) this.selectTab(t.key);
+  },
+  // × on a tab: it goes (its terminal keeps running); the one beside it takes over, or a New tab.
+  closeTab(key) {
+    const st = rightTabs(), i = st.tabs.findIndex((t) => t.key === key);
+    if (i < 0) return;
+    const tabs = st.tabs.filter((t) => t.key !== key);
+    let active = st.active;
+    if (active === key) active = (tabs[Math.min(i, tabs.length - 1)] ?? null)?.key ?? null;
+    setShared(KEY, { tabs, active });
+    if (!tabs.length) this.addTab({ kind: "newtab", n: Date.now() });
+    if (st.active === key && this.dockIsOpen()) this.showRight();
+  },
+  newTab() {
+    this.addTab({ kind: "newtab", n: Date.now() });
+    return this.showRight();
+  },
+
+  // The panel's top bar: a tab per thing (icon, name, ⌃n, ×; a dot when something came in), then +,
+  // open-in-the-centre and shut.
+  tabsBar() {
+    const st = rightTabs(), act = st.tabs.find((t) => t.key === st.active);
+    const ask = (op, extra = {}) => setShared("pipeline.tabOp", { op, ...extra, at: Date.now() });
+    const icon = (path, color = O.mutedFg) => svg(`mods/${path}.svg`).size(14).flex_none().text_color(color);
+    const btn = (id, path, tip, onClick) => div().id(id).size(28).flex_none().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
+      .hover((h) => h.bg(O.hover)).tooltip(tip).on_click((_e, cx) => { onClick(); cx.notify(); }).child(icon(path));
+    const tab = (t, i) => {
+      const on = t.key === st.active, v = t.view;
+      const face = (v.kind === "chat" || v.kind === "terminal") && v.agent ? this.face?.(v.agent, 16) : null;
+      return h_flex().id(`rt-${i}`).h(32).min_w(0).max_w(220).flex_shrink().px(10).gap(8).items_center().rounded(R.md).cursor_pointer()
+        .when(on, (el) => el.bg(O.muted).border(1).border_color(O.border))
+        .when(!on, (el) => el.hover((h) => h.bg(O.hover)))
+        .on_click((_e, cx) => { ask("select", { key: t.key }); cx.notify(); })
+        .child(face ? div().size(16).flex_none().rounded_full().overflow_hidden().child(face) : icon(ICON[v.kind] ?? "pipeline-board/icons/chat", on ? O.fg : O.mutedFg))
+        .child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(on ? O.fg : O.mutedFg).child(titleOfTab(v)))
+        .when(Boolean(t.dot), (el) => el.child(div().size(7).flex_none().rounded_full().bg(O.needs)))
+        .when(i < 9, (el) => el.child(div().flex_none().px(5).h(18).rounded(R.sm).bg(O.fg + "0f").flex().items_center()
+          .text_size(T.xs).font_family(MONO).text_color(O.passive).child(`⌃${i + 1}`)))
+        .when(on, (el) => el.child(div().id(`rt-x-${i}`).size(18).flex_none().rounded(R.sm).flex().items_center().justify_center()
+          .hover((h) => h.bg(O.hover)).on_click((_e, cx) => { cx.stop_propagation(); ask("close", { key: t.key }); cx.notify(); })
+          .child(svg("mods/workspace-chrome/x.svg").size(11).text_color(O.mutedFg))));
+    };
+    const canWide = act && ["chat", "session"].includes(act.view.kind);
+    return h_flex().id("rt-bar").size_full().px(8).gap(4).items_center().font_family(SANS)
+      .child(h_flex().id("rt-tabs").flex_1().min_w(0).gap(4).items_center().overflow_x_scroll().children(st.tabs.map(tab)))
+      .child(btn("rt-new", "pipeline-board/icons/plus", "New tab", () => ask("new")))
+      .when(Boolean(canWide), (el) => el.child(btn("rt-wide", "pipeline-board/icons/expand", "Open in the centre", () => ask("wide"))))
+      .child(btn("rt-shut", "workspace-chrome/panel-right", "Hide the panel (]) — tabs stay", () => setShared("pipeline.sideOp", { op: "toggle-right", at: Date.now() })));
+  },
+
+  // The board (the one copy that edits the layout) carries out what a tab strip or New tab page asked.
+  tabOps() {
+    const op = shared("pipeline.tabOp");
+    if (!op?.at || op.at <= (this.tabOpSeen ?? this.bornAt ?? 0)) return;
+    this.tabOpSeen = op.at;
+    this.renderCx?.timer.after(0, () => {
+      if (op.op === "select") this.selectTab(op.key);
+      else if (op.op === "close") this.closeTab(op.key);
+      else if (op.op === "new") this.newTab();
+      else if (op.op === "open") { this.addTab(op.view); this.showRight(); }
+      else if (op.op === "wide") {
+        const st = rightTabs(), v = st.tabs.find((t) => t.key === st.active)?.view;
+        if (v?.kind === "chat") this.openCenter(v.agent);
+        else if (v?.kind === "session") { openSession({ id: v.id, title: v.title, active: true }); this.go("agents", "running"); }
+      }
+    });
+  },
+
+  // A new Claude session in the panel: started in herdr_setup's folder (as Chats' New chat does) and
+  // opened as a tab.
+  async sideChat(cx) {
+    this.ntBusy = "chat";
+    cx.notify();
+    const id = ((await exec("uuidgen", []).catch(() => null))?.stdout ?? "").trim().toLowerCase();
+    const shell = ["zsh", "-lic", 'exec "$@"', "zsh"];
+    const cwd = shared("pipeline.sideChatCwd") ?? "~/Documents/projects/herdr_setup";
+    const r = id ? await exec("hc", ["run", "--bg", "--json", "--outlive-parent", "--name", `claude-${id.slice(0, 8)}`, "--cwd", cwd, ...shell, "claude", "--session-id", id])
+      .catch((e) => ({ code: 1, stderr: String(e) })) : { code: 1 };
+    this.ntBusy = null;
+    if (r.code !== 0) { this.ntError = (r.stderr || "couldn't start it").trim().split("\n").pop(); cx.notify(); return; }
+    setShared("pipeline.tabOp", { op: "open", view: { kind: "session", id, title: "Side chat" }, at: Date.now() });
+    cx.notify();
+  },
+  // A plain terminal in the panel (zsh in your home folder), as a tab.
+  async sideTerminal(cx) {
+    this.ntBusy = "term";
+    cx.notify();
+    const r = await exec("hc", ["run", "--bg", "--json", "--outlive-parent", "--name", `term-${Date.now() % 100000}`, "--cwd", "~", "zsh", "-l"])
+      .catch((e) => ({ code: 1, stderr: String(e) }));
+    this.ntBusy = null;
+    let addr = null;
+    try { addr = JSON.parse(r.stdout).address; } catch {}
+    if (!addr) { this.ntError = (r.stderr || "couldn't start a terminal").trim().split("\n").pop(); cx.notify(); return; }
+    setShared("pipeline.tabOp", { op: "open", view: { kind: "term", addr }, at: Date.now() });
+    cx.notify();
+  },
+
+  // The New tab page: a search over chats, bots, projects and PRs; New (Side chat, Terminal); Recent chats.
+  newTabPage(cx) {
+    loadSessions(this, cx);
+    const q = (this.ntSearch.value?.() ?? "").trim().toLowerCase();
+    const sd = shared("pipeline.side") ?? {};
+    const open = (view) => setShared("pipeline.tabOp", { op: "open", view, at: Date.now() });
+    const sessions = [...(this.sessions ?? [])].sort((a, b) => String(b.at ?? b.updated ?? "").localeCompare(String(a.at ?? a.updated ?? "")));
+    const row = (id, lead, text, sub, onClick) => h_flex().id(id).h(40).px(10).gap(10).items_center().rounded(R.md).cursor_pointer()
+      .hover((h) => h.bg(O.hover)).on_click((_e, c) => { onClick(); c.notify(); })
+      .child(div().w(18).flex_none().flex().items_center().justify_center().child(lead))
+      .child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(O.fg).child(text))
+      .when(Boolean(sub), (el) => el.child(div().flex_none().text_size(T.xs).text_color(O.passive).child(sub)));
+    const ic = (path) => svg(`mods/${path}.svg`).size(14).text_color(O.mutedFg);
+    const chatRow = (s, i) => row(`nt-s-${i}`, ic("pipeline-board/icons/chat"), titleOf(s) ?? "Chat", s.active ? "live" : null,
+      () => open({ kind: "session", id: s.id, title: titleOf(s) ?? "Chat" }));
+    const botRow = (a, i) => row(`nt-b-${i}`, this.face?.(a, 18) ?? ic("pipeline-board/icons/bot"), a.who ?? a.role, a.project ?? a.ticket ?? null,
+      () => open({ kind: "chat", agent: a }));
+    const go = (scope, page) => setShared("pipeline.goScope", { scope, page, at: Date.now() });
+    let results = null;
+    if (q) {
+      const has = (...xs) => xs.some((x) => String(x ?? "").toLowerCase().includes(q));
+      results = [
+        ...sessions.filter((s) => has(titleOf(s))).slice(0, 8).map(chatRow),
+        ...(sd.agents ?? []).filter((a) => has(a.who, a.role, a.ticket, a.project)).slice(0, 6).map(botRow),
+        ...(sd.projects ?? []).filter((p) => has(p.name)).slice(0, 6).map((p, i) => row(`nt-p-${i}`, ic("pr-review/icons/project"), p.name, "project", () => go(p.name, "overview"))),
+        ...(shared("pipeline.deskPrs") ?? []).filter((x) => has(x.title, x.repo, x.number)).slice(0, 6)
+          .map((x, i) => row(`nt-r-${i}`, ic("pr-review/icons/pr"), x.title ?? `#${x.number}`, x.repo ?? "PR", () => { setShared("pipeline.prSel", x.id); go("prs", "review"); })),
+      ];
+    }
+    const card = (id, path, label, busy, onClick) => v_flex().id(id).flex_1().min_w(0).h(88).p(14).gap(10).justify_end().rounded(R.lg).bg(NEUTRAL[800])
+      .border(1).border_color(O.cardEdge).cursor_pointer().hover((h) => h.bg(O.hover))
+      .on_click((_e, c) => { if (!this.ntBusy) onClick(c); })
+      .child(svg(`mods/${path}.svg`).size(16).text_color(O.fg))
+      .child(div().text_size(T.base).text_color(O.fg).child(busy ? "Starting…" : label));
+    return v_flex().id("nt-page").size_full().min_h(0).bg(NEUTRAL[900]).font_family(SANS).text_color(O.fg).overflow_y_scrollbar()
+      .child(v_flex().w_full().max_w(620).mx_auto().px(20).pt(48).pb(24).gap(18)
+        .child(h_flex().h(44).px(14).gap(10).items_center().rounded_full().bg(NEUTRAL[800]).border(1).border_color(O.border)
+          .child(svg("mods/workspace-chrome/search.svg").size(15).flex_none().text_color(O.mutedFg))
+          .child(div().flex_1().child(Input.new(this.ntSearch).w_full())))
+        .when(Boolean(results), (el) => el.child(v_flex().gap(2)
+          .when(!results?.length, (e2) => e2.child(div().p(10).text_size(T.sm).text_color(O.passive).child("Nothing matches.")))
+          .children(results ?? [])))
+        .when(!results, (el) => el
+          .child(div().text_size(T.sm).text_color(O.mutedFg).child("New"))
+          .child(h_flex().gap(8)
+            .child(card("nt-chat", "pipeline-board/icons/chat", "Side chat", this.ntBusy === "chat", (c) => this.sideChat(c)))
+            .child(card("nt-term", "workspace-chrome/terminal", "Terminal", this.ntBusy === "term", (c) => this.sideTerminal(c))))
+          .when(Boolean(this.ntError), (e2) => e2.child(div().text_size(T.sm).text_color(O.failed).child(this.ntError)))
+          .when((sd.agents ?? []).length > 0, (e2) => e2.child(div().pt(6).text_size(T.sm).text_color(O.mutedFg).child("Bots running"))
+            .child(v_flex().gap(2).children((sd.agents ?? []).filter((a) => a.role !== "shepherd").slice(0, 6).map(botRow))))
+          .child(div().pt(6).text_size(T.sm).text_color(O.mutedFg).child("Recent chats"))
+          .child(v_flex().gap(2)
+            .when(!sessions.length, (e2) => e2.child(div().p(10).text_size(T.sm).text_color(O.passive).child("Reading your chats…")))
+            .children(sessions.slice(0, 10).map(chatRow)))));
+  },
+};
+

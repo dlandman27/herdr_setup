@@ -28,6 +28,7 @@ import { paletteInit, palettePage } from "./palette.js";
 import { recentList, recentCurrent, remember, reopen, favorites, isFavorite, toggleFavorite, navHist, navGo, closeCurrent } from "./recent.js";
 import { assistantsMethods } from "./assistants.js";
 import { projectsMethods } from "./projects.js";
+import { rightTabsMethods } from "./righttabs.js";
 import { needsPageMethods } from "./needs-page.js";
 import { topbarMethods } from "./topbar.js";
 
@@ -425,6 +426,8 @@ export default class PipelineBoard extends View {
         const c = await nextCommand();
         if (c === "sidebar") toggleHive();
         else if (c === "back") this.back();
+        // ⌃1…⌃9 (keys.json: pipeline-board.tab1…): the right panel's tabs.
+        else if (/^tab[1-9]$/.test(c)) this.selectTabN(Number(c.slice(3)));
         // (While a session fills the view the board is hidden: the drag strip opens it then.)
         else if (c === "palette") { if (!["dash", "agent"].includes(findNode(herdrLayout(), STACK)?.active)) openPalette(); }
         else continue;
@@ -442,6 +445,8 @@ export default class PipelineBoard extends View {
     this.impSearch = InputState.new({ placeholder: "Search Linear projects…" });
     this.impSearch.on("change", (_e, cx) => cx.notify());
     this.sessSearch = InputState.new({ placeholder: "Search chats" });
+    this.ntSearch = InputState.new({ placeholder: "Search chats, bots, projects and PRs…" });
+    this.ntSearch.on("change", (_e, cx) => cx.notify());
     // The Overview's property menus each open on a search field, as Linear's do.
     this.ovSearch = Object.fromEntries([["status", "Change status…"], ["priority", "Set priority…"], ["lead", "Set lead…"], ["members", "Add members…"]]
       .map(([k, ph]) => { const st = InputState.new({ placeholder: ph }); st.on("change", (_e, cx) => cx.notify()); return [k, st]; }));
@@ -817,6 +822,7 @@ export default class PipelineBoard extends View {
       // The panel's width is the header's own (measured below): the layout's size is the file's, not
       // the width it's been dragged to.
       const inner = this.dockRailOn ? this.dockRail(railSide)
+        : props()?.tabsBar ? this.tabsBar()
         : props()?.chatBar ? this.chatBar(props().chatBar)
         : props()?.paneBar ? this.paneBar(props().paneBar, railSide)
         : this.emptyPanel(railSide);
@@ -826,6 +832,7 @@ export default class PipelineBoard extends View {
     if (props()?.part === "chats") return this.chatList(props().side ?? "right");
     if (props()?.part === "agents") return this.agentsList(props().side ?? "left");
     if (props()?.part === "prs") return prList(this);
+    if (props()?.part === "newtab") return this.newTabPage(cx);
     if (props()?.part === "show") return showPage(this, props().show, props().side);
     if (props()?.part === "session") return v_flex().id("session-pane").size_full().min_h(0).bg(NEUTRAL[900]).rounded_b(18).font_family(SANS).text_color(O.fg)
       .child(transcriptPage(this, cx, props().session, { pane: true }));
@@ -922,6 +929,7 @@ export default class PipelineBoard extends View {
       this.healingLeft = true;
       this.renderCx.timer.after(0, () => { Promise.resolve(this.closeSide("left")).finally(() => { this.healingLeft = false; }); });
     }
+    if (props()?.part === "main") this.tabOps();
     const op = shared("pipeline.sideOp");
     if (props()?.part === "main" && op?.at && op.at > (this.opSeen ?? this.bornAt ?? 0)) {
       this.opSeen = op.at;
@@ -948,6 +956,7 @@ export default class PipelineBoard extends View {
     if (props()?.part === "chats") return this.chatList(props().side ?? "right");
     if (props()?.part === "agents") return this.agentsList(props().side ?? "left");
     if (props()?.part === "prs") return prList(this);
+    if (props()?.part === "newtab") return this.newTabPage(cx);
     if (props()?.part === "show") return showPage(this, props().show, props().side);
     if (props()?.part === "session") return v_flex().id("session-pane").size_full().min_h(0).bg(NEUTRAL[900]).rounded_b(18).font_family(SANS).text_color(O.fg)
       .child(transcriptPage(this, cx, props().session, { pane: true }));
@@ -1432,28 +1441,31 @@ export default class PipelineBoard extends View {
     if (!dockOpen()) {
       (this.unseenShows ??= new Set()).add(s.id);
       setShared("pipeline.showsUnseen", this.unseenShows.size);
-      return;
     }
-    const cur = shared("pipeline.side.right");
-    if (cur?.kind === "show" && cur.id === s.id) return; // the open one redraws by itself
-    this.openSide("right", { kind: "show", id: s.id, title: s.title });
+    // A tab with a dot; the panel stays on what you were looking at.
+    this.openSide("right", { kind: "show", id: s.id, title: s.title }, { background: true });
   }
 
   // The right panel back: the newest show if one came in while it was hidden, else what it last showed
   // (a chat whose bot is gone doesn't count), at `px` wide; nothing to show yet, the picker of what to open.
   reopenRight(px = null) {
-    const newest = (shared("pipeline.shows") ?? [])[0];
-    const unseen = (shared("pipeline.showsUnseen") ?? 0) > 0;
+    // The tabs come back as they were (the active one shown); a show that came in meanwhile has its dot.
     this.unseenShows?.clear();
     setShared("pipeline.showsUnseen", 0);
-    let last = shared("pipeline.side.right");
-    if (unseen && newest) last = { kind: "show", id: newest.id, title: newest.title };
-    else if (!last && newest) last = { kind: "show", id: newest.id, title: newest.title };
-    const alive = last && (last.kind !== "chat" || liveBots().has(last.agent?.addr));
-    if (!alive) { this.islandMenu = "pick-right"; return; }
-    this.openSide("right", last);
+    this.showRight();
     if (px) this.renderCx?.timer.after(250, () => run("layout.resize", { id: "dock", px }));
   }
+
+  // For righttabs.js: edit the right panel's nodes (its top bar, body, the panel), and whether it's open.
+  editRight(fn) {
+    return editLayout((tree) => {
+      const P = findNode(tree, "dock"), B = findNode(tree, "dock-bar"), C = findNode(tree, "dock-chat");
+      if (!P || !B || !C) { notify({ title: "No side panel", body: "Run install.sh: the pipeline layout needs its panels.", level: "warning" }); return false; }
+      fn(B, C, P);
+    });
+  }
+  dockIsOpen() { return dockOpen(); }
+
 
   // Navigation is a scope (which board: "all", a project, or "unsorted") and a page (what's shown in it).
   // Both come from the view the board already keeps (this.tab, this.projTab); the one new piece is
@@ -1856,12 +1868,17 @@ export default class PipelineBoard extends View {
     return Promise.resolve();
   }
 
-  openSide(side, view) {
+  openSide(side, view, opts = {}) {
     // The left panel is the nav: nothing else opens there.
     if (side === "left") return Promise.resolve();
     if (this.inPanel()) return this.askBoard("open", side, view);
-    if (side === "right" && view.kind === "chat") return this.popChat(view.agent);
-    const b = this.sideBlocks(view, side);
+    // The right panel is tabs (righttabs.js): opening adds a tab or focuses its own; `background` (a
+    // bot's show) leaves you on the tab you're on, with a dot on the new one.
+    if (side === "right") {
+      if (view.kind === "chat") { setShared("pipeline.chatPopout", { addr: view.agent.addr, agent: view.agent }); setShared("pipeline.lastChat", view.agent); }
+      this.addTab(view, opts);
+      return opts.background ? Promise.resolve() : this.showRight().catch((e) => notify({ title: "Couldn't open it", body: String(e?.message ?? e), level: "error" }));
+    }    const b = this.sideBlocks(view, side);
     let wasOpen = true;
     setShared(`pipeline.side.${side}`, view);
     return editLayout((tree) => {
@@ -2079,23 +2096,8 @@ export default class PipelineBoard extends View {
     // A plain Claude chat (not a pipeline bot) opens in the board's own chat view, as the Chats page does:
     // it shows a question or permission as a card you can answer, and what the agent is doing.
     if (a.role === "assistant" && a.session && !wide) return this.openSide("right", { kind: "session", id: a.session, title: a.who ?? "Chat" });
-    setShared("pipeline.chatPopout", { addr: a.addr, agent: a });
-    setShared("pipeline.lastChat", a);
-    setShared("pipeline.side.right", { kind: "chat", agent: a });
-    return editLayout((tree) => {
-      const dock = findNode(tree, "dock"), bar = findNode(tree, "dock-bar"), chat = findNode(tree, "dock-chat");
-      if (!dock || !bar || !chat) { notify({ title: "No chat dock", body: "Run install.sh: the pipeline layout needs its dock.", level: "warning" }); return false; }
-      bar.content = { mod: "pipeline-board", props: { chatBar: a, docked: true, side: "right" } };
-      bar.hidden = false;
-      chat.content = { mod: "claude-chat", props: { terminal: a.addr, skin: "hive", docked: true, side: "right" } };
-      if (wide || (dock.size?.px ?? 0) < 200) { dock.size = { px: 420 }; chat.hidden = false; bar.size = { px: 52 }; }
-      // Set up hidden, then shown: showing a sliding node slides it open (an already open one swaps in place).
-      this.dockWasOpen = !dock.hidden;
-    }).then(() => {
-      if (!this.dockWasOpen) run("layout.show", { id: "dock" });
-      else if ((shared("pipeline.width.right") ?? 999) < 200) run("layout.resize", { id: "dock", px: 420 });
-    })
-      .catch((e) => notify({ title: "Couldn't open the chat", body: String(e?.message ?? e), level: "error" }));
+    // A bot's chat: a tab in the right panel (its live claude-chat under the tab strip).
+    return this.openSide("right", { kind: "chat", agent: a });
   }
 
   // The right panel's width, from its header: under RAIL_AT it's the rail (the chat hidden, the header
@@ -5042,4 +5044,4 @@ export default class PipelineBoard extends View {
 }
 
 // Pages and pieces kept in their own files, as methods on the board.
-Object.assign(PipelineBoard.prototype, assistantsMethods, projectsMethods, needsPageMethods, topbarMethods);
+Object.assign(PipelineBoard.prototype, assistantsMethods, projectsMethods, needsPageMethods, topbarMethods, rightTabsMethods);
