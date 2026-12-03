@@ -172,17 +172,19 @@ export const projectsMethods = {
               .child(div().truncate().text_size(T.base).text_color(O.fg).child(lp.name))
               .child(div().truncate().text_size(T.xs).text_color(O.mutedFg).child(`${Math.round(100 * (lp.progress ?? 0))}%${lp.lead ? ` · ${lp.lead.name}` : ""}${lp.targetDate ? ` · ${lp.targetDate}` : ""}`)))
             .child(div().flex_none().text_size(T.sm).text_color(O.working).child(this.importing === lp.name ? "Importing…" : "Import")))))));
+    // The panel's own top bar: "Projects" on the left, Import from Linear and New project on the right, a line under it.
+    const bar = h_flex().flex_none().h(48).px(14).gap(8).items_center().border_b(1).border_color(O.border)
+      .child(div().flex_1().text_size(T.md).font_semibold().text_color(O.fg).child("Projects"))
+      .child(ui.button("pj-import", "Import from Linear", { variant: "secondary", size: "xs",
+        onClick: (cx) => { this.importOpen = true; this.loadLinearProjects(cx); this.impSearch?.focus?.(); cx.notify(); } }))
+      .child(ui.button("pj-new", "＋ New project", { variant: "default", size: "xs",
+        onClick: () => openModal({ mod: "pipeline-board", kind: "dialog", frame: "none", width: 560, height: 440, props: { newHive: true } }) }));
     return v_flex().flex_1().min_h(0).pt(12).relative()
-      .child(h_flex().flex_none().px(narrow ? 12 : 20).pb(12).gap(8).items_center()
-        .child(div().flex_1())
-        .child(ui.button("pj-import", "Import from Linear", { variant: "secondary", size: "xs",
-          onClick: (cx) => { this.importOpen = true; this.loadLinearProjects(cx); this.impSearch?.focus?.(); cx.notify(); } }))
-        .child(ui.button("pj-new", "＋ New project", { variant: "default", size: "xs",
-          onClick: () => openModal({ mod: "pipeline-board", kind: "dialog", frame: "none", width: 560, height: 440, props: { newHive: true } }) })))
-      // One panel the page's full height: the column header stays put, the rows (and Archived) scroll in it.
+      // One panel the page's full height: its bar and column header stay put, the rows (and Archived) scroll in it.
       .child(div().flex_1().min_h(0).flex().flex_col().px(narrow ? 12 : 20).pb(16).child((() => {
         const list = (side.projects ?? []).filter((p) => !gone.has(p.name));
         return v_flex().flex_1().min_h(0).w_full().rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_hidden()
+          .child(bar)
           .child(head.flex_none())
           .child(v_flex().id("pj-scroll").flex_1().min_h(0).overflow_y_scrollbar()
             .when(!list.length, (el) => el.child(div().p(16).text_size(T.sm).text_color(O.passive).child("No projects. Start one, or import one from Linear.")))

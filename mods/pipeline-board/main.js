@@ -125,6 +125,9 @@ const editLayoutNow = async (edit) => {
   if (r?.code !== 0) throw new Error((r?.stderr || r?.stdout || "layout.set failed").trim().split("\n")[0]);
 };
 
+// The mouse's back button goes Back, as ⌘[ does. (Herdr before back/forward buttons throws on the name:
+// then there's simply no listener.)
+const mouseBack = (el, view) => { try { return el.on_mouse_down("back", (_e, cx) => { view.back(); cx.notify(); }); } catch { return el; } };
 const dockOpen = () => { const n = findNode(herdrLayout(), "dock"); return Boolean(n) && !n.hidden; };
 // A scope's extra pages (bottom row): a project's, and All's. Needs you and Board are every scope's.
 // The Board page's views (the View dropdown): label and icon.
@@ -852,7 +855,7 @@ export default class PipelineBoard extends View {
       if (packed !== this.packedSide) { this.packedSide = packed; setShared("pipeline.side", side); }
       // Dragged narrower than COLLAPSE_AT: collapse it, and put its width back for when it returns.
       // The nav's panel: translucent, no border or shadow, a step quieter than the page's card.
-      return v_flex().id("hive-root").relative().size_full().min_h(0).pt(8).rounded(18).overflow_hidden().bg(O.rail + "d9").font_family(SANS).text_size(T.base).text_color(O.fg)
+      return mouseBack(v_flex().id("hive-root"), this).relative().size_full().min_h(0).pt(8).rounded(18).overflow_hidden().bg(O.rail + "d9").font_family(SANS).text_size(T.base).text_color(O.fg)
         .on_size_change((size, cx) => {
           // Rail or full nav: decided once the width settles (160 ms), so a slide open or shut doesn't
           // flip between them on the way. (The timer is kept: GPUI cancels a dropped one.)
@@ -963,7 +966,7 @@ export default class PipelineBoard extends View {
       .on_mouse_up("left", (_e, cx) => { if (this.dropHere()) cx.notify(); })
       .child(props().page === "boards" ? this.sidebar(t, side) : this.pageIn(this.mainView(t, cards, mine, hiveNeeds, phases)))
       .children([this.dropMark(), this.landedMark()].filter(Boolean));
-    return v_flex().id("board-root")
+    return mouseBack(v_flex().id("board-root"), this)
       .size_full()
       .when(shut || shutRight, (el) => el
         .on_mouse_move((e, cx) => {
