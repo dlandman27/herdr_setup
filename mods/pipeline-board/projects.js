@@ -74,10 +74,18 @@ export const projectsMethods = {
       const x = new Date(`${d}T12:00:00`), mon = x.toLocaleString("en-US", { month: "short" });
       return x.getFullYear() === new Date().getFullYear() ? `${mon} ${x.getDate()}` : `${mon} ${x.getDate()}, ${x.getFullYear()}`;
     };
+    // Linear's priority glyphs (Urgent is the filled one, in red).
     const prioGlyph = (label = "") => {
-      const lvl = { Urgent: 4, High: 3, Medium: 2, Low: 1 }[label] ?? 0;
-      if (lvl === 4) return div().size(14).rounded(R.sm).bg(O.needs).flex().items_center().justify_center().text_size(10).font_bold().text_color("#ffffff").child("!");
-      return h_flex().h(14).gap(2).items_end().children([5, 9, 13].map((hh, i) => div().w(3).h(lvl ? hh : 2).rounded(1).bg(lvl && i < lvl ? O.mutedFg : O.passive + "88")));
+      const n = { Urgent: 1, High: 2, Medium: 3, Low: 4 }[label] ?? 0;
+      return svg(`mods/pr-review/icons/priority-${n}.svg`).size(14).text_color(n === 1 ? "#f2994a" : O.mutedFg);
+    };
+    // The project's own Linear icon in its Linear colour, on a square tinted with it (as Linear lists them).
+    const badge = (name) => {
+      const li = this.linearIcon(name), color = /^#[0-9a-f]{6}$/i.test(li?.color ?? "") ? li.color : null;
+      const emoji = linearEmoji(li?.icon);
+      if (!li) return this.scopeCircle(22, name);
+      return div().size(26).flex_none().rounded(R.sm).bg((color ?? NEUTRAL[700]) + "2d").flex().items_center().justify_center()
+        .child(emoji ? div().text_size(14).child(emoji) : svg("mods/pr-review/icons/project.svg").size(15).text_color(color ?? O.mutedFg));
     };
     const avatar = (who) => {
       const n = who?.displayName ?? who?.name;
@@ -86,7 +94,7 @@ export const projectsMethods = {
       return div().id(`pl-lead-${n}`).size(18).rounded_full().bg(NEUTRAL[700]).flex().items_center().justify_center().text_size(8).font_bold().text_color(O.fg).child(ini).tooltip(n);
     };
     const head = h_flex().h(32).px(12).gap(8).items_center().text_size(T.xs).font_medium().text_color(O.mutedFg).border_b(1).border_color(O.border)
-      .child(div().flex_1().min_w(0).pl(30).child("Name"))
+      .child(div().flex_1().min_w(0).pl(34).child("Name"))
       .children([[cols.queen, "Queen"], [cols.prio, "Priority"], [cols.lead, "Lead"], [cols.target, "Target date"], [cols.issues, "Issues"], [cols.prog, "Status"]]
         .map(([w, l]) => cell(w, div().child(l))).filter(Boolean))
       .child(div().w(28).flex_none());
@@ -102,7 +110,7 @@ export const projectsMethods = {
         .on_click((_e, cx) => { this.go(p.name, "overview"); cx.notify(); })
         // Name: the project's circle, its name, then its current milestone and what's waiting on you.
         .child(h_flex().flex_1().min_w(0).gap(8).items_center()
-          .child(this.scopeCircle(22, p.name))
+          .child(badge(p.name))
           .child(div().min_w(0).truncate().text_size(T.base).font_medium().text_color(O.fg).child(p.name))
           .when(Boolean(cur) && !narrow, (el) => el.child(h_flex().flex_none().max_w(220).gap(5).px(6).h(20).items_center().rounded(R.sm).border(1).border_color(O.border)
             .child(div().size(7).flex_none().rounded(1).border(1).border_color(tint))
