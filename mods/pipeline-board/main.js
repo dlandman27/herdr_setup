@@ -3475,7 +3475,8 @@ export default class PipelineBoard extends View {
       .child(h_flex().gap(8).flex_wrap()
         .when(!docs.length, (el) => el.child(div().text_size(T.sm).text_color(O.passive).child("No documents yet")))
         .children(docs.map(([l, u]) => h_flex().id(`ovr-${l}`).h(30).px(10).gap(8).items_center().rounded(R.md).border(1).border_color(O.border).cursor_pointer()
-          .hover((st) => st.bg(O.hover)).on_click(() => open(u))
+          // In a web tab in the right panel (its bar has Open in your browser).
+          .hover((st) => st.bg(O.hover)).on_click(() => setShared("pipeline.tabOp", { op: "open", view: { kind: "web", url: u, title: `${l} · ${name.split(":")[0]}`, n: Date.now() }, at: Date.now() }))
           .child(svg(`mods/${l === "Linear" ? "pr-review/icons/linear" : "workspace-chrome/file-text"}.svg`).size(14).flex_none().text_color(O.mutedFg))
           .child(div().text_size(T.sm).text_color(O.fg).child(l))
           .child(div().text_size(T.xs).text_color(O.passive).child("↗")))));

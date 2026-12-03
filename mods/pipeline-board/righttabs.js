@@ -18,7 +18,7 @@ export const tabKey = (v) => {
   if (v.kind === "chat" || v.kind === "terminal") return `${v.kind}:${v.agent?.addr ?? v.agent?.key}`;
   if (v.kind === "term") return `term:${v.addr}`;
   if (v.kind === "session" || v.kind === "show") return `${v.kind}:${v.id}`;
-  if (v.kind === "newtab") return `newtab:${v.n ?? 0}`;
+  if (v.kind === "newtab" || v.kind === "web") return `${v.kind}:${v.n ?? 0}`;
   if (v.kind === "page") return `page:${v.scope}|${v.page}`;
   return v.kind;
 };
@@ -26,10 +26,22 @@ export const rightTabs = () => shared(KEY) ?? { tabs: [], active: null };
 
 const ICON = { chat: "pipeline-board/icons/chat", session: "pipeline-board/icons/chat", show: "workspace-chrome/file-text",
   term: "workspace-chrome/terminal", terminal: "workspace-chrome/terminal", newtab: "pipeline-board/icons/plus", prs: "pr-review/icons/pr",
-  agents: "pipeline-board/icons/bot", chats: "pipeline-board/icons/chat", page: "pipeline-board/icons/board" };
+  agents: "pipeline-board/icons/bot", chats: "pipeline-board/icons/chat", page: "pipeline-board/icons/board", web: "pipeline-board/icons/globe" };
 const titleOfTab = (v) => (v.kind === "chat" || v.kind === "terminal" ? v.agent?.who ?? "Chat"
   : v.kind === "term" ? "Terminal" : v.kind === "newtab" ? "New tab" : v.kind === "prs" ? "Reviews" : v.kind === "agents" ? "Agents"
-  : v.kind === "chats" ? "Chats" : v.title ?? v.page ?? "Tab");
+  : v.kind === "chats" ? "Chats" : v.kind === "web" ? v.title || hostOf(v.url) : v.title ?? v.page ?? "Tab");
+// A web page's site, for a tab not titled yet.
+const hostOf = (u) => { const m = /^(?:https?:\/\/)?([^/?#]+)/.exec(String(u ?? "")); return (m?.[1] ?? "Web").replace(/^www\./, ""); };
+// What you typed, as an address if it looks like one ("notion.so/x", "https://…", "localhost:3000").
+export const asUrl = (q) => {
+  const t = String(q ?? "").trim();
+  if (!t || /\s/.test(t)) return null;
+  if (/^https?:\/\//i.test(t)) return t;
+  if (/^localhost(:\d+)?(\/|$)/i.test(t)) return `http://${t}`;
+  return /^[\w-]+(\.[\w-]+)+(:\d+)?(\/.*)?$/.test(t) ? `https://${t}` : null;
+};
+// A web tab's page lives in the panel's body block: Herdr publishes where it is (herdr.web.dock-chat).
+const webNow = () => shared("herdr.web.dock-chat");
 
 export const rightTabsMethods = {
   // Adds `view` as a tab (or finds its tab) and, unless `background`, makes it the active one.
@@ -72,10 +84,18 @@ export const rightTabsMethods = {
       return this.showRight();
     }
     if (tab.dot || st.active !== tab.key) setShared(KEY, { tabs: st.tabs.map((t) => (t.key === tab.key ? { ...t, dot: false } : t)), active: tab.key });
+    // Leaving a web tab: keep where its page had got to, so coming back reopens it there.
+    const was = st.tabs.find((t) => t.key === this.rtShown);
+    const now = webNow();
+    if (was?.view.kind === "web" && was.key !== tab.key && now?.url) {
+      setShared(KEY, { ...rightTabs(), tabs: rightTabs().tabs.map((t) => (t.key === was.key ? { ...t, view: { ...t.view, url: now.url, title: now.title || t.view.title } } : t)) });
+    }
+    this.rtShown = tab.key;
     const v = tab.view;
     setShared("pipeline.side.right", v);
     const body = v.kind === "newtab" ? { mod: "pipeline-board", props: { part: "newtab", side: "right" } }
       : v.kind === "term" ? { terminal: v.addr }
+      : v.kind === "web" ? { web: v.url }
       : this.sideBlocks(v, "right").body;
     let wasOpen = true;
     return this.editRight((B, C, P) => {
@@ -132,7 +152,8 @@ export const rightTabsMethods = {
         .when(!on, (el) => el.hover((h) => h.bg(O.hover)))
         .on_click((_e, cx) => { ask("select", { key: t.key }); cx.notify(); })
         .child(face ? div().size(16).flex_none().rounded_full().overflow_hidden().child(face) : icon(ICON[v.kind] ?? "pipeline-board/icons/chat", on ? O.fg : O.mutedFg))
-        .child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(on ? O.fg : O.mutedFg).child(titleOfTab(v)))
+        .child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(on ? O.fg : O.mutedFg)
+          .child(on && v.kind === "web" && webNow()?.title ? webNow().title : titleOfTab(v)))
         .when(Boolean(t.dot), (el) => el.child(div().size(7).flex_none().rounded_full().bg(O.needs)))
         .when(i < 9, (el) => el.child(div().flex_none().px(5).h(18).rounded(R.sm).bg(O.fg + "0f").flex().items_center()
           .text_size(T.xs).font_family(MONO).text_color(O.passive).child(`⌃${i + 1}`)))
@@ -141,10 +162,19 @@ export const rightTabsMethods = {
           .child(svg("mods/workspace-chrome/x.svg").size(11).text_color(O.mutedFg))));
     };
     const canWide = act && ["chat", "session"].includes(act.view.kind);
+    const web = act?.view.kind === "web" ? webNow() : null;
+    const webBtn = (id, path, tip, cmd, on = true) => div().id(id).size(28).flex_none().rounded(R.md).flex().items_center().justify_center()
+      .when(on, (el) => el.cursor_pointer().hover((h) => h.bg(O.hover)).on_click((_e, cx) => { run(cmd, { id: "dock-chat" }); cx.notify(); }))
+      .when(!on, (el) => el.opacity(0.35)).tooltip(tip).child(icon(path));
     return h_flex().id("rt-bar").size_full().px(8).gap(4).items_center().font_family(SANS)
       // + right after the last tab, as ChatGPT has it; the panel's own buttons at the far end.
       .child(h_flex().id("rt-tabs").flex_1().min_w(0).gap(4).items_center().overflow_x_scroll().children(st.tabs.map(tab))
         .child(btn("rt-new", "pipeline-board/icons/plus", "New tab", () => ask("new"))))
+      .when(Boolean(act?.view.kind === "web"), (el) => el
+        .child(webBtn("rt-back", "pipeline-board/icons/arrow-left", "Back", "web.back", Boolean(web?.canGoBack)))
+        .child(webBtn("rt-fwd", "pipeline-board/icons/arrow-right", "Forward", "web.forward", Boolean(web?.canGoForward)))
+        .child(webBtn("rt-reload", "pipeline-board/icons/reload", web?.loading ? "Loading…" : "Reload", "web.reload"))
+        .child(btn("rt-browser", "pipeline-board/icons/expand", "Open in your browser", () => exec("open", [web?.url ?? act.view.url]))))
       .when(Boolean(canWide), (el) => el.child(btn("rt-wide", "pipeline-board/icons/expand", "Open in the centre", () => ask("wide"))))
       .child(btn("rt-shut", "workspace-chrome/panel-right", "Hide the panel (]) — tabs stay", () => setShared("pipeline.sideOp", { op: "toggle-right", at: Date.now() })));
   },
@@ -217,9 +247,11 @@ export const rightTabsMethods = {
       () => open({ kind: "chat", agent: a }));
     const go = (scope, page) => setShared("pipeline.goScope", { scope, page, at: Date.now() });
     let results = null;
+    const url = asUrl(this.ntSearch.value?.() ?? "");
     if (q) {
       const has = (...xs) => xs.some((x) => String(x ?? "").toLowerCase().includes(q));
       results = [
+        ...(url ? [row("nt-url", ic("pipeline-board/icons/globe"), `Open ${url.replace(/^https?:\/\//, "")}`, "web", () => open({ kind: "web", url, n: Date.now() }))] : []),
         ...sessions.filter((s) => has(titleOf(s))).slice(0, 8).map(chatRow),
         ...(sd.agents ?? []).filter((a) => has(a.who, a.role, a.ticket, a.project)).slice(0, 6).map(botRow),
         ...(sd.projects ?? []).filter((p) => has(p.name)).slice(0, 6).map((p, i) => row(`nt-p-${i}`, ic("pr-review/icons/project"), p.name, "project", () => go(p.name, "overview"))),
