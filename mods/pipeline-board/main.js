@@ -1459,7 +1459,11 @@ export default class PipelineBoard extends View {
   // For righttabs.js: edit the right panel's nodes (its top bar, body, the panel), and whether it's open.
   editRight(fn) {
     return editLayout((tree) => {
-      const P = findNode(tree, "dock"), B = findNode(tree, "dock-bar"), C = findNode(tree, "dock-chat");
+      const P = findNode(tree, "dock"), B = findNode(tree, "dock-bar");
+      let C = findNode(tree, "dock-chat");
+      // Herdr drops a block whose terminal ended (a terminal or chat tab's): put the panel's body back.
+      const card = findNode(tree, "dock-card");
+      if (!C && card) { C = { id: "dock-chat", type: "block", radius: 18, content: null }; card.children = [...(card.children ?? []), C]; }
       if (!P || !B || !C) { notify({ title: "No side panel", body: "Run install.sh: the pipeline layout needs its panels.", level: "warning" }); return false; }
       fn(B, C, P);
     });
