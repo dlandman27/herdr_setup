@@ -361,7 +361,7 @@ export function sessionsPage(view, cx) {
       .child(div().text_size(T.md).font_semibold().text_color(O.fg).child("Pick a chat"))
       .child(div().text_size(T.sm).text_color(O.mutedFg).child("Or start one with +."));
 
-  return h_flex().flex_1().min_h(0).items_start().gap(8).px(narrow ? 12 : 20).pt(12).pb(16)
+  return h_flex().flex_1().min_h(0).items_start().gap(8).p(4)
     .when(!(narrow && sel), (el) => el.child(inbox))
     .when(!narrow || Boolean(sel), (el) => el.child(v_flex().flex_1().min_w(0).h_full().child(convo)));
 }
@@ -830,7 +830,7 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
   const composer = isSub ? null : ["up", "down", "tab", "escape"].reduce((el, k) => el.on_action(`hive_cmd_${k}`, (_e, cx) => cmdKey(k, cx)),
     squiggled(card, "compose", view.bubSz, focused ? EMBER + "8c" : TOOLS + "66",
       { r: 14, amp: 1, period: 16, width: 1.5 })).on_action("hive_interrupt", (_e, cx) => interrupt(cx));
-  return v_flex().flex_1().min_h(0).when(!pane && !inbox, (el) => el.px(view.narrow?.() ? 12 : 20).pt(8).pb(16)).when(pane, (el) => el.p(8)).gap(12)
+  return v_flex().flex_1().min_h(0).when(!pane && !inbox, (el) => el.p(4)).when(pane, (el) => el.p(8)).gap(8)
     .when(!pane && !inbox, (el) => el.child(tabs(view, id)))
     // The rounded frame keeps a 6px inset the scrolling content never enters (Herdr clips to
     // rectangles, so content scrolled into the corners would square them off).

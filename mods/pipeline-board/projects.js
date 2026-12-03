@@ -181,9 +181,9 @@ export const projectsMethods = {
         onClick: (cx) => { this.importOpen = true; this.loadLinearProjects(cx); this.impSearch?.focus?.(); cx.notify(); } }))
       .child(ui.button("pj-new", "＋ New project", { variant: "default", size: "xs",
         onClick: () => openModal({ mod: "pipeline-board", kind: "dialog", frame: "none", width: 560, height: 440, props: { newHive: true } }) }));
-    return v_flex().flex_1().min_h(0).pt(12).relative()
+    return v_flex().flex_1().min_h(0).relative()
       // One panel the page's full height: its bar and column header stay put, the rows (and Archived) scroll in it.
-      .child(div().flex_1().min_h(0).flex().flex_col().px(narrow ? 12 : 20).pb(16).child((() => {
+      .child(div().flex_1().min_h(0).flex().flex_col().p(4).child((() => {
         const list = (side.projects ?? []).filter((p) => !gone.has(p.name));
         return v_flex().flex_1().min_h(0).w_full().rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_hidden()
           .child(bar)
