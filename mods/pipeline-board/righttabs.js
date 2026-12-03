@@ -142,8 +142,9 @@ export const rightTabsMethods = {
     };
     const canWide = act && ["chat", "session"].includes(act.view.kind);
     return h_flex().id("rt-bar").size_full().px(8).gap(4).items_center().font_family(SANS)
-      .child(h_flex().id("rt-tabs").flex_1().min_w(0).gap(4).items_center().overflow_x_scroll().children(st.tabs.map(tab)))
-      .child(btn("rt-new", "pipeline-board/icons/plus", "New tab", () => ask("new")))
+      // + right after the last tab, as ChatGPT has it; the panel's own buttons at the far end.
+      .child(h_flex().id("rt-tabs").flex_1().min_w(0).gap(4).items_center().overflow_x_scroll().children(st.tabs.map(tab))
+        .child(btn("rt-new", "pipeline-board/icons/plus", "New tab", () => ask("new"))))
       .when(Boolean(canWide), (el) => el.child(btn("rt-wide", "pipeline-board/icons/expand", "Open in the centre", () => ask("wide"))))
       .child(btn("rt-shut", "workspace-chrome/panel-right", "Hide the panel (]) — tabs stay", () => setShared("pipeline.sideOp", { op: "toggle-right", at: Date.now() })));
   },
