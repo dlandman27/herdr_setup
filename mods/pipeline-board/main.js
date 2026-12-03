@@ -442,6 +442,9 @@ export default class PipelineBoard extends View {
     this.impSearch = InputState.new({ placeholder: "Search Linear projects…" });
     this.impSearch.on("change", (_e, cx) => cx.notify());
     this.sessSearch = InputState.new({ placeholder: "Search chats" });
+    // The Overview's property menus each open on a search field, as Linear's do.
+    this.ovSearch = Object.fromEntries([["status", "Change status…"], ["priority", "Set priority…"], ["lead", "Set lead…"], ["members", "Add members…"]]
+      .map(([k, ph]) => { const st = InputState.new({ placeholder: ph }); st.on("change", (_e, cx) => cx.notify()); return [k, st]; }));
     this.sessReply = wrapBox("Message this session (Enter to send)…", 1, 8, (cx) => this.sessSend?.(cx), (cx) => this.sessPaste?.(cx), (on, cx) => { this.sessFocus = on; cx.notify(); });
     cx.bind_keys(CMD_KEYS);
     this.trScroll ??= ScrollHandle.new();
@@ -3387,37 +3390,59 @@ export default class PipelineBoard extends View {
     // Each property opens a menu under it (a Popover: anchored, on top, shut by a press outside).
     const meta = this.linearMeta();
     const save = (input, patch) => { this.ovEdit = null; this.editProject(name, input, patch); };
-    const item = (id, icon, text, on, pick) => h_flex().id(id).h(30).px(8).gap(8).items_center().rounded(R.md).cursor_pointer().hover((st) => st.bg(O.hover))
+    // Linear's menu: a search field, then 32px rows (icon, name, a tick on the right for what's set),
+    // people grouped: who's set, then the project's team, then everyone else.
+    const q = (kind) => (this.ovSearch?.[kind]?.value?.() ?? "").trim().toLowerCase();
+    const item = (id, icon, text, on, pick) => h_flex().id(id).h(32).px(8).gap(10).items_center().rounded(R.md).cursor_pointer().hover((st) => st.bg(O.hover))
       .on_click((_e, cx) => { pick(); cx.notify(); })
       .child(div().w(16).flex_none().flex().items_center().justify_center().child(icon ?? div()))
       .child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(O.fg).child(text))
-      .when(Boolean(on), (el) => el.child(div().text_size(T.sm).text_color(O.fg).child("✓")));
+      .when(Boolean(on), (el) => el.child(svg("mods/pipeline-board/icons/check.svg").size(14).flex_none().text_color(O.mutedFg)));
+    const group = (id, text) => div().id(id).h(28).px(8).flex().items_center().text_size(T.xs).font_medium().text_color(O.mutedFg).child(text);
     const STATUS_ICON = { backlog: "status-backlog", planned: "status-unstarted", started: "status-started", paused: "status-review", completed: "status-completed", canceled: "status-canceled" };
-    const people = () => (meta?.users ?? []);
+    const match = (kind, ...texts) => !q(kind) || texts.some((x) => String(x ?? "").toLowerCase().includes(q(kind)));
+    const uname = (u) => u.displayName ?? u.name;
+    // People for the lead / members menus: [header, users][], the set ones first.
+    const peopleGroups = (kind, setIds) => {
+      const team = new Set((lp.teams?.nodes ?? []).flatMap((tm) => meta?.teamMembers?.[tm.key] ?? []));
+      const all = (meta?.users ?? []).filter((u) => match(kind, u.name, u.displayName));
+      const set = all.filter((u) => setIds.includes(u.id));
+      const mine = all.filter((u) => !setIds.includes(u.id) && team.has(u.id));
+      const rest = all.filter((u) => !setIds.includes(u.id) && !team.has(u.id));
+      return [[null, set], [team.size ? "Users from the project team" : null, mine], [team.size ? "Everyone else" : null, rest]].filter(([, l]) => l.length);
+    };
     const menus = {
-      status: () => (meta?.statuses ?? []).map((st) => item(`ove-st-${st.id}`, svg(`mods/pr-review/icons/${STATUS_ICON[st.type] ?? "status-started"}.svg`).size(14).text_color(st.color ?? O.mutedFg),
+      status: () => (meta?.statuses ?? []).filter((st) => match("status", st.name)).map((st) => item(`ove-st-${st.id}`, svg(`mods/pr-review/icons/${STATUS_ICON[st.type] ?? "status-started"}.svg`).size(14).text_color(st.color ?? O.mutedFg),
         st.name, lp.status?.id === st.id, () => save({ statusId: st.id }, { status: st }))),
-      priority: () => [[0, "No priority"], [1, "Urgent"], [2, "High"], [3, "Medium"], [4, "Low"]].map(([n, l]) => item(`ove-pr-${n}`,
+      priority: () => [[0, "No priority"], [1, "Urgent"], [2, "High"], [3, "Medium"], [4, "Low"]].filter(([, l]) => match("priority", l)).map(([n, l]) => item(`ove-pr-${n}`,
         svg(`mods/pr-review/icons/priority-${n}.svg`).size(14).text_color(n === 1 ? "#f2994a" : O.mutedFg), l, prioN === n, () => save({ priority: n }, { priorityLabel: l }))),
-      lead: () => [item("ove-lead-none", null, "No lead", !lp.lead, () => save({ leadId: null }, { lead: null })),
-        ...people().map((u) => item(`ove-lead-${u.id}`, face(u, 16), u.displayName ?? u.name, lp.lead?.id === u.id, () => save({ leadId: u.id }, { lead: u })))],
-      members: () => people().map((u) => {
-        const on = memberNodes.some((m) => m.id === u.id);
-        const next = on ? memberNodes.filter((m) => m.id !== u.id) : [...memberNodes, u];
-        return item(`ove-mem-${u.id}`, face(u, 16), u.displayName ?? u.name, on, () => { this.editProject(name, { memberIds: next.map((m) => m.id) }, { members: { nodes: next } }); });
-      }),
+      lead: () => [
+        ...(match("lead", "No lead") ? [item("ove-lead-none", svg("mods/pipeline-board/icons/person-dashed.svg").size(14).text_color(O.mutedFg), "No lead", !lp.lead, () => save({ leadId: null }, { lead: null }))] : []),
+        ...peopleGroups("lead", lp.lead ? [lp.lead.id] : []).flatMap(([h, l], gi) => [...(h ? [group(`ove-lg-${gi}`, h)] : []),
+          ...l.map((u) => item(`ove-lead-${u.id}`, face(u, 16), uname(u), lp.lead?.id === u.id, () => save({ leadId: u.id }, { lead: u })))])],
+      members: () => peopleGroups("members", memberNodes.map((m) => m.id)).flatMap(([h, l], gi) => [...(h ? [group(`ove-mg-${gi}`, h)] : []),
+        ...l.map((u) => {
+          const on = memberNodes.some((m) => m.id === u.id);
+          const next = on ? memberNodes.filter((m) => m.id !== u.id) : [...memberNodes, u];
+          return item(`ove-mem-${u.id}`, face(u, 16), uname(u), on, () => { this.editProject(name, { memberIds: next.map((m) => m.id) }, { members: { nodes: next } }); });
+        })]),
       start: () => [this.calendar("ovc-start", lp.startDate, (d) => save({ startDate: d }, { startDate: d }))],
       target: () => [this.calendar("ovc-target", lp.targetDate, (d) => save({ targetDate: d }, { targetDate: d }))],
     };
     // `trigger` opens the menu for `kind`; `key` keeps the main column's and the sidebar's apart.
-    const editable = (key, kind, trigger) => Popover.new(`ovpop-${key}`).anchor("top_left")
-      .open(this.ovEdit === key && Boolean(lp.id))
-      .on_open_change((o, cx) => { this.ovEdit = o ? key : null; cx.notify(); })
-      .trigger(trigger.cursor_pointer())
-      .content(v_flex().id(`ovmenu-${key}`).w(kind === "start" || kind === "target" ? 252 : 240).max_h(340).mt(4).p(6).gap(2)
-        .rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg().overflow_y_scrollbar()
-        .when(!meta && ["status", "lead", "members"].includes(kind), (el) => el.child(div().p(8).text_size(T.sm).text_color(O.mutedFg).child("Reading Linear…")))
-        .children(menus[kind]()));
+    const editable = (key, kind, trigger) => {
+      const search = this.ovSearch?.[kind];
+      return Popover.new(`ovpop-${key}`).anchor("top_left")
+        .open(this.ovEdit === key && Boolean(lp.id))
+        .on_open_change((o, cx) => { this.ovEdit = o ? key : null; if (o && search) { search.set_value?.(""); search.focus?.(); } cx.notify(); })
+        .trigger(trigger.cursor_pointer())
+        .content(v_flex().id(`ovmenu-${key}`).w(kind === "start" || kind === "target" ? 252 : 252).mt(4)
+          .rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg().overflow_hidden()
+          .when(Boolean(search), (el) => el.child(div().flex_none().h(40).px(12).flex().items_center().border_b(1).border_color(O.border).child(Input.new(search).w_full())))
+          .child(v_flex().id(`ovlist-${key}`).max_h(320).p(4).gap(0).overflow_y_scrollbar()
+            .when(!meta && ["status", "lead", "members"].includes(kind), (el) => el.child(div().p(8).text_size(T.sm).text_color(O.mutedFg).child("Reading Linear…")))
+            .children(menus[kind]())));
+    };
 
     // ── Main column ──
     const badge = div().size(36).flex_none().rounded(R.md).bg(lcolor + "2d").flex().items_center().justify_center()
@@ -3545,10 +3570,11 @@ export default class PipelineBoard extends View {
         try {
           if (!this.key) this.key = (await exec("security", ["find-generic-password", "-s", LINEAR_KEYCHAIN, "-w"])).stdout?.trim();
           const res = await fetch("https://api.linear.app/graphql", { method: "POST", headers: { "Content-Type": "application/json", Authorization: this.key },
-            body: JSON.stringify({ query: "{ projectStatuses { nodes { id name color type position } } users(first: 200, filter: { active: { eq: true } }) { nodes { id name displayName avatarUrl isMe } } }" }) });
+            body: JSON.stringify({ query: "{ projectStatuses { nodes { id name color type position } } users(first: 200, filter: { active: { eq: true } }) { nodes { id name displayName avatarUrl isMe } } teams(first: 50) { nodes { key members(first: 200) { nodes { id } } } } }" }) });
           const j = await res.json();
           const users = (j.data?.users?.nodes ?? []).sort((a, b) => (b.isMe - a.isMe) || String(a.displayName ?? a.name).localeCompare(String(b.displayName ?? b.name)));
-          this.linMeta = { at: Date.now(), statuses: (j.data?.projectStatuses?.nodes ?? []).sort((a, b) => a.position - b.position), users };
+          const teamMembers = Object.fromEntries((j.data?.teams?.nodes ?? []).map((tm) => [tm.key, (tm.members?.nodes ?? []).map((m) => m.id)]));
+          this.linMeta = { at: Date.now(), statuses: (j.data?.projectStatuses?.nodes ?? []).sort((a, b) => a.position - b.position), users, teamMembers };
         } catch { this.linMeta = { at: Date.now(), statuses: [], users: [] }; }
         this.linMetaBusy = false;
         cx.notify();
