@@ -37,7 +37,7 @@ export const needsPageMethods = {
     // (or All clear), and on the right lighter boxes inside it for what's going on meanwhile (agents,
     // reviews, issues in flight), each a click to its page.
     const sd = shared("pipeline.side") ?? {}, narrow = this.narrow();
-    const box = (id) => v_flex().id(id).rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).shadow_sm().overflow_hidden();
+    const box = (id) => v_flex().id(id).rounded(R.box).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).shadow_sm().overflow_hidden();
     const go = (scope, page) => setShared("pipeline.goScope", { scope, page, at: Date.now() });
     const agents = (sd.agents ?? []).filter((a) => a.role !== "shepherd"), working = agents.filter((a) => a.status === "working").length;
     const prs = (shared("pipeline.deskPrs") ?? []).length;

@@ -3542,7 +3542,7 @@ export default class PipelineBoard extends View {
       .when(!narrow, (el) => el.w(324).flex_none().h_full().min_h(0).overflow_y_scrollbar())
       .child(inner("ovb-props", properties)).child(inner("ovb-ms", sideMs)).child(inner("ovb-prog", progress)).child(inner("ovb-act", activity));
     return div().flex_1().min_h(0).flex().flex_col().px(12).py(4)
-      .child(v_flex().id("ov-panel").flex_1().min_h(0).w_full().rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_hidden()
+      .child(v_flex().id("ov-panel").flex_1().min_h(0).w_full().rounded(R.box).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_hidden()
         .when(Boolean(tabs), (el) => el.child(tabs))
         .child((narrow ? v_flex().overflow_y_scrollbar() : h_flex()).id("ov-body").flex_1().min_h(0).w_full()
           .child(narrow ? propsBox : main()).child(narrow ? main() : propsBox)));

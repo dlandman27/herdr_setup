@@ -238,7 +238,7 @@ export const assistantsMethods = {
     const statusOf = (x) => (x.addr && liveAddr.has(x.addr) && !x.result ? "running" : x.result?.status ?? (x.error ? "error" : "ended"));
     const colorOf = (st) => (st === "running" ? O.working : st === "drafted" ? O.ready : st === "error" ? O.needs : O.passive);
     const when = (x) => new Date(x.started).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-    const panel = (id) => v_flex().id(id).rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).shadow_sm().overflow_hidden();
+    const panel = (id) => v_flex().id(id).rounded(R.box).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).shadow_sm().overflow_hidden();
     const head = (title, right = null) => h_flex().flex_none().h(48).px(16).gap(8).items_center().border_b(1).border_color(O.border)
       .child(div().flex_1().text_size(T.base).font_semibold().text_color(O.fg).child(title)).when(Boolean(right), (el) => el.child(right));
     const st = sel ? statusOf(sel) : null, r = sel?.result, alive = sel?.addr && liveAddr.has(sel.addr);

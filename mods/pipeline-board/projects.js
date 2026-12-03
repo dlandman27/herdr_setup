@@ -186,7 +186,7 @@ export const projectsMethods = {
       // One panel the page's full height: its bar and column header stay put, the rows (and Archived) scroll in it.
       .child(div().flex_1().min_h(0).flex().flex_col().px(12).pb(4).child((() => {
         const list = (side.projects ?? []).filter((p) => !gone.has(p.name));
-        return v_flex().flex_1().min_h(0).w_full().rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_hidden()
+        return v_flex().flex_1().min_h(0).w_full().rounded(R.box).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_hidden()
           .child(bar)
           .child(head.flex_none())
           .child(v_flex().id("pj-scroll").flex_1().min_h(0).overflow_y_scrollbar()

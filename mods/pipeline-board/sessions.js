@@ -321,7 +321,7 @@ export function sessionsPage(view, cx) {
   const shown = all.filter((x) => !arch.has(x.id));
   const counts = { all: shown.length, bots: shown.filter((x) => bots.has(x.id)).length, sessions: shown.filter((x) => !bots.has(x.id)).length,
     archived: all.filter((x) => arch.has(x.id)).length };
-  const card = () => v_flex().rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).shadow_sm().overflow_hidden();
+  const card = () => v_flex().rounded(R.box).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).shadow_sm().overflow_hidden();
   const narrow = view.narrow?.();
 
   const inbox = card().id("ss-inbox").when(!narrow, (el) => el.w(360).flex_none()).when(narrow, (el) => el.flex_1()).h_full().min_h(0)
@@ -834,7 +834,7 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
     .when(!pane && !inbox, (el) => el.child(tabs(view, id)))
     // The rounded frame keeps a 6px inset the scrolling content never enters (Herdr clips to
     // rectangles, so content scrolled into the corners would square them off).
-    .child(v_flex().id("ss-tr-frame").flex_1().min_h(0).p(6).rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge)
+    .child(v_flex().id("ss-tr-frame").flex_1().min_h(0).p(6).rounded(R.box).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge)
       // (In the side panel its own header names the session: no second one here.)
       .when(!pane, (el) => el.child(header))
       .when(Boolean(subStrip), (el) => el.child(subStrip))
