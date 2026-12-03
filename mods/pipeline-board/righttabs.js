@@ -113,7 +113,7 @@ export const rightTabsMethods = {
     const tab = (t, i) => {
       const on = t.key === st.active, v = t.view;
       const face = (v.kind === "chat" || v.kind === "terminal") && v.agent ? this.face?.(v.agent, 16) : null;
-      return h_flex().id(`rt-${i}`).h(32).min_w(0).max_w(220).flex_shrink().px(10).gap(8).items_center().rounded(R.md).cursor_pointer()
+      return h_flex().id(`rt-${i}`).h(32).min_w(0).max_w(220).flex_shrink(1).px(10).gap(8).items_center().rounded(R.md).cursor_pointer()
         .when(on, (el) => el.bg(O.muted).border(1).border_color(O.border))
         .when(!on, (el) => el.hover((h) => h.bg(O.hover)))
         .on_click((_e, cx) => { ask("select", { key: t.key }); cx.notify(); })
