@@ -387,6 +387,8 @@ export default class PipelineBoard extends View {
     }
     // My issues: yours, or every open ticket of your teams (the All list and its search box).
     try { this.ticketScope = localStorage.getItem("ticketScope") || "mine"; } catch { this.ticketScope = "mine"; }
+    // Windows a past run left listed (overlay ids start over each launch): back() would "close" those first.
+    if (props()?.part === "main") setShared("pipeline.modals", []);
     this.allTicketsInit();
     // The draft editor: this mod opened as a dialog over itself.
     // The queen window's right-hand panel: this mod opened beside her session.
@@ -2295,7 +2297,8 @@ export default class PipelineBoard extends View {
       .border(1).border_color(O.border).text_size(T.xs).text_color(O.fg).hover((st) => st.bg(O.fg + "10"))
       .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); onClick(); cx.notify(); }).child(label);
     return h_flex().id("ticket-head").size_full().pl(10).pr(8).gap(10).items_center().rounded_t(18).font_family(SANS).text_color(O.fg)
-      .child(btn("tb-back", "mods/workspace-chrome/chevron-left.svg", "Back (⌘[)", () => this.back()))
+      // (Straight back to the page: back() would shut the right panel first.)
+      .child(btn("tb-back", "mods/workspace-chrome/chevron-left.svg", "Back (⌘[)", () => showBoard()))
       .child(div().flex_none().font_family(MONO).text_size(T.sm).text_color(O.mutedFg).child(t.id))
       .child(div().flex_1().min_w(0).overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(T.base).font_semibold().child(t.title || ""))
       .when(Boolean(t.hasSession), (el) => el.child(pill("tb-sess", "Session", () => setShared("pipeline.openTicket", { id: t.id, session: true }))))
