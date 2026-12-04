@@ -164,6 +164,10 @@ const SIDEBAR_W = 248;
 // The Hive sidebar collapses all the way (the layout hides its block); ⌘\ or the bottom bar brings it back.
 const hiveHidden = () => Boolean(findNode(herdrLayout(), "hive")?.hidden);
 const toggleHive = () => run("layout.toggle", { id: "hive" });
+// The rail hovered open over the page (the layout's "peek_open" on hive, the fork's Herdr): it
+// draws the full nav there while the rail keeps its place underneath.
+const peeking = () => shared("herdr.peek") === "hive";
+const peekWidth = () => findNode(herdrLayout(), "hive")?.peek_open ?? null;
 // Dragged narrower, the sidebar card goes to a rail of icons under COMPACT_AT, then shuts under
 // COLLAPSE_AT (the layout lets it be dragged down to 60px). Shut, a squiggle on the board's left edge
 // brings it back: click it, or drag it out to the width you want.
@@ -889,6 +893,8 @@ export default class PipelineBoard extends View {
           // Rail or full nav: decided once the width settles (160 ms), so a slide open or shut doesn't
           // flip between them on the way. (The timer is kept: GPUI cancels a dropped one.)
           const compact = size.width < COMPACT_AT;
+          // Opened by hovering the rail (Herdr's peek_open): it stays the rail underneath, so no flip.
+          if (peeking()) return;
           if (compact !== this.compact) this.compactT = cx.timer.after(160, (cx) => { if (this.compact !== this.wantCompact) { this.compact = this.wantCompact; cx.notify(); } });
           this.wantCompact = compact;
           // Herdr snaps the sidebar (layout snap) and closes it itself; this only catches a layout without snap.
@@ -1133,7 +1139,7 @@ export default class PipelineBoard extends View {
   // (the rail): the places' icons with badges. A click asks the main board to go there.
   sidebar(t, side) {
     const sd = shared("pipeline.side") ?? {};
-    const compact = props()?.part === "sidebar" && Boolean(this.compact);
+    const compact = props()?.part === "sidebar" && Boolean(this.compact) && !(peeking() && this.navIcons());
     const scope = this.scopeOf(), page = this.pageOf();
     const names = this.hiveNames();
     const go = (sc, pg) => setShared("pipeline.goScope", { scope: sc, page: pg, at: Date.now() });
@@ -1228,12 +1234,20 @@ export default class PipelineBoard extends View {
       // Chats: just the place; the Chats page lists them (no list in the nav or the rail's hover menu).
       agents: () => [],
     };
+    // The rail's icon (hovering the rail opens the whole nav over the page, so no menu of its own).
+    const railIcon = (key, icon, n, alert, onClick) => div().id(`nav-${key}`).size(46).relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
+      .when(place === key, (el) => el.bg(tintOf(key) + "1f").child(wavyOutline(46, 46, tintOf(key) + "d9", { r: 9, inset: 1.5, amp: 1.1, period: 10 })))
+      .when(place !== key, (el) => el.hover((st) => st.bg(O.fg + "12")))
+      .when(true, grab(key)).when(true, dropZone(key))
+      .on_click((_e, cx) => { if (dragging()) return; onClick(); cx.notify(); })
+      .child(svg(`mods/${icon}.svg`).size(18).text_color(place === key ? tintOf(key) : O.fg + "b3"))
+      .when(key === "needs" && n > 0, (el) => el.child(div().absolute().top(3).right(3).child(ui.dot(alert ? O.needs : O.fg + "aa", 7))));
     // Collapsed (the rail): each place's icon; hovering it opens a small menu of what's inside (the
     // same rows as the open nav), so a sub-page is one click away without opening the panel.
     if (compact && shared("pipeline.navWide") !== false) setShared("pipeline.navWide", false); // the rail has no list
     if (compact) return v_flex().id("nav").size_full().items_center().gap(6).pt(14)
       .on_mouse_up("left", (_e, cx) => endDrag(cx)).on_hover((h, cx) => { if (!h && this.navDrag) { this.navDrag = null; cx.notify(); } })
-      .children(PLACES.flatMap(([key, label, icon, n, alert, onClick]) => [dropLine(key, false), HoverCard.new(`navm-${key}`).anchor("left_center").open_delay(120).close_delay(220)
+      .children(PLACES.flatMap(([key, label, icon, n, alert, onClick]) => [dropLine(key, false), (this.navIcons() && peekWidth()) ? railIcon(key, icon, n, alert, onClick) : HoverCard.new(`navm-${key}`).anchor("left_center").open_delay(120).close_delay(220)
         .trigger(div().id(`nav-${key}`).size(46).relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
           // The menu slides out and fades in a frame after it opens; leaving (unless onto the menu),
           // it slides back and fades while the card waits out its close delay.
@@ -1273,7 +1287,9 @@ export default class PipelineBoard extends View {
     // (no logo), and under it the list of the one you're on: Chats' chats, Reviews' PRs, the projects,
     // Tickets' pages. Its page fills the centre; Chats and Reviews show only the open one there.
     if (this.navIcons()) {
-      if (props()?.part === "sidebar" && shared("pipeline.navWide") !== true) setShared("pipeline.navWide", true);
+      // Hovered open over the page, the page keeps its own list (the nav shuts again in a moment).
+      const peek = peeking(), wide = !peek;
+      if (props()?.part === "sidebar" && shared("pipeline.navWide") !== wide) setShared("pipeline.navWide", wide);
       const head = h_flex().id("nav-icons").flex_none().px(6).pb(8).gap(2).items_center().flex_wrap()
         .children(PLACES.map(([key, label, icon, n, alert, onClick]) => {
           const on = place === key;
@@ -1286,6 +1302,11 @@ export default class PipelineBoard extends View {
             .when(key === "needs" && n > 0, (el) => el.child(div().absolute().top(3).right(3).child(ui.dot(O.needs, 6))));
         }))
         .child(div().flex_1())
+        // Hovered open: a pin keeps it open (the nav at its full width).
+        .when(peek, (el) => el.child(div().id("navi-pin").size(36).rounded(R.md).flex().items_center().justify_center().cursor_pointer().tooltip("Keep open")
+          .hover((st) => st.bg(O.fg + "12"))
+          .on_click(() => { run("layout.resize", { id: "hive", px: peekWidth() ?? 268 }); run("layout.peek_close"); })
+          .child(svg("mods/pipeline-board/icons/expand.svg").size(15).text_color(O.fg + "b3"))))
         .child(div().id("navi-settings").size(36).rounded(R.md).flex().items_center().justify_center().cursor_pointer().tooltip("Settings")
           .when(scope === "settings", (el) => el.bg(O.fg + "14"))
           .when(scope !== "settings", (el) => el.hover((st) => st.bg(O.fg + "12")))
@@ -1322,8 +1343,10 @@ export default class PipelineBoard extends View {
         .child(head)
         // (No heading: the lit icon says which list this is.)
         .child(div().flex_none().h(1).mx(8).mb(6).bg(O.border))
-        .child(listed ? v_flex().id("nav-pane").flex_1().min_h(0).child(body)
-          : v_flex().id("nav-pane").flex_1().min_h(0).px(4).pb(8).overflow_y_scrollbar().child(body));
+        .child((listed ? v_flex().id("nav-pane").flex_1().min_h(0).child(body)
+          : v_flex().id("nav-pane").flex_1().min_h(0).px(4).pb(8).overflow_y_scrollbar().child(body))
+          // Hovered open, picking something from the list shuts it.
+          .when(peek, (el) => el.on_mouse_up("left", (_e, cx) => { this.peekT = cx.timer.after(120, () => run("layout.peek_close")); })));
     }
     if (props()?.part === "sidebar" && shared("pipeline.navWide") !== false) setShared("pipeline.navWide", false);
     return v_flex().id("nav").size_full().min_w(220).pl(8).pr(4).pt(10).pb(10).gap(2).overflow_y_scrollbar().text_color(O.fg)
