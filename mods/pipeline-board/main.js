@@ -1296,7 +1296,8 @@ export default class PipelineBoard extends View {
         : v_flex().gap(2).children(rows.length ? rows : [div().px(12).py(8).text_size(T.sm).text_color(O.mutedFg).child("It's all on the page.")]);
       return v_flex().id("nav").size_full().min_w(220).pt(12).text_color(O.fg)
         .child(head)
-        .child(h_flex().flex_none().px(14).pt(4).pb(6).border_t(1).border_color(O.border).child(div().pt(8).child(ui.label(title.toUpperCase()))))
+        // (No heading: the lit icon says which list this is.)
+        .child(div().flex_none().h(1).mx(8).mb(6).bg(O.border))
         .child(listed ? v_flex().id("nav-pane").flex_1().min_h(0).child(body)
           : v_flex().id("nav-pane").flex_1().min_h(0).px(4).pb(8).overflow_y_scrollbar().child(body));
     }
