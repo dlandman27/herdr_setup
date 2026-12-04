@@ -196,7 +196,7 @@ export const rightTabsMethods = {
     // A web tab: Back, Forward, Reload, the address (Enter goes there; words search), Open in your browser.
     const addr = h_flex().id("rt-addr").flex_1().min_w(0).h(32).px(10).gap(8).items_center().rounded_full().bg(NEUTRAL[800]).border(1).border_color(O.border)
       .child(icon("pipeline-board/icons/globe"))
-      .child(div().flex_1().min_w(0).child(Input.new(this.webAddr).w_full().text_size(T.sm)));
+      .child(div().flex_1().min_w(0).child(this.webAddr ? Input.new(this.webAddr).w_full().text_size(T.sm) : div()));
     const addrRow = h_flex().id("rt-addr-row").w_full().h(44).flex_none().px(8).gap(4).items_center()
       .child(webBtn("rt-back", "pipeline-board/icons/arrow-left", "Back", "web.back", Boolean(web?.canGoBack)))
       .child(webBtn("rt-fwd", "pipeline-board/icons/arrow-right", "Forward", "web.forward", Boolean(web?.canGoForward)))
