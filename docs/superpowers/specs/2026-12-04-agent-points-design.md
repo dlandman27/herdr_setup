@@ -30,6 +30,14 @@ pointed when it didn't.
   with a short pulse. The previous mark fades out. Marks are overlays (absolutely placed boxes from the
   match's client rects), so they don't edit the page (Notion's editor never sees them) and follow it on
   scroll. `--clear` removes them.
+- **Not just documents: "show me how to …".** The quote can be a control's label too: a button, link,
+  menu item, tab or field, matched by its visible text, `aria-label`, `title` or placeholder (controls
+  win over body text when both match). So an agent can walk Dylan through doing something in any web app
+  in the panel: open the page, `look` at "Settings", say what to click, `look` at the next thing.
+  Dylan does the clicking; the agent watches `hive panel` (the page's address and title) to see he got
+  there, and `hive panel go <url>` jumps ahead when a step is just "go to this page".
+- **A caption:** `hive look "<quote>" --say "Click this"` puts a small label by the mark (Hive's card
+  look, one line), so a step reads on the page itself, not only in the chat.
 - If the panel is shut, it opens. If the active tab isn't a web page, the answer is `no web page showing`.
 
 ### Fork change (herdr-app)
@@ -51,8 +59,11 @@ pointed when it didn't.
 
 ## Teaching agents
 
-The show-in-hive skill gets "Walk me through it": open the page (or let `look` open the file), then
-for each idea `hive look` its exact words or lines, then explain it. One point per idea, quotes copied
+The show-in-hive skill gets "Walk me through it", for explaining a doc or code and for "show me how
+to …" in a web app: open the page (or let `look` open the file), then for each idea or step
+`hive look` its exact words, lines or control label (with `--say` for a step's instruction), then
+explain it. For a how-to, one step per reply turn: wait for Dylan to do it (or check `hive panel`)
+before pointing at the next. One point per idea, quotes copied
 from the page, never paraphrased. Check the answer; on `not on the page` try a shorter quote.
 
 ## Chats started in Hive know where they are
@@ -77,6 +88,7 @@ the snapshot.
 
 - Highlights tied to chat messages (clicking an old message points again): needs claude-chat changes.
 - Voice.
+- The agent clicking or typing in the page for Dylan: it points, he acts.
 
 ## Testing
 
