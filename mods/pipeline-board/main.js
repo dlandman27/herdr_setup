@@ -1275,7 +1275,8 @@ export default class PipelineBoard extends View {
             .when(!on, (el) => el.hover((st) => st.bg(O.fg + "12")))
             .on_click((_e, cx) => { onClick(); cx.notify(); })
             .child(svg(`mods/${icon}.svg`).size(17).text_color(on ? tintOf(key) : O.fg + "b3"))
-            .when(n > 0, (el) => el.child(div().absolute().top(3).right(3).child(ui.dot(alert ? O.needs : O.fg + "aa", 6))));
+            // Only Needs you carries a dot (something's waiting on you); the other places' counts are on their lists.
+            .when(key === "needs" && n > 0, (el) => el.child(div().absolute().top(3).right(3).child(ui.dot(O.needs, 6))));
         }))
         .child(div().flex_1())
         .child(div().id("navi-settings").size(36).rounded(R.md).flex().items_center().justify_center().cursor_pointer().tooltip("Settings")
