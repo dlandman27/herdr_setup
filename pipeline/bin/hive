@@ -6,6 +6,13 @@
            [--id NAME]                   name it: later shows with the same id update it in place
   hive close NAME                        take it away
 
+  hive panel                             what's in the right panel: numbered tabs, the page showing
+  hive panel open URL [--background]     a page in a new tab (up front unless --background)
+  hive panel go [N] URL                  send tab N (default: the one showing) to URL
+  hive panel select|close N              pick tab N, or close it
+  hive panel back|forward|reload         on the page showing
+  hive panel show|hide                   slide the panel open or shut (its tabs stay)
+
 Each show is ~/.claude/pipeline/shows/<id>.json; the board watches that folder and opens it in the
 right panel. Prints the id.
 """
@@ -13,6 +20,7 @@ import argparse, datetime, glob, json, os, re, sys, tempfile, uuid
 
 ROOT = os.environ.get("PIPELINE_ROOT") or os.path.expanduser("~/.claude/pipeline")
 SHOWS = os.path.join(ROOT, "shows")
+PANEL = os.path.join(ROOT, "panel")
 MAX_BODY = 200_000
 KEEP = 30
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
@@ -80,6 +88,44 @@ def close(i):
         return False
 
 
+def panel(a):
+    """Read the panel's state (the board writes it), or drop a request for the board to do."""
+    if not a.op:
+        try:
+            with open(os.path.join(PANEL, "state.json"), encoding="utf-8") as f: st = json.load(f)
+        except OSError:
+            sys.exit("hive panel: the board hasn't said what's in the panel yet (is Herdr open?)")
+        if a.json: print(json.dumps(st, indent=2)); return
+        print(f"panel {'open' if st.get('open') else 'hidden'}, {len(st.get('tabs', []))} tabs")
+        for t in st.get("tabs", []):
+            extra = t.get("url") or t.get("show") or t.get("session") or ""
+            print(f"{'*' if t.get('active') else ' '} {t['n']}. [{t.get('kind')}] {t.get('title') or ''}{'  ' + extra if extra else ''}")
+        return
+    args = list(a.args)
+    req = {"op": a.op}
+    if a.op == "open":
+        if len(args) != 1: sys.exit("hive panel open URL")
+        req.update(url=args[0], background=a.background)
+    elif a.op == "go":
+        if len(args) == 1: req["url"] = args[0]
+        elif len(args) == 2 and args[0].isdigit(): req.update(tab=int(args[0]), url=args[1])
+        else: sys.exit("hive panel go [N] URL")
+    elif a.op in ("select", "close"):
+        if len(args) != 1 or not args[0].isdigit(): sys.exit(f"hive panel {a.op} N")
+        req["tab"] = int(args[0])
+    elif a.op in ("back", "forward", "reload", "show", "hide"):
+        if args: sys.exit(f"hive panel {a.op} takes nothing")
+    else:
+        sys.exit(f"hive panel: unknown {a.op!r} (open, go, select, close, back, forward, reload, show, hide)")
+    os.makedirs(PANEL, exist_ok=True)
+    # Named by time, so the board does them in order.
+    path = os.path.join(PANEL, f"req-{datetime.datetime.now().strftime('%Y%m%d%H%M%S%f')}-{uuid.uuid4().hex[:4]}.json")
+    fd, tmp = tempfile.mkstemp(dir=PANEL, suffix=".tmp")
+    with os.fdopen(fd, "w", encoding="utf-8") as f: json.dump(req, f)
+    os.replace(tmp, path)
+    print("asked: " + " ".join([a.op, *args]))
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="hive", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -87,7 +133,11 @@ def main(argv=None):
     s.add_argument("--title", required=True); s.add_argument("--md"); s.add_argument("--url"); s.add_argument("--note")
     s.add_argument("--id"); s.add_argument("--agent")
     c = sub.add_parser("close"); c.add_argument("id")
+    pn = sub.add_parser("panel"); pn.add_argument("op", nargs="?"); pn.add_argument("args", nargs="*")
+    pn.add_argument("--background", action="store_true"); pn.add_argument("--json", action="store_true")
     a = p.parse_args(argv)
+    if a.cmd == "panel":
+        return panel(a)
     if a.cmd == "show":
         i = show(a); print(i); return i
     check_id(a.id, "close")

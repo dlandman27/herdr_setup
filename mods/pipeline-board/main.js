@@ -32,6 +32,7 @@ import { rightTabsMethods } from "./righttabs.js";
 import { needsPageMethods } from "./needs-page.js";
 import { topbarMethods } from "./topbar.js";
 import { allTicketsMethods } from "./alltickets.js";
+import { panelCtlMethods } from "./panelctl.js";
 import { openLink } from "./links.js";
 
 export const ROOT = `${home()}/.claude/pipeline`;
@@ -486,6 +487,8 @@ export default class PipelineBoard extends View {
       // The sessions list for the nav (Agents), kept fresh every couple of minutes.
       loadSessions(this, cx, true);
       watchShows(this, cx);
+      // `hive panel`: agents read and change the right panel.
+      this.watchPanel(cx);
       this.sessTimer = cx.timer.every(120000, (cx) => loadSessions(this, cx, true));
       // What ⌘K lists as tickets (the menu is its own copy and can't see the board's cards).
       this.palTimer = cx.timer.every(8000, () => this.sharePaletteTickets());
@@ -976,7 +979,7 @@ export default class PipelineBoard extends View {
       this.healingLeft = true;
       this.renderCx.timer.after(0, () => { Promise.resolve(this.closeSide("left")).finally(() => { this.healingLeft = false; }); });
     }
-    if (props()?.part === "main") this.tabOps();
+    if (props()?.part === "main") { this.tabOps(); this.publishPanel(); }
     const op = shared("pipeline.sideOp");
     if (props()?.part === "main" && op?.at && op.at > (this.opSeen ?? this.bornAt ?? 0)) {
       this.opSeen = op.at;
@@ -5285,4 +5288,4 @@ export default class PipelineBoard extends View {
 }
 
 // Pages and pieces kept in their own files, as methods on the board.
-Object.assign(PipelineBoard.prototype, assistantsMethods, projectsMethods, needsPageMethods, topbarMethods, rightTabsMethods, allTicketsMethods);
+Object.assign(PipelineBoard.prototype, assistantsMethods, projectsMethods, needsPageMethods, topbarMethods, rightTabsMethods, allTicketsMethods, panelCtlMethods);
