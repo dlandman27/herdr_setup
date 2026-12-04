@@ -181,13 +181,28 @@ export async function closeQuietChats() {
   }
 }
 
-// What every chat started here is told: it ends itself only when Dylan says he's done with it.
-const CHAT_RULES = ["--append-system-prompt", "You are a chat in Herdr, in your own terminal ($HC_TERMINAL_ID). "
-  + "When Dylan says he's done with this chat (\"done\", \"close this chat\", \"end it\", \"you can go\"), finish anything in flight, "
-  + "reply with a one-line wrap-up, then end your session by running `hc kill $HC_TERMINAL_ID`. Never end it otherwise. "
-  + "The conversation stays in Herdr's Chats list, and Continue reopens it.",
-  // Allowed without asking, and only for its own terminal.
-  "--allowedTools", "Bash(hc kill $HC_TERMINAL_ID)"];
+// What every chat started here is told: that it's in Hive with Dylan's right panel beside it (and what's
+// in it and on the main page as it starts), and that it ends itself only when Dylan says he's done.
+function chatRules(view) {
+  let now = "";
+  try {
+    const st = view.panelState?.();
+    const tabs = (st?.tabs ?? []).map((t) => `${t.active ? "*" : " "} ${t.n}. [${t.kind}] ${t.title ?? ""}${t.url ? `  ${t.url}` : ""}`);
+    const page = view.currentRecent?.();
+    now = "\n\nWhat Dylan has open as this chat starts (run `hive panel` for what's there later):"
+      + `\nMain page: ${page ? `${page.kind}: ${page.title}` : "the board"}`
+      + `\nRight panel (${st?.open ? "open" : "hidden"}):${tabs.length ? `\n${tabs.join("\n")}` : " no tabs"}`;
+  } catch {}
+  return ["--append-system-prompt", "You are a chat in Hive, Dylan's command centre in Herdr, in your own terminal ($HC_TERMINAL_ID). "
+    + "Beside this chat is Dylan's right panel: show him things there rather than only describing them, when it helps him see "
+    + "(a doc or ticket you're discussing, something you made, code you're explaining): `hive panel open <url>` opens a page, "
+    + "`hive show` shows markdown you write, `hive panel` lists what's open (the show-in-hive skill has the rest). "
+    + "When Dylan says he's done with this chat (\"done\", \"close this chat\", \"end it\", \"you can go\"), finish anything in flight, "
+    + "reply with a one-line wrap-up, then end your session by running `hc kill $HC_TERMINAL_ID`. Never end it otherwise. "
+    + "The conversation stays in Herdr's Chats list, and Continue reopens it." + now,
+    // Allowed without asking, and only for its own terminal.
+    "--allowedTools", "Bash(hc kill $HC_TERMINAL_ID)"];
+}
 
 // Continue: the session runs in a Herdr terminal and stays on this page, which then talks to it (the
 // box sends to the terminal; the conversation refreshes as it answers). Its raw terminal is a button away.
@@ -205,7 +220,7 @@ function continueSession(view, s, cx, prompt = null) {
   cx.notify();
   cx.spawn(async (cx) => {
     const shell = ["zsh", "-lic", 'exec "$@"', "zsh"];
-    const r = await exec("hc", ["run", "--bg", "--json", "--outlive-parent", "--name", `claude-${s.id.slice(0, 8)}`, "--cwd", s.cwd ?? "~", ...shell, "claude", ...CHAT_RULES, "--resume", s.id, ...(prompt ? [prompt] : [])]).catch((e) => ({ code: 1, stderr: String(e) }));
+    const r = await exec("hc", ["run", "--bg", "--json", "--outlive-parent", "--name", `claude-${s.id.slice(0, 8)}`, "--cwd", s.cwd ?? "~", ...shell, "claude", ...chatRules(view), "--resume", s.id, ...(prompt ? [prompt] : [])]).catch((e) => ({ code: 1, stderr: String(e) }));
     view.sessBusy = null;
     let addr = null;
     try { addr = JSON.parse(r.stdout).address; } catch {}
@@ -227,7 +242,7 @@ function newChat(view, cx, cwd) {
     const id = ((await exec("uuidgen", []).catch(() => null))?.stdout ?? "").trim().toLowerCase();
     if (!id) { view.sessBusy = null; view.sessError = "couldn't make a session id"; cx.notify(); return; }
     const shell = ["zsh", "-lic", 'exec "$@"', "zsh"];
-    const r = await exec("hc", ["run", "--bg", "--json", "--outlive-parent", "--name", `claude-${id.slice(0, 8)}`, "--cwd", cwd, ...shell, "claude", ...CHAT_RULES, "--session-id", id]).catch((e) => ({ code: 1, stderr: String(e) }));
+    const r = await exec("hc", ["run", "--bg", "--json", "--outlive-parent", "--name", `claude-${id.slice(0, 8)}`, "--cwd", cwd, ...shell, "claude", ...chatRules(view), "--session-id", id]).catch((e) => ({ code: 1, stderr: String(e) }));
     view.sessBusy = null;
     let addr = null;
     try { addr = JSON.parse(r.stdout).address; } catch {}
