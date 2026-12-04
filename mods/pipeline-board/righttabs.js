@@ -294,6 +294,11 @@ export const rightTabsMethods = {
           .child(h_flex().gap(8)
             .child(card("nt-chat", "pipeline-board/icons/chat", "Side chat", this.ntBusy === "chat", (c) => this.sideChat(c)))
             .child(card("nt-term", "workspace-chrome/terminal", "Terminal", this.ntBusy === "term", (c) => this.sideTerminal(c)))
+            .child(card("nt-web", "pipeline-board/icons/globe", "Browser", false, (c) => {
+              if (canWeb()) open({ kind: "web", url: "https://www.google.com", n: Date.now() });
+              else this.ntError = "The browser needs the new Herdr: quit Herdr (⌘Q) and open it again.";
+              c.notify();
+            }))
             .child(card("nt-sim", "over9k-preview/icons/smartphone", "Simulator", false, () => open({ kind: "sim" }))))
           .when(Boolean(this.ntError), (e2) => e2.child(div().text_size(T.sm).text_color(O.failed).child(this.ntError)))
           .when((sd.agents ?? []).length > 0, (e2) => e2.child(div().pt(6).text_size(T.sm).text_color(O.mutedFg).child("Bots running"))
