@@ -833,10 +833,12 @@ export default class PipelineBoard extends View {
     const sv = shared("pipeline.view");
     // The panel the rail opens beside itself when hovered: the full nav, solid, over the page.
     // (Herdr places it level with the rail's block; the rail's card sits 4px inside that, so this does too.)
-    // It slides in from the rail and fades up each time it opens.
-    if (props()?.part === "peek" && peeking() !== this.peekOpen) {
-      this.peekOpen = peeking(); this.peekIn = false;
-      if (this.peekOpen) this.peekT = cx.timer.after(16, (cx) => { this.peekIn = true; cx.notify(); });
+    // It slides in from the rail and fades up each time it opens. (This copy isn't drawn while shut, so
+    // it can miss the shutting: the rail, always drawn, stamps each opening in "pipeline.peekOpenAt".)
+    const openedAt = props()?.part === "peek" ? shared("pipeline.peekOpenAt") ?? 0 : 0;
+    if (props()?.part === "peek" && openedAt !== this.peekSeenAt) {
+      this.peekSeenAt = openedAt; this.peekIn = false;
+      this.peekT = cx.timer.after(16, (cx) => { this.peekIn = true; cx.notify(); });
     }
     if (props()?.part === "peek") return v_flex().size_full().min_h(0).py(4).child(mouseBack(v_flex().id("hive-peek"), this).relative().flex_1().min_h(0).pt(8).rounded(18).overflow_hidden()
       .left(this.peekIn ? 0 : -14).opacity(this.peekIn ? 1 : 0)
@@ -1310,6 +1312,7 @@ export default class PipelineBoard extends View {
     };
     // The hover panel shut: it opens next time on the icon under the pointer (else where you are).
     if (compact && !peeking() && shared("pipeline.peekPlace") != null) setShared("pipeline.peekPlace", null);
+    if (compact && peeking() !== Boolean(this.railPeek)) { this.railPeek = peeking(); if (this.railPeek) setShared("pipeline.peekOpenAt", Date.now()); }
     if (compact) return v_flex().id("nav").size_full().items_center().gap(6).pt(14)
       .on_mouse_up("left", (_e, cx) => endDrag(cx)).on_hover((h, cx) => { if (!h && this.navDrag) { this.navDrag = null; cx.notify(); } })
       .children(PLACES.flatMap(([key, label, icon, n, alert, onClick]) => [dropLine(key, false), (this.navIcons() && peekWidth()) ? railIcon(key, icon, n, alert, onClick) : HoverCard.new(`navm-${key}`).anchor("left_center").open_delay(120).close_delay(220)
