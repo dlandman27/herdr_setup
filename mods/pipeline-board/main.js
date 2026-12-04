@@ -1283,7 +1283,12 @@ export default class PipelineBoard extends View {
     };
     // The rail's icon (hovering the rail opens the whole nav over the page, so no menu of its own).
     const railIcon = (key, icon, n, alert, onClick) => div().id(`nav-${key}`).size(46).relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
-      .on_hover((h) => { if (h && shared("pipeline.peekPlace") !== key) setShared("pipeline.peekPlace", key); })
+      // On an icon, the hover panel lists that place; on the rail between icons, the place you're on.
+      .on_hover((h, cx) => {
+        if (h) { this.iconOver = key; if (shared("pipeline.peekPlace") !== key) setShared("pipeline.peekPlace", key); return; }
+        if (this.iconOver === key) this.iconOver = null;
+        this.iconT = cx.timer.after(60, () => { if (!this.iconOver && this.railOver && shared("pipeline.peekPlace") != null) setShared("pipeline.peekPlace", null); });
+      })
       .when(place === key, (el) => el.bg(tintOf(key) + "1f").child(wavyOutline(46, 46, tintOf(key) + "d9", { r: 9, inset: 1.5, amp: 1.1, period: 10 })))
       .when(place !== key, (el) => el.hover((st) => st.bg(O.fg + "12")))
       .when(true, grab(key)).when(true, dropZone(key))
@@ -1320,7 +1325,7 @@ export default class PipelineBoard extends View {
       else if (shared("pipeline.peekPlace") != null) setShared("pipeline.peekPlace", null);
     }
     if (compact) return v_flex().id("nav").size_full().items_center().gap(6).pt(14)
-      .on_mouse_up("left", (_e, cx) => endDrag(cx)).on_hover((h, cx) => { if (!h && this.navDrag) { this.navDrag = null; cx.notify(); } })
+      .on_mouse_up("left", (_e, cx) => endDrag(cx)).on_hover((h, cx) => { this.railOver = h; if (!h && this.navDrag) { this.navDrag = null; cx.notify(); } })
       .children(PLACES.flatMap(([key, label, icon, n, alert, onClick]) => [dropLine(key, false), (this.navIcons() && peekWidth()) ? railIcon(key, icon, n, alert, onClick) : HoverCard.new(`navm-${key}`).anchor("left_center").open_delay(120).close_delay(220)
         .trigger(div().id(`nav-${key}`).size(46).relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
           // The menu slides out and fades in a frame after it opens; leaving (unless onto the menu),
