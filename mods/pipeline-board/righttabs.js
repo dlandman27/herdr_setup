@@ -4,7 +4,7 @@
 // what you open yourself switches to its tab. Shutting the panel only hides it: the tabs (shared, so
 // kept across restarts) come back as they were. + opens a New tab page: Side chat, Terminal, recent
 // chats and a search. ⌃1…⌃9 pick a tab. Mixed into PipelineBoard by main.js.
-import { div, svg } from "gpui-kit";
+import { div, image, svg } from "gpui-kit";
 import { Input, h_flex, v_flex } from "gpui-base";
 import { exec, home, run, setShared, shared, terminals } from "herdr";
 import { readFile } from "fs/promises";
@@ -57,6 +57,26 @@ export const asUrl = (q) => {
 };
 // A web tab's page lives in the panel's body block: Herdr publishes where it is (herdr.web.dock-chat).
 const webNow = () => shared("herdr.web.dock-chat");
+// A site's icon (from Google's favicon service, saved under the mod: image() only draws local files).
+// Null until it's here, and for local addresses.
+const icons = {};
+function favicon(url, cx) {
+  const host = hostOf(url).toLowerCase();
+  if (!/^https?:/i.test(url ?? "") || /^(localhost|127\.|0\.0\.0\.0|\[)/.test(host) || !/\./.test(host)) return null;
+  const file = `fav-${host.replace(/[^\w.-]/g, "_")}.png`;
+  if (icons[file] === "ok") return `mods/pipeline-board/avatars/${file}`;
+  if (!icons[file] && cx) {
+    icons[file] = "busy";
+    const path = `${home()}/.config/herdr-app/mods/pipeline-board/avatars/${file}`;
+    cx.spawn(async (cx) => {
+      const r = await exec("sh", ["-c", 'mkdir -p "$(dirname "$1")"; [ -s "$1" ] || curl -sSfL --max-time 15 -o "$1" "$2"; [ -s "$1" ]', "sh", path,
+        `https://www.google.com/s2/favicons?sz=64&domain=${encodeURIComponent(host)}`]).catch(() => ({ code: 1 }));
+      icons[file] = r.code === 0 ? "ok" : "failed";
+      cx.notify();
+    });
+  }
+  return null;
+}
 
 export const rightTabsMethods = {
   // Adds `view` as a tab (or finds its tab) and, unless `background`, makes it the active one.
@@ -169,11 +189,13 @@ export const rightTabsMethods = {
     const tab = (t, i) => {
       const on = t.key === st.active, v = t.view;
       const face = (v.kind === "chat" || v.kind === "terminal") && v.agent ? this.face?.(v.agent, 16) : null;
+      const fav = v.kind === "web" ? favicon(on && webNow()?.url ? webNow().url : v.url, this.renderCx) : null;
       return h_flex().id(`rt-${i}`).h(32).flex_1().min_w(56).max_w(220).px(10).gap(8).items_center().rounded(R.md).cursor_pointer()
         .when(on, (el) => el.bg(O.muted).border(1).border_color(O.border))
         .when(!on, (el) => el.hover((h) => h.bg(O.hover)))
         .on_click((_e, cx) => { ask("select", { key: t.key }); cx.notify(); })
-        .child(face ? div().size(16).flex_none().rounded_full().overflow_hidden().child(face) : icon(ICON[v.kind] ?? "pipeline-board/icons/chat", on ? O.fg : O.mutedFg))
+        .child(face ? div().size(16).flex_none().rounded_full().overflow_hidden().child(face)
+          : fav ? image(fav).size(14).flex_none().rounded(R.sm) : icon(ICON[v.kind] ?? "pipeline-board/icons/chat", on ? O.fg : O.mutedFg))
         .child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(on ? O.fg : O.mutedFg)
           .child(on && v.kind === "web" && webNow()?.title ? webNow().title : titleOfTab(v)))
         .when(Boolean(t.dot), (el) => el.child(div().size(7).flex_none().rounded_full().bg(O.needs)))
@@ -203,7 +225,7 @@ export const rightTabsMethods = {
     if (act?.view.kind !== "web" || appWeb) return v_flex().size_full().justify_center().font_family(SANS).child(tabsRow);
     // A web tab: Back, Forward, Reload, the address (Enter goes there; words search), Open in your browser.
     const addr = h_flex().id("rt-addr").flex_1().min_w(0).h(32).px(10).gap(8).items_center().rounded_full().bg(NEUTRAL[800]).border(1).border_color(O.border)
-      .child(icon("pipeline-board/icons/globe"))
+      .child((() => { const f = favicon(web?.url ?? act.view.url, this.renderCx); return f ? image(f).size(14).flex_none().rounded(R.sm) : icon("pipeline-board/icons/globe"); })())
       .child(div().flex_1().min_w(0).child(this.webAddr ? Input.new(this.webAddr).w_full().text_size(T.sm) : div()));
     const addrRow = h_flex().id("rt-addr-row").w_full().h(44).flex_none().px(8).gap(4).items_center()
       .child(webBtn("rt-back", "pipeline-board/icons/arrow-left", "Back", "web.back", Boolean(web?.canGoBack)))
