@@ -1234,6 +1234,36 @@ export default class PipelineBoard extends View {
       // Chats: just the place; the Chats page lists them (no list in the nav or the rail's hover menu).
       agents: () => [],
     };
+    // What a place lists in the nav: Chats' chats, Reviews' PRs, the projects, Needs you's filters, Tickets' pages.
+    const listOf = (place) => {
+      this.navTint = tintOf(place);
+        const listed = place === "agents" || place === "prs";
+        const rows = place === "projects" ? names.map((n) => sub(`np-${projectSlug(n)}`, n.split(":")[0], scope === n, () => go(n, "overview"), null, this.scopeCircle(16, n)))
+          : place === "needs" ? [["", "Everything"], ["bots", "Bots & queens"], ["sessions", "Claude sessions"]].map(([k, l]) =>
+            sub(`nn-${k || "all"}`, l, (shared("pipeline.needsFilter") ?? "") === k, () => { setShared("pipeline.needsFilter", k); go("needs", "needs"); }))
+          : place === "tickets" ? (() => {
+            // My issues: how the board shows (Kanban / List), its order, its milestone, then its pages.
+            const b = shared("pipeline.boardNow") ?? {};
+            const ask = (o) => setShared("pipeline.boardAsk", { ...o, at: Date.now() });
+            const head = (id, text) => div().id(id).px(12).pt(10).pb(4).child(ui.label(text));
+            const msName = (k) => (k ? (k === "none" ? "No milestone" : k) : "All milestones");
+            return [
+              head("nt-h-view", "VIEW"),
+              ...(b.views ?? [["kanban", "Kanban"], ["list", "List"]]).map(([k, l]) => sub(`nv-${k}`, l, (b.view ?? "kanban") === k, () => { ask({ view: k }); go("all", "board"); })),
+              ...((b.view ?? "kanban") !== "graph" ? [head("nt-h-sort", "SORT"),
+                ...[["priority", "Priority"], ["recent", "Newest"], ["milestone", "Milestone"]].map(([k, l]) => sub(`ns-${k}`, l, (b.sort ?? "priority") === k, () => { ask({ sort: k }); go("all", "board"); }))] : []),
+              ...((b.msKeys ?? []).length > 1 || b.ms ? [head("nt-h-ms", "MILESTONE"),
+                ...["", ...(b.msKeys ?? [])].map((k) => sub(`nm-${k || "all"}`, msName(k), (b.ms ?? "") === k, () => { ask({ ms: k }); go("all", "board"); }))] : []),
+              head("nt-h-pages", "PAGES"),
+              ...(inside.tickets?.() ?? []),
+            ];
+          })()
+          : inside[place]?.() ?? [];
+        const body = place === "agents" ? sessionsPage(this, this.renderCx, { mode: "list" })
+          : place === "prs" ? reviewsPage(this, this.renderCx, { mode: "list" })
+          : v_flex().gap(2).children(rows.length ? rows : [div().px(12).py(8).text_size(T.sm).text_color(O.mutedFg).child("It's all on the page.")]);
+      return { listed, body };
+    };
     // The rail's icon (hovering the rail opens the whole nav over the page, so no menu of its own).
     const railIcon = (key, icon, n, alert, onClick) => div().id(`nav-${key}`).size(46).relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
       .when(place === key, (el) => el.bg(tintOf(key) + "1f").child(wavyOutline(46, 46, tintOf(key) + "d9", { r: 9, inset: 1.5, amp: 1.1, period: 10 })))
@@ -1245,8 +1275,25 @@ export default class PipelineBoard extends View {
     // Collapsed (the rail): each place's icon; hovering it opens a small menu of what's inside (the
     // same rows as the open nav), so a sub-page is one click away without opening the panel.
     // The rail has no list, unless hovering it opens the whole nav: then the lists live there and pages don't repeat them.
-    const railLists = this.navIcons() && Boolean(peekWidth());
+    const railLists = this.navIcons();
     if (compact && shared("pipeline.navWide") !== railLists) setShared("pipeline.navWide", railLists);
+    // With the icon header, the rail's menu is the place's whole list (what the open nav shows),
+    // beside the rail; it's only built while it's up.
+    const railList = (key, label, n, alert) => {
+      const up = (this.navUp ?? {})[key] || this.navIn === key;
+      const { listed, body } = up ? listOf(key) : { listed: false, body: div() };
+      return v_flex().id(`navmc-${key}`).relative().ml(8).w(300).h(560).max_h(560)
+        .left(up ? 0 : -10).opacity(up ? 1 : 0)
+        .transition("left", { duration: 200, easing: "ease-out" }).transition("opacity", { duration: 160, easing: "ease-out" })
+        .on_hover((h, cx) => { this.navIn = h ? key : null; if (!h) { this.navUp ??= {}; this.navUp[key] = false; } cx.notify(); })
+        .pt(10).rounded(R.box).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg().overflow_hidden().text_color(O.fg)
+        .child(h_flex().px(14).pb(8).gap(8).items_center()
+          .child(div().flex_1().text_size(T.sm).font_semibold().child(label))
+          .when(n > 0, (el) => el.child(count(n, alert))))
+        .child(div().flex_none().h(1).mx(8).mb(6).bg(O.border))
+        .child(listed ? v_flex().id(`navml-${key}`).flex_1().min_h(0).child(body)
+          : v_flex().id(`navml-${key}`).flex_1().min_h(0).px(4).pb(8).overflow_y_scrollbar().child(body));
+    };
     if (compact) return v_flex().id("nav").size_full().items_center().gap(6).pt(14)
       .on_mouse_up("left", (_e, cx) => endDrag(cx)).on_hover((h, cx) => { if (!h && this.navDrag) { this.navDrag = null; cx.notify(); } })
       .children(PLACES.flatMap(([key, label, icon, n, alert, onClick]) => [dropLine(key, false), (this.navIcons() && peekWidth()) ? railIcon(key, icon, n, alert, onClick) : HoverCard.new(`navm-${key}`).anchor("left_center").open_delay(120).close_delay(220)
@@ -1265,7 +1312,7 @@ export default class PipelineBoard extends View {
           .on_click((_e, cx) => { if (dragging()) return; onClick(); cx.notify(); })
           .child(svg(`mods/${icon}.svg`).size(18).text_color(place === key ? tintOf(key) : O.fg + "b3"))
           .when(n > 0, (el) => el.child(div().absolute().top(3).right(3).child(ui.dot(alert ? O.needs : O.fg + "aa", 7)))))
-        .content(v_flex().id(`navmc-${key}`).relative().ml(8).w(260)
+        .content(this.navIcons() ? railList(key, label, n, alert) : v_flex().id(`navmc-${key}`).relative().ml(8).w(260)
           .left((this.navUp ?? {})[key] ? 0 : -10).opacity((this.navUp ?? {})[key] ? 1 : 0)
           .transition("left", { duration: 200, easing: "ease-out" }).transition("opacity", { duration: 160, easing: "ease-out" })
           .on_hover((h, cx) => { this.navIn = h ? key : null; if (!h) { this.navUp ??= {}; this.navUp[key] = false; } cx.notify(); }).max_h(420).p(6).gap(2).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg().overflow_hidden()
@@ -1315,31 +1362,7 @@ export default class PipelineBoard extends View {
           .child(svg("mods/workspace-chrome/settings.svg").size(17).text_color(scope === "settings" ? O.fg : O.fg + "b3")));
       const title = PLACES.find(([k]) => k === place)?.[1] ?? (scope === "settings" ? "Settings" : "");
       this.navTint = tintOf(place);
-      const listed = place === "agents" || place === "prs";
-      const rows = place === "projects" ? names.map((n) => sub(`np-${projectSlug(n)}`, n.split(":")[0], scope === n, () => go(n, "overview"), null, this.scopeCircle(16, n)))
-        : place === "needs" ? [["", "Everything"], ["bots", "Bots & queens"], ["sessions", "Claude sessions"]].map(([k, l]) =>
-          sub(`nn-${k || "all"}`, l, (shared("pipeline.needsFilter") ?? "") === k, () => { setShared("pipeline.needsFilter", k); go("needs", "needs"); }))
-        : place === "tickets" ? (() => {
-          // My issues: how the board shows (Kanban / List), its order, its milestone, then its pages.
-          const b = shared("pipeline.boardNow") ?? {};
-          const ask = (o) => setShared("pipeline.boardAsk", { ...o, at: Date.now() });
-          const head = (id, text) => div().id(id).px(12).pt(10).pb(4).child(ui.label(text));
-          const msName = (k) => (k ? (k === "none" ? "No milestone" : k) : "All milestones");
-          return [
-            head("nt-h-view", "VIEW"),
-            ...(b.views ?? [["kanban", "Kanban"], ["list", "List"]]).map(([k, l]) => sub(`nv-${k}`, l, (b.view ?? "kanban") === k, () => { ask({ view: k }); go("all", "board"); })),
-            ...((b.view ?? "kanban") !== "graph" ? [head("nt-h-sort", "SORT"),
-              ...[["priority", "Priority"], ["recent", "Newest"], ["milestone", "Milestone"]].map(([k, l]) => sub(`ns-${k}`, l, (b.sort ?? "priority") === k, () => { ask({ sort: k }); go("all", "board"); }))] : []),
-            ...((b.msKeys ?? []).length > 1 || b.ms ? [head("nt-h-ms", "MILESTONE"),
-              ...["", ...(b.msKeys ?? [])].map((k) => sub(`nm-${k || "all"}`, msName(k), (b.ms ?? "") === k, () => { ask({ ms: k }); go("all", "board"); }))] : []),
-            head("nt-h-pages", "PAGES"),
-            ...(inside.tickets?.() ?? []),
-          ];
-        })()
-        : inside[place]?.() ?? [];
-      const body = place === "agents" ? sessionsPage(this, this.renderCx, { mode: "list" })
-        : place === "prs" ? reviewsPage(this, this.renderCx, { mode: "list" })
-        : v_flex().gap(2).children(rows.length ? rows : [div().px(12).py(8).text_size(T.sm).text_color(O.mutedFg).child("It's all on the page.")]);
+      const { listed, body } = listOf(place);
       return v_flex().id("nav").size_full().min_w(220).pt(12).text_color(O.fg)
         .child(head)
         // (No heading: the lit icon says which list this is.)
