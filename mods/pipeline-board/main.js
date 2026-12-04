@@ -1616,6 +1616,8 @@ export default class PipelineBoard extends View {
       (this.unseenShows ??= new Set()).add(s.id);
       setShared("pipeline.showsUnseen", this.unseenShows.size);
     }
+    // A web page (a Claude doc, a Notion page, a PR): the page itself, live, in a browser tab up front.
+    if (s.kind === "url" && /^https?:\/\//i.test(s.url ?? "")) return this.openSide("right", { kind: "web", url: s.url, n: Date.now() });
     // A tab with a dot; the panel stays on what you were looking at.
     this.openSide("right", { kind: "show", id: s.id, title: s.title }, { background: true });
   }
