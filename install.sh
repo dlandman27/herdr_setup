@@ -82,6 +82,11 @@ cp /System/Applications/Utilities/Terminal.app/Contents/Resources/Fonts/SF-Mono-
 cp "$VENDOR/layouts/pipeline.json" "$HERDR/layouts/pipeline.json"
 # munza's Better Sidebar (spaces with branches + PR status) replaces the pipeline layout's spaces list.
 rsync -a --delete "$REPO/vendor/munza/better-sidebar/mods/better-sidebar/" "$HERDR/mods/better-sidebar/"
+# Over9k's Preview (github.com/herunan/herdr-over9k, MIT): the iOS simulator (and a web page) in a right-panel
+# tab. mod.json says "none" here (the board opens it as a tab), and it opens on the simulator.
+for m in over9k-preview over9k-preview-screen; do
+  rsync -a --delete --exclude '*.jpg' "$REPO/vendor/herunan/over9k-preview/mods/$m/" "$HERDR/mods/$m/"
+done
 python3 - "$HERDR/layouts/pipeline.json" <<'EOF2'
 import sys
 p = sys.argv[1]
@@ -165,7 +170,7 @@ EOF
 # ── Check ────────────────────────────────────────────────────────────────────
 say "check"
 pipe stages >/dev/null && echo "  pipe runs"
-for m in pipeline-board pipeline-agents pr-review view-toggle better-sidebar; do
+for m in pipeline-board pipeline-agents pr-review view-toggle better-sidebar over9k-preview over9k-preview-screen; do
   herdr-app check "$HERDR/mods/$m" | sed 's/^/  /'
 done
 ls "$HERDR"/*.error 2>/dev/null && echo "  ^ fix these" || echo "  no config errors"

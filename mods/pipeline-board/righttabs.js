@@ -7,6 +7,15 @@
 import { div, svg } from "gpui-kit";
 import { Input, h_flex, v_flex } from "gpui-base";
 import { exec, home, run, setShared, shared, terminals } from "herdr";
+import { readFile } from "fs/promises";
+
+// Whether this Herdr can show web pages (the fork's web blocks): its herdr.d.ts, rewritten on every
+// start, lists web.navigate. Until then a web tab would be a layout Herdr can't read, so none is offered.
+let webOk = null;
+const canWeb = () => {
+  if (webOk === null) { webOk = false; readFile(`${home()}/.config/herdr-app/herdr.d.ts`, "utf8").then((t) => { webOk = /web\.navigate/.test(String(t)); }).catch(() => {}); }
+  return webOk;
+};
 import { MONO, N as NEUTRAL, O, R, SANS, T } from "./look.js";
 import { loadSessions, openSession, titleOf } from "./sessions.js";
 
@@ -19,6 +28,7 @@ export const tabKey = (v) => {
   if (v.kind === "term") return `term:${v.addr}`;
   if (v.kind === "session" || v.kind === "show") return `${v.kind}:${v.id}`;
   if (v.kind === "newtab" || v.kind === "web") return `${v.kind}:${v.n ?? 0}`;
+  if (v.kind === "sim") return "sim"; // one simulator tab: the Preview picks the device
   if (v.kind === "page") return `page:${v.scope}|${v.page}`;
   return v.kind;
 };
@@ -26,10 +36,11 @@ export const rightTabs = () => shared(KEY) ?? { tabs: [], active: null };
 
 const ICON = { chat: "pipeline-board/icons/chat", session: "pipeline-board/icons/chat", show: "workspace-chrome/file-text",
   term: "workspace-chrome/terminal", terminal: "workspace-chrome/terminal", newtab: "pipeline-board/icons/plus", prs: "pr-review/icons/pr",
-  agents: "pipeline-board/icons/bot", chats: "pipeline-board/icons/chat", page: "pipeline-board/icons/board", web: "pipeline-board/icons/globe" };
+  agents: "pipeline-board/icons/bot", chats: "pipeline-board/icons/chat", page: "pipeline-board/icons/board", web: "pipeline-board/icons/globe",
+  sim: "over9k-preview/icons/smartphone" };
 const titleOfTab = (v) => (v.kind === "chat" || v.kind === "terminal" ? v.agent?.who ?? "Chat"
   : v.kind === "term" ? "Terminal" : v.kind === "newtab" ? "New tab" : v.kind === "prs" ? "Reviews" : v.kind === "agents" ? "Agents"
-  : v.kind === "chats" ? "Chats" : v.kind === "web" ? v.title || hostOf(v.url) : v.title ?? v.page ?? "Tab");
+  : v.kind === "chats" ? "Chats" : v.kind === "sim" ? "Simulator" : v.kind === "web" ? v.title || hostOf(v.url) : v.title ?? v.page ?? "Tab");
 // A web page's site, for a tab not titled yet.
 const hostOf = (u) => { const m = /^(?:https?:\/\/)?([^/?#]+)/.exec(String(u ?? "")); return (m?.[1] ?? "Web").replace(/^www\./, ""); };
 // What you typed, as an address if it looks like one ("notion.so/x", "https://…", "localhost:3000").
@@ -47,6 +58,7 @@ export const rightTabsMethods = {
   // Adds `view` as a tab (or finds its tab) and, unless `background`, makes it the active one.
   // A background tab gets a dot until it's looked at.
   addTab(view, { background = false } = {}) {
+    if (view?.kind === "web" && !canWeb()) { exec("open", [view.url]); return rightTabs().active; } // (old Herdr: the browser)
     const st = rightTabs(), key = tabKey(view);
     const tabs = [...st.tabs];
     const i = tabs.findIndex((t) => t.key === key);
@@ -96,6 +108,8 @@ export const rightTabsMethods = {
     const body = v.kind === "newtab" ? { mod: "pipeline-board", props: { part: "newtab", side: "right" } }
       : v.kind === "term" ? { terminal: v.addr }
       : v.kind === "web" ? { web: v.url }
+      // Over9k's Preview (vendor/herunan): the iOS simulator streamed into the panel, its own device bar.
+      : v.kind === "sim" ? { mod: "over9k-preview" }
       : this.sideBlocks(v, "right").body;
     let wasOpen = true;
     return this.editRight((B, C, P) => {
@@ -247,7 +261,7 @@ export const rightTabsMethods = {
       () => open({ kind: "chat", agent: a }));
     const go = (scope, page) => setShared("pipeline.goScope", { scope, page, at: Date.now() });
     let results = null;
-    const url = asUrl(this.ntSearch.value?.() ?? "");
+    const url = canWeb() ? asUrl(this.ntSearch.value?.() ?? "") : null;
     if (q) {
       const has = (...xs) => xs.some((x) => String(x ?? "").toLowerCase().includes(q));
       results = [
@@ -276,7 +290,8 @@ export const rightTabsMethods = {
           .child(div().text_size(T.sm).text_color(O.mutedFg).child("New"))
           .child(h_flex().gap(8)
             .child(card("nt-chat", "pipeline-board/icons/chat", "Side chat", this.ntBusy === "chat", (c) => this.sideChat(c)))
-            .child(card("nt-term", "workspace-chrome/terminal", "Terminal", this.ntBusy === "term", (c) => this.sideTerminal(c))))
+            .child(card("nt-term", "workspace-chrome/terminal", "Terminal", this.ntBusy === "term", (c) => this.sideTerminal(c)))
+            .child(card("nt-sim", "over9k-preview/icons/smartphone", "Simulator", false, () => open({ kind: "sim" }))))
           .when(Boolean(this.ntError), (e2) => e2.child(div().text_size(T.sm).text_color(O.failed).child(this.ntError)))
           .when((sd.agents ?? []).length > 0, (e2) => e2.child(div().pt(6).text_size(T.sm).text_color(O.mutedFg).child("Bots running"))
             .child(v_flex().gap(2).children((sd.agents ?? []).filter((a) => a.role !== "shepherd").slice(0, 6).map(botRow))))
