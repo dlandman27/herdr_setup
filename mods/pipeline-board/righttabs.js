@@ -55,8 +55,12 @@ export const asUrl = (q) => {
   if (/^localhost(:\d+)?(\/|$)/i.test(t)) return `http://${t}`;
   return /^[\w-]+(\.[\w-]+)+(:\d+)?(\/.*)?$/.test(t) ? `https://${t}` : null;
 };
-// A web tab's page lives in the panel's body block: Herdr publishes where it is (herdr.web.dock-chat).
-const webNow = () => shared("herdr.web.dock-chat");
+// Each web tab has its own block in the panel (dock-web-<n>), shown while it's the tab you're on and
+// hidden otherwise, so its page stays loaded: switching tabs doesn't load it again. Herdr publishes
+// where each page is (herdr.web.<block>).
+export const webBlock = (v) => (v?.kind === "web" ? `dock-web-${v.n ?? 0}` : null);
+export const activeWeb = () => { const st = rightTabs(); return webBlock(st.tabs.find((t) => t.key === st.active)?.view); };
+const webNow = () => { const id = activeWeb(); return id ? shared(`herdr.web.${id}`) : null; };
 // A site's icon (from Google's favicon service, saved under the mod: image() only draws local files).
 // Null until it's here, and for local addresses.
 const icons = {};
@@ -122,7 +126,7 @@ export const rightTabsMethods = {
     if (tab.dot || st.active !== tab.key) setShared(KEY, { tabs: st.tabs.map((t) => (t.key === tab.key ? { ...t, dot: false } : t)), active: tab.key });
     // Leaving a web tab: keep where its page had got to, so coming back reopens it there.
     const was = st.tabs.find((t) => t.key === this.rtShown);
-    const now = webNow();
+    const now = was ? shared(`herdr.web.${webBlock(was.view)}`) : null;
     if (was?.view.kind === "web" && was.key !== tab.key && now?.url) {
       setShared(KEY, { ...rightTabs(), tabs: rightTabs().tabs.map((t) => (t.key === was.key ? { ...t, view: { ...t.view, url: now.url, title: now.title || t.view.title } } : t)) });
     }
@@ -131,17 +135,20 @@ export const rightTabsMethods = {
     setShared("pipeline.side.right", v);
     const body = v.kind === "newtab" ? { mod: "pipeline-board", props: { part: "newtab", side: "right" } }
       : v.kind === "term" ? { terminal: v.addr }
-      : v.kind === "web" ? { web: v.url }
       // Over9k's Preview (vendor/herunan): the iOS simulator streamed into the panel, its own device bar.
       : v.kind === "sim" ? { mod: "over9k-preview" }
       : this.sideBlocks(v, "right").body;
     let wasOpen = true;
-    return this.editRight((B, C, P) => {
+    const wid = webBlock(v);
+    return this.editRight((B, C, P, card) => {
       B.content = { mod: "pipeline-board", props: { tabsBar: true, docked: true, side: "right" } };
       B.hidden = false;
       B.size = { px: v.kind === "web" && !appMode(v) ? 92 : 52 }; // a browsing tab's bar has its address row under the tabs
-      C.hidden = false;
-      C.content = body;
+      // A web tab: its own block (made the first time, then only shown again); the body block otherwise.
+      C.hidden = Boolean(wid);
+      C.content = wid ? null : body;
+      if (wid && !card.children.some((n) => n.id === wid)) card.children.push({ id: wid, type: "block", radius: 18, content: { web: v.url } });
+      for (const n of card.children) if (n.id.startsWith("dock-web-")) n.hidden = n.id !== wid;
       wasOpen = !P.hidden;
     }).then(() => {
       if (!wasOpen) run("layout.show", { id: "dock" });
@@ -169,6 +176,7 @@ export const rightTabsMethods = {
     setShared(KEY, { tabs, active });
     if (!tabs.length) this.addTab({ kind: "newtab", n: Date.now() });
     if (st.active === key && this.dockIsOpen()) this.showRight();
+    else if (st.tabs[i].view.kind === "web") this.editRight(() => {}); // its page closes
   },
   newTab() {
     this.addTab({ kind: "newtab", n: Date.now() });
@@ -208,7 +216,7 @@ export const rightTabsMethods = {
     const canWide = act && ["chat", "session"].includes(act.view.kind);
     const web = act?.view.kind === "web" ? webNow() : null;
     const webBtn = (id, path, tip, cmd, on = true) => div().id(id).size(28).flex_none().rounded(R.md).flex().items_center().justify_center()
-      .when(on, (el) => el.cursor_pointer().hover((h) => h.bg(O.hover)).on_click((_e, cx) => { run(cmd, { id: "dock-chat" }); cx.notify(); }))
+      .when(on, (el) => el.cursor_pointer().hover((h) => h.bg(O.hover)).on_click((_e, cx) => { run(cmd, { id: activeWeb() }); cx.notify(); }))
       .when(!on, (el) => el.opacity(0.35)).tooltip(tip).child(icon(path));
     // The address you're on shows in the field until you start typing in it.
     if (web?.url && !this.webAddrTyping && this.webAddr && this.webAddrShown !== web.url) { this.webAddrShown = web.url; this.webAddr.set_value?.(web.url); }
@@ -219,7 +227,7 @@ export const rightTabsMethods = {
         .child(btn("rt-new", "pipeline-board/icons/plus", "New tab", () => ask("new"))))
       .when(Boolean(canWide), (el) => el.child(btn("rt-wide", "pipeline-board/icons/expand", "Open in the centre", () => ask("wide"))))
       // A document: just reload, and the address bar if you want to browse from it.
-      .when(appWeb, (el) => el.child(btn("rt-doc-reload", "pipeline-board/icons/reload", "Reload", () => run("web.reload", { id: "dock-chat" })))
+      .when(appWeb, (el) => el.child(btn("rt-doc-reload", "pipeline-board/icons/reload", "Reload", () => run("web.reload", { id: activeWeb() })))
         .child(btn("rt-doc-addr", "pipeline-board/icons/globe", "Show the address bar", () => ask("addr"))))
       .child(btn("rt-shut", "workspace-chrome/panel-right", "Hide the panel (]) — tabs stay", () => setShared("pipeline.sideOp", { op: "toggle-right", at: Date.now() })));
     if (act?.view.kind !== "web" || appWeb) return v_flex().size_full().justify_center().font_family(SANS).child(tabsRow);
@@ -242,7 +250,7 @@ export const rightTabsMethods = {
     const text = (this.webAddr?.value?.() ?? "").trim();
     if (!text) return;
     const url = asUrl(text) ?? `https://www.google.com/search?q=${encodeURIComponent(text)}`;
-    run("web.navigate", { id: "dock-chat", url });
+    run("web.navigate", { id: activeWeb(), url });
     this.webAddrTyping = false;
     this.webAddrShown = null;
     cx.notify();

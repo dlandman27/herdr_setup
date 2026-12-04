@@ -4,7 +4,7 @@
 // forward and reload on the page showing). Mixed into PipelineBoard by main.js; only the main copy runs it.
 import { exec, home, run, setShared, shared, watchFolder } from "herdr";
 import * as fs from "fs/promises";
-import { rightTabs, asUrl } from "./righttabs.js";
+import { rightTabs, asUrl, webBlock, activeWeb } from "./righttabs.js";
 
 export const PANEL = `${home()}/.claude/pipeline/panel`;
 const STATE = `${PANEL}/state.json`;
@@ -15,7 +15,7 @@ export const panelCtlMethods = {
   // What's in the panel now, as agents see it: numbered tabs (1 = left), the active one's live
   // page for a web tab.
   panelState() {
-    const st = rightTabs(), web = shared("herdr.web.dock-chat");
+    const st = rightTabs(), id = activeWeb(), web = id ? shared(`herdr.web.${id}`) : null;
     return {
       open: this.dockIsOpen(),
       tabs: st.tabs.map((t, i) => {
@@ -82,12 +82,12 @@ export const panelCtlMethods = {
     if (r.op === "close") return this.closeTab(tab.key);
     if (r.op === "go" && url) {
       // The page showing: Herdr takes it there (history kept). Another tab: it opens there when picked.
-      if (tab.key === st.active && tab.view.kind === "web" && this.dockIsOpen()) return run("web.navigate", { id: "dock-chat", url });
-      const view = { kind: "web", url, n: tab.view.kind === "web" ? tab.view.n : Date.now() };
-      const key = tab.view.kind === "web" ? tab.key : `web:${view.n}`;
+      if (tab.key === st.active && tab.view.kind === "web" && this.dockIsOpen()) return run("web.navigate", { id: webBlock(tab.view), url });
+      // (A new page: its own block, made when it's picked.)
+      const view = { kind: "web", url, n: Date.now() }, key = `web:${view.n}`;
       setShared("pipeline.rightTabs", { ...st, tabs: st.tabs.map((t) => (t.key === tab.key ? { ...t, key, view } : t)), active: key });
       return this.showRight();
     }
-    if (["back", "forward", "reload"].includes(r.op) && tab.key === st.active && tab.view.kind === "web") return run(`web.${r.op}`, { id: "dock-chat" });
+    if (["back", "forward", "reload"].includes(r.op) && tab.key === st.active && tab.view.kind === "web") return run(`web.${r.op}`, { id: webBlock(tab.view) });
   },
 };

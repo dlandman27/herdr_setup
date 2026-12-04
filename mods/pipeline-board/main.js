@@ -28,7 +28,7 @@ import { paletteInit, palettePage } from "./palette.js";
 import { recentList, recentCurrent, remember, reopen, favorites, isFavorite, toggleFavorite, navHist, navGo, closeCurrent } from "./recent.js";
 import { assistantsMethods } from "./assistants.js";
 import { projectsMethods } from "./projects.js";
-import { rightTabsMethods } from "./righttabs.js";
+import { rightTabsMethods, rightTabs, webBlock, activeWeb } from "./righttabs.js";
 import { needsPageMethods } from "./needs-page.js";
 import { topbarMethods } from "./topbar.js";
 import { allTicketsMethods } from "./alltickets.js";
@@ -1644,7 +1644,10 @@ export default class PipelineBoard extends View {
       const card = findNode(tree, "dock-card");
       if (!C && card) { C = { id: "dock-chat", type: "block", radius: 18, content: null }; card.children = [...(card.children ?? []), C]; }
       if (!P || !B || !C) { notify({ title: "No side panel", body: "Run install.sh: the pipeline layout needs its panels.", level: "warning" }); return false; }
-      fn(B, C, P);
+      fn(B, C, P, card);
+      // A web tab's block goes with its tab (and its page closes).
+      const keep = new Set(rightTabs().tabs.map((t) => webBlock(t.view)).filter(Boolean));
+      if (card) card.children = card.children.filter((n) => !n.id.startsWith("dock-web-") || keep.has(n.id));
     });
   }
   dockIsOpen() { return dockOpen(); }
@@ -2332,7 +2335,8 @@ export default class PipelineBoard extends View {
   dockWidth(w, side = "right", cx = this.renderCx) {
     if (Math.abs((shared(`pipeline.width.${side}`) ?? 0) - w) > 4) setShared(`pipeline.width.${side}`, Math.round(w));
     const rail = w < 170;
-    const body = findNode(herdrLayout(), side === "left" ? "hive-body" : "dock-chat");
+    const bodyOf = () => (side === "left" ? "hive-body" : activeWeb() ?? "dock-chat");
+    const body = findNode(herdrLayout(), bodyOf());
     if (this.dockRailOn === undefined) this.dockRailOn = Boolean(body?.hidden);
     // A pending switch that never ran (a reload cancels timers but keeps state) is forgotten after a second.
     if ((rail === Boolean(this.dockRailOn) && rail === Boolean(body?.hidden)) || (this.railTimer && Date.now() - (this.railTimerAt ?? 0) < 1000)) return;
@@ -2343,7 +2347,7 @@ export default class PipelineBoard extends View {
       this.dockRailOn = rail;
       // Click-level commands, not layout.set: that rewrites the file and starts every click over, so
       // the width just dragged (the rail) snapped back open.
-      const [barId, bodyId] = side === "left" ? ["hive-bar", "hive-body"] : ["dock-bar", "dock-chat"];
+      const [barId, bodyId] = [side === "left" ? "hive-bar" : "dock-bar", bodyOf()];
       run(rail ? "layout.hide" : "layout.show", { id: bodyId });
       run("layout.resize", rail ? { id: barId, weight: 1 } : { id: barId, px: 52 });
       cx.notify();
