@@ -370,6 +370,13 @@ export default class PipelineBoard extends View {
       this.plans = {};
       this.planErrors = {};
       this.queenStarted = new Set();
+      // The right panel's tab bar draws a web tab's address field.
+      if (props()?.tabsBar) {
+        this.webAddr = InputState.new({ placeholder: "Search or enter an address" });
+        this.webAddr.on("submit", (_e, cx) => this.webGo(cx));
+        this.webAddr.on("focus", () => { this.webAddrTyping = true; });
+        this.webAddr.on("blur", (_e, cx) => { this.webAddrTyping = false; this.webAddrShown = null; cx.notify(); });
+      }
       return;
     }
     // The draft editor: this mod opened as a dialog over itself.
