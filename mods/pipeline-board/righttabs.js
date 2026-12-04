@@ -41,6 +41,10 @@ const ICON = { chat: "pipeline-board/icons/chat", session: "pipeline-board/icons
 const titleOfTab = (v) => (v.kind === "chat" || v.kind === "terminal" ? v.agent?.who ?? "Chat"
   : v.kind === "term" ? "Terminal" : v.kind === "newtab" ? "New tab" : v.kind === "prs" ? "Reviews" : v.kind === "agents" ? "Agents"
   : v.kind === "chats" ? "Chats" : v.kind === "sim" ? "Simulator" : v.kind === "web" ? v.title || hostOf(v.url) : v.title ?? v.page ?? "Tab");
+// A document (a Claude doc or artifact, Notion, Figma, Google Docs, Linear) shows as the page alone,
+// no address bar: like an app, not a browser. Its tab can bring the bar back (view.app = false).
+const DOC_RE = /^https?:\/\/([^/]*\.)?(claude\.ai|notion\.(so|site|com)|figma\.com|docs\.google\.com|linear\.app)\//i;
+export const appMode = (v) => v?.kind === "web" && (v.app ?? DOC_RE.test(v.url ?? ""));
 // A web page's site, for a tab not titled yet.
 const hostOf = (u) => { const m = /^(?:https?:\/\/)?([^/?#]+)/.exec(String(u ?? "")); return (m?.[1] ?? "Web").replace(/^www\./, ""); };
 // What you typed, as an address if it looks like one ("notion.so/x", "https://…", "localhost:3000").
@@ -115,7 +119,7 @@ export const rightTabsMethods = {
     return this.editRight((B, C, P) => {
       B.content = { mod: "pipeline-board", props: { tabsBar: true, docked: true, side: "right" } };
       B.hidden = false;
-      B.size = { px: v.kind === "web" ? 92 : 52 }; // a web tab's bar has its address row under the tabs
+      B.size = { px: v.kind === "web" && !appMode(v) ? 92 : 52 }; // a browsing tab's bar has its address row under the tabs
       C.hidden = false;
       C.content = body;
       wasOpen = !P.hidden;
@@ -186,13 +190,17 @@ export const rightTabsMethods = {
       .when(!on, (el) => el.opacity(0.35)).tooltip(tip).child(icon(path));
     // The address you're on shows in the field until you start typing in it.
     if (web?.url && !this.webAddrTyping && this.webAddr && this.webAddrShown !== web.url) { this.webAddrShown = web.url; this.webAddr.set_value?.(web.url); }
+    const appWeb = appMode(act?.view);
     const tabsRow = h_flex().id("rt-bar").w_full().h(44).flex_none().px(8).gap(4).items_center()
       // + right after the last tab, as ChatGPT has it; the panel's own buttons at the far end.
       .child(h_flex().id("rt-tabs").flex_1().min_w(0).gap(4).items_center().overflow_x_scroll().children(st.tabs.map(tab))
         .child(btn("rt-new", "pipeline-board/icons/plus", "New tab", () => ask("new"))))
       .when(Boolean(canWide), (el) => el.child(btn("rt-wide", "pipeline-board/icons/expand", "Open in the centre", () => ask("wide"))))
+      // A document: just reload, and the address bar if you want to browse from it.
+      .when(appWeb, (el) => el.child(btn("rt-doc-reload", "pipeline-board/icons/reload", "Reload", () => run("web.reload", { id: "dock-chat" })))
+        .child(btn("rt-doc-addr", "pipeline-board/icons/globe", "Show the address bar", () => ask("addr"))))
       .child(btn("rt-shut", "workspace-chrome/panel-right", "Hide the panel (]) — tabs stay", () => setShared("pipeline.sideOp", { op: "toggle-right", at: Date.now() })));
-    if (act?.view.kind !== "web") return v_flex().size_full().justify_center().font_family(SANS).child(tabsRow);
+    if (act?.view.kind !== "web" || appWeb) return v_flex().size_full().justify_center().font_family(SANS).child(tabsRow);
     // A web tab: Back, Forward, Reload, the address (Enter goes there; words search), Open in your browser.
     const addr = h_flex().id("rt-addr").flex_1().min_w(0).h(32).px(10).gap(8).items_center().rounded_full().bg(NEUTRAL[800]).border(1).border_color(O.border)
       .child(icon("pipeline-board/icons/globe"))
@@ -202,7 +210,8 @@ export const rightTabsMethods = {
       .child(webBtn("rt-fwd", "pipeline-board/icons/arrow-right", "Forward", "web.forward", Boolean(web?.canGoForward)))
       .child(webBtn("rt-reload", "pipeline-board/icons/reload", web?.loading ? "Loading…" : "Reload", "web.reload"))
       .child(addr)
-      .child(btn("rt-browser", "pipeline-board/icons/expand", "Open in your browser", () => exec("open", [web?.url ?? act.view.url])));
+      .child(btn("rt-browser", "pipeline-board/icons/expand", "Open in your browser", () => exec("open", [web?.url ?? act.view.url])))
+      .when(DOC_RE.test(act.view.url ?? ""), (el) => el.child(btn("rt-addr-off", "workspace-chrome/x", "Hide the address bar", () => ask("addr"))));
     return v_flex().size_full().pt(2).font_family(SANS).child(tabsRow).child(addrRow);
   },
 
@@ -226,6 +235,12 @@ export const rightTabsMethods = {
       if (op.op === "select") this.selectTab(op.key);
       else if (op.op === "close") this.closeTab(op.key);
       else if (op.op === "new") this.newTab();
+      // A document tab's address bar: on (the globe in its tab bar) or off again (× at the bar's end).
+      else if (op.op === "addr") {
+        const st = rightTabs();
+        setShared(KEY, { ...st, tabs: st.tabs.map((t) => (t.key === st.active ? { ...t, view: { ...t.view, app: !appMode(t.view) } } : t)) });
+        this.showRight();
+      }
       else if (op.op === "open") { this.addTab(op.view); this.showRight(); }
       else if (op.op === "wide") {
         const st = rightTabs(), v = st.tabs.find((t) => t.key === st.active)?.view;
