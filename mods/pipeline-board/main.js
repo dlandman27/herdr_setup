@@ -164,10 +164,10 @@ const SIDEBAR_W = 248;
 // The Hive sidebar collapses all the way (the layout hides its block); ⌘\ or the bottom bar brings it back.
 const hiveHidden = () => Boolean(findNode(herdrLayout(), "hive")?.hidden);
 const toggleHive = () => run("layout.toggle", { id: "hive" });
-// The rail hovered open over the page (the layout's "peek_open" on hive, the fork's Herdr): it
-// draws the full nav there while the rail keeps its place underneath.
+// The rail hovered (the layout's "peek" on hive, the fork's Herdr): a copy with part "peek" draws
+// the full nav in a panel beside the rail, over the page.
 const peeking = () => shared("herdr.peek") === "hive";
-const peekWidth = () => findNode(herdrLayout(), "hive")?.peek_open ?? null;
+const peekWidth = () => findNode(herdrLayout(), "hive")?.peek?.width ?? null;
 // Dragged narrower, the sidebar card goes to a rail of icons under COMPACT_AT, then shuts under
 // COLLAPSE_AT (the layout lets it be dragged down to 60px). Shut, a squiggle on the board's left edge
 // brings it back: click it, or drag it out to the width you want.
@@ -831,6 +831,10 @@ export default class PipelineBoard extends View {
     this.renderCx = cx;
     const t = theme();
     const sv = shared("pipeline.view");
+    // The panel the rail opens beside itself when hovered: the full nav, solid, over the page.
+    if (props()?.part === "peek") return mouseBack(v_flex().id("hive-peek"), this).relative().size_full().min_h(0).pt(8).rounded(18).overflow_hidden()
+      .bg(NEUTRAL[900]).border(1).border_color(O.cardEdge).shadow_lg().font_family(SANS).text_size(T.base).text_color(O.fg)
+      .child(this.sidebar(t, shared("pipeline.side") ?? {}, "full"));
     // Light copies (a header, a menu, a chat list) only draw: they don't follow the view or start queens.
     const light = Boolean(props()?.chatBar || props()?.paneBar || props()?.docked || props()?.panelMenu || props()?.part === "chats");
     if (!light && props()?.part !== "pane" && sv && sv !== this.tab) { this.tab = sv; this.ensureQueen(sv); }
@@ -889,21 +893,11 @@ export default class PipelineBoard extends View {
       // Dragged narrower than COLLAPSE_AT: collapse it, and put its width back for when it returns.
       // The nav's panel: translucent, no border or shadow, a step quieter than the page's card.
       const navCard = (id) => mouseBack(v_flex().id(id), this).relative().size_full().min_h(0).pt(8).rounded(18).overflow_hidden().bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).font_family(SANS).text_size(T.base).text_color(O.fg);
-      // Hovered open from the rail (Herdr's peek_open draws this block wider, over the page): the rail
-      // stays where it was, and the full nav opens beside it, over the page.
-      if (peeking() && this.navIcons()) {
-        const railW = (findNode(herdrLayout(), "hive")?.size?.px ?? 76) - 8;
-        return h_flex().size_full().gap(8)
-          .child(navCard("hive-root").w(railW).flex_none().child(this.sidebar(t, side, "rail")))
-          .child(navCard("hive-peek").flex_1().bg(NEUTRAL[900]).shadow_lg().child(this.sidebar(t, side, "full")));
-      }
       return navCard("hive-root")
         .on_size_change((size, cx) => {
           // Rail or full nav: decided once the width settles (160 ms), so a slide open or shut doesn't
           // flip between them on the way. (The timer is kept: GPUI cancels a dropped one.)
           const compact = size.width < COMPACT_AT;
-          // Opened by hovering the rail (Herdr's peek_open): it stays the rail underneath, so no flip.
-          if (peeking()) return;
           if (compact !== this.compact) this.compactT = cx.timer.after(160, (cx) => { if (this.compact !== this.wantCompact) { this.compact = this.wantCompact; cx.notify(); } });
           this.wantCompact = compact;
           // Herdr snaps the sidebar (layout snap) and closes it itself; this only catches a layout without snap.
@@ -1690,7 +1684,7 @@ export default class PipelineBoard extends View {
 
   // Switch board, keep the page. The sidebar is its own copy: it asks the board beside it to do it.
   goScope(scope) {
-    if (props()?.part === "sidebar") return setShared("pipeline.goScope", { scope, at: Date.now() });
+    if (props()?.part === "sidebar" || props()?.part === "peek") return setShared("pipeline.goScope", { scope, at: Date.now() });
     this.go(scope, this.pageOf());
   }
 
@@ -2008,7 +2002,7 @@ export default class PipelineBoard extends View {
   inPanel() {
     const p = props() ?? {};
     // (The bottom bar under a session in the centre isn't in a panel, and the board is hidden then: it acts itself.)
-    return Boolean(p.chatBar || p.paneBar || p.docked || p.panelMenu || p.part === "chats" || p.part === "pane" || p.part === "sidebar");
+    return Boolean(p.chatBar || p.paneBar || p.docked || p.panelMenu || p.part === "chats" || p.part === "pane" || p.part === "sidebar" || p.part === "peek");
   }
 
   askBoard(op, side, view = null) {
