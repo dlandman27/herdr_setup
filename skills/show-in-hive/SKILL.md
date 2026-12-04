@@ -23,6 +23,20 @@ description: Show Dylan a document, web page or live progress in Hive's right pa
 
 Close only tabs you opened unless he asks.
 
+## Walk me through it (`hive look`)
+
+When you explain a doc, a page or code, or Dylan asks "show me how to …", point at each thing as you
+talk about it: Dylan reads your words while the panel shows the spot.
+
+- Open the page first (`hive panel open <url>`); for code, `hive look path:N-M` opens the Code tab itself.
+- Then, per idea or step: `hive look "<exact words on the page>"` (or a button/menu/field's label, or
+  `path:N-M`), then explain it. Add `--say "<short instruction>"` for a how-to step ("Click this").
+- Copy quotes from the page, never paraphrase. On `not on the page`, try a shorter quote; don't claim
+  you pointed.
+- A how-to goes one step per reply: point, say what to do, and wait for Dylan (or check `hive panel` for
+  the page he's on) before the next. You point; he clicks.
+- `hive look --clear` when you're done.
+
 When:
 - He asks ("show me", "open it in Hive", "put it in the panel").
 - A reply would be a long document: show it, and keep the chat reply to a line or two pointing at it.
