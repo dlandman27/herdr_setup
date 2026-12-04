@@ -967,6 +967,13 @@ export default class PipelineBoard extends View {
       this.swapSeen = swapAsk.at;
       this.renderCx.timer.after(0, () => { this.swapSlots(swapAsk.from, swapAsk.to); });
     }
+    const bAsk = shared("pipeline.boardAsk");
+    if (props()?.part === "main" && bAsk?.at && bAsk.at > (this.bAskSeen ?? this.bornAt ?? 0)) {
+      this.bAskSeen = bAsk.at;
+      if (bAsk.view) this.setBoardView("all", bAsk.view);
+      if (bAsk.sort) { this.sortBy = bAsk.sort; try { localStorage.setItem("sortBy", bAsk.sort); } catch {} }
+      if (bAsk.ms !== undefined) { this.msFilter = bAsk.ms; try { localStorage.setItem("msFilter", bAsk.ms); } catch {} }
+    }
     const goAsk = shared("pipeline.goScope");
     if (props()?.part === "main" && goAsk?.at && goAsk.at > (this.goSeen ?? this.bornAt ?? 0)) { this.goSeen = goAsk.at; this.go(goAsk.scope, goAsk.page ?? this.pageOf()); }
     const shut = props()?.part === "main" && hiveHidden();
@@ -1290,6 +1297,23 @@ export default class PipelineBoard extends View {
       const rows = place === "projects" ? names.map((n) => sub(`np-${projectSlug(n)}`, n.split(":")[0], scope === n, () => go(n, "overview"), null, this.scopeCircle(16, n)))
         : place === "needs" ? [["", "Everything"], ["bots", "Bots & queens"], ["sessions", "Claude sessions"]].map(([k, l]) =>
           sub(`nn-${k || "all"}`, l, (shared("pipeline.needsFilter") ?? "") === k, () => { setShared("pipeline.needsFilter", k); go("needs", "needs"); }))
+        : place === "tickets" ? (() => {
+          // My issues: how the board shows (Kanban / List), its order, its milestone, then its pages.
+          const b = shared("pipeline.boardNow") ?? {};
+          const ask = (o) => setShared("pipeline.boardAsk", { ...o, at: Date.now() });
+          const head = (id, text) => div().id(id).px(12).pt(10).pb(4).child(ui.label(text));
+          const msName = (k) => (k ? (k === "none" ? "No milestone" : k) : "All milestones");
+          return [
+            head("nt-h-view", "VIEW"),
+            ...(b.views ?? [["kanban", "Kanban"], ["list", "List"]]).map(([k, l]) => sub(`nv-${k}`, l, (b.view ?? "kanban") === k, () => { ask({ view: k }); go("all", "board"); })),
+            ...((b.view ?? "kanban") !== "graph" ? [head("nt-h-sort", "SORT"),
+              ...[["priority", "Priority"], ["recent", "Newest"], ["milestone", "Milestone"]].map(([k, l]) => sub(`ns-${k}`, l, (b.sort ?? "priority") === k, () => { ask({ sort: k }); go("all", "board"); }))] : []),
+            ...((b.msKeys ?? []).length > 1 || b.ms ? [head("nt-h-ms", "MILESTONE"),
+              ...["", ...(b.msKeys ?? [])].map((k) => sub(`nm-${k || "all"}`, msName(k), (b.ms ?? "") === k, () => { ask({ ms: k }); go("all", "board"); }))] : []),
+            head("nt-h-pages", "PAGES"),
+            ...(inside.tickets?.() ?? []),
+          ];
+        })()
         : inside[place]?.() ?? [];
       const body = place === "agents" ? sessionsPage(this, this.renderCx, { mode: "list" })
         : place === "prs" ? reviewsPage(this, this.renderCx, { mode: "list" })
@@ -3165,7 +3189,15 @@ export default class PipelineBoard extends View {
     if (view === "settings") return this.settingsView();
     if (view === "reviews") return reviewsPage(this, this.renderCx, { mode: this.listInNav() ? "detail" : "both" });
     // My issues: no title (the nav says where you are), just how it shows: Kanban or List.
-    if (view === "board") return this.columns(t, cards, phases, this.boardControls("all", cards));
+    if (view === "board") {
+      // What's picked, for the sidebar's controls (a copy of its own: it asks back through "pipeline.boardAsk").
+      const now = { view: this.boardViewOf("all"), views: this.boardViews("all").map((k) => [k, BOARD_VIEWS[k][0]]), sort: this.sortBy ?? "priority",
+        ms: this.msFilter ?? "", msKeys: this.msKeys(cards) };
+      const packed = JSON.stringify(now);
+      if (packed !== this.boardNowPacked) { this.boardNowPacked = packed; setShared("pipeline.boardNow", now); }
+      // With the icon header, the controls are in the sidebar: the board starts at its columns.
+      return this.columns(t, cards, phases, this.listInNav() ? div() : this.boardControls("all", cards));
+    }
     if (view === "unsorted") {
       const head = this.viewHead("No project", "Tickets that aren't in a Linear project", null, null, true);
       if (this.boardViewOf("unsorted") === "graph") return v_flex().flex_1().min_h(0).child(head).child(this.graphPane(t, null, cards));
