@@ -5,7 +5,7 @@
 // openTicket, prSel, sideOp), the way the nav does.
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, ScrollHandle } from "gpui-base";
-import { shared, setShared, props, closeOverlay } from "herdr";
+import { shared, setShared, props, closeOverlay, exec } from "herdr";
 import { O, T, R, SANS, MONO, N as NEUTRAL, isLight } from "./look.js";
 import { squiggled } from "./squiggle.js";
 import { openSession } from "./sessions.js";
@@ -78,6 +78,42 @@ export function paletteItems() {
   return items;
 }
 
+// Any ticket in Linear: what you type (2+ letters, after a pause) is searched there too, and a ticket
+// number on its own (PLAT-1234) is looked up exactly, closed or anyone's. The matches join the board's.
+const LINEAR_KEYCHAIN = "herdr-linear"; // (main.js's)
+const ISSUE = "identifier title state { name type } project { name } assignee { name }";
+function searchLinear(view, cx) {
+  const q = (view.palQ?.value() ?? "").trim();
+  if (q.length < 2) { view.palLin = null; cx.notify(); return; }
+  if (view.palLin?.q === q) return;
+  view.palLin = { q, items: view.palLin?.items ?? [], busy: true };
+  cx.notify();
+  cx.spawn(async (cx) => {
+    let items = [], error = null;
+    try {
+      if (!view.linKey) view.linKey = (await exec("security", ["find-generic-password", "-s", LINEAR_KEYCHAIN, "-w"])).stdout?.trim();
+      const ask = (query, variables) => fetch("https://api.linear.app/graphql", { method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: view.linKey }, body: JSON.stringify({ query, variables }) }).then((r) => r.json());
+      const exact = /^[a-z]+-\d+$/i.test(q);
+      const [found, one] = await Promise.all([
+        ask(`query($q: String!) { searchIssues(term: $q, first: 25) { nodes { ${ISSUE} } } }`, { q }),
+        exact ? ask(`query($id: String!) { issue(id: $id) { ${ISSUE} } }`, { id: q.toUpperCase() }).catch(() => null) : null,
+      ]);
+      if (found?.errors && !found?.data) throw new Error(found.errors[0]?.message ?? "Linear said no");
+      const nodes = [one?.data?.issue, ...(found?.data?.searchIssues?.nodes ?? [])].filter(Boolean);
+      const seen = new Set();
+      items = nodes.filter((n) => !seen.has(n.identifier) && seen.add(n.identifier)).map((n) => ({
+        id: n.identifier, title: n.title, state: n.state?.name, done: ["completed", "canceled"].includes(n.state?.type),
+        project: n.project?.name, who: n.assignee?.name, exact: n === one?.data?.issue,
+      }));
+    } catch (e) { error = "Couldn't reach Linear"; }
+    // A slower answer to an older query is dropped.
+    if ((view.palQ?.value() ?? "").trim() !== q) return;
+    view.palLin = { q, items, busy: false, error };
+    cx.notify();
+  });
+}
+
 const readRecent = () => { try { return JSON.parse(localStorage.getItem("paletteRecent") || "[]"); } catch { return []; } };
 
 // Go to the item (ask the main board, as the nav does) and close the menu.
@@ -102,7 +138,7 @@ export function paletteInit(view, cx) {
   view.palFilter = "all";
   view.palSz = {};
   view.palScroll = ScrollHandle.new();
-  view.palQ.on("change", (_e, cx) => { view.palSel = 0; cx.notify(); });
+  view.palQ.on("change", (_e, cx) => { view.palSel = 0; view.palLinT = cx.timer.after(250, (cx) => searchLinear(view, cx)); cx.notify(); });
   view.palQ.on("submit", () => pick(view.palRows?.[view.palSel]));
   cx.bind_keys(PALETTE_KEYS);
   // Focus once it's on screen (the timer is kept, or it's cancelled).
@@ -131,6 +167,17 @@ const kbd = (text) => div().flex_none().h(20).min_w(20).px(5).rounded(R.sm).bg(O
 
 export function palettePage(view) {
   const items = paletteItems();
+  // Linear's matches for what's typed, the ones not already on the board.
+  const lin = view.palLin;
+  const typedNow = (view.palQ?.value() ?? "").trim();
+  if (lin?.q && lin.q === typedNow) {
+    const have = new Set(items.map((x) => x.key));
+    const tk = items.find((x) => x.kind === "ticket")?.tint ?? BASE_TINT.ticket;
+    for (const t of lin.items)
+      if (!have.has(`ticket:${t.id}`))
+        items.push({ key: `ticket:${t.id}`, kind: "ticket", id: t.id, title: t.title || t.id, sub: [t.state, t.project, t.who].filter(Boolean).join(" · "),
+          keywords: lin.q, icon: "pipeline-board/icons/ticket", tint: tk, open: { ticket: t.id }, boost: t.exact ? 2000 : t.done ? -40 : 0 });
+  }
   const query = view.palQ?.value() ?? "";
   const groups = rank(items, query, { filter: view.palFilter, recent: readRecent() });
   const rows = flat(groups);
@@ -209,6 +256,7 @@ export function palettePage(view) {
       .child(h_flex().gap(5).items_center().child(kbd("↵")).child(div().child("Open")))
       .child(h_flex().gap(5).items_center().child(kbd("tab")).child(div().child("Filter")))
       .child(div().flex_1())
+      .when(Boolean(lin?.busy || lin?.error) && typedNow.length >= 2, (el) => el.child(div().text_color(O.passive).child(lin.error ?? "Searching Linear…")))
       .child(div().text_color(O.passive).child(`${rows.length} ${rows.length === 1 ? "result" : "results"}`)));
   const keyed = ["up", "down", "tab", "shift_tab", "escape", "ctrl_n", "ctrl_p"].reduce((el, k) => el.on_action(`hive_pal_${k}`, (_e, cx) => key(view, k, cx)), card);
   // Fades up as it opens, like the board's dialogs.
