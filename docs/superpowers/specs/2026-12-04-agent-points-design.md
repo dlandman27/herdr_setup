@@ -1,0 +1,68 @@
+# Agents point at things while they talk (`hive look`)
+
+An agent walking Dylan through something (a PRD in Notion, a Claude doc, a PR, the code) says
+"look here", the right panel jumps to the spot and marks it, and the agent explains. Then the next spot.
+
+## How the agent points
+
+One command, run between sentences of its reply. Claude Code alternates text and commands, so the
+order of what Dylan reads and what the panel shows comes for free: no syncing.
+
+```
+hive look "Users who have never completed a first-time deposit"   # text on the page showing
+hive look src/offers/eligibility.ts:40-58                          # lines of a file
+hive look --clear                                                  # take the mark away
+```
+
+A quote is told apart from a file by shape: `<path>:<n>` or `<path>:<n>-<m>` where the path exists
+(relative to the agent's working directory, or absolute) is code; anything else is a quote.
+
+The command waits (up to 3 s) for the panel's answer and prints it: `pointed`, or
+`not on the page: <quote>` / `no web page showing` with exit code 1, so an agent never claims it
+pointed when it didn't.
+
+## Pages
+
+- `hive look "<quote>"` goes through the existing panel requests (`~/.claude/pipeline/panel/req-*.json`,
+  op `look`) to the main board copy, which asks Herdr to run a small script in the active web tab's page.
+- The script finds the quote in the page's visible text (whitespace and case loosened; the first match),
+  scrolls it to the middle, and draws a mark over it: a translucent highlighter band in Hive's gold
+  with a short pulse. The previous mark fades out. Marks are overlays (absolutely placed boxes from the
+  match's client rects), so they don't edit the page (Notion's editor never sees them) and follow it on
+  scroll. `--clear` removes them.
+- If the panel is shut, it opens. If the active tab isn't a web page, the answer is `no web page showing`.
+
+### Fork change (herdr-app)
+
+- `web.eval { id, js, seq }`: runs `js` in that block's page with WKWebView `evaluateJavaScript`, and
+  publishes the result as `herdr.web.<id>.eval = { seq, ok, value | error }` (string results only).
+- Nothing else in the web blocks changes.
+
+## Code
+
+- `hive look path:40-58` opens (or reuses) one Code tab in the right panel: a new tab kind `code`
+  `{ path, from, to }` drawn by pipeline-board.
+- The tab shows the file from disk (the working copy, uncommitted edits included) in Geist Mono with
+  line numbers, scrolled so the range sits near the top third, the range's lines on a gold band.
+- Another `look` in the same file moves the band; another file replaces the tab's file. One Code tab,
+  not a pile. The tab title is the file name and range (`eligibility.ts:40-58`).
+- Files over 5,000 lines show 2,000 lines around the range. Syntax colours: not in the first version
+  (plain text, the band does the pointing).
+
+## Teaching agents
+
+The show-in-hive skill gets "Walk me through it": open the page (or let `look` open the file), then
+for each idea `hive look` its exact words or lines, then explain it. One point per idea, quotes copied
+from the page, never paraphrased. Check the answer; on `not on the page` try a shorter quote.
+
+## Left out
+
+- Highlights tied to chat messages (clicking an old message points again): needs claude-chat changes.
+- Voice.
+
+## Testing
+
+- Fork: `cargo build`, then `herdr-app do web.eval` against a page, reading `herdr.web.<id>.eval`.
+- `hive look` against the Notion tab with a real quote, a made-up quote (exit 1), with a non-web tab
+  active, and with the panel shut.
+- `hive look` on a file range, then a second range in the same file, then another file (one tab).
