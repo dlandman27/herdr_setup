@@ -407,11 +407,25 @@ export function sessionsPage(view, cx, { mode = "both" } = {}) {
           onClick: (cx) => { view.chatEarlier = earlierCap + 40; cx.notify(); } })))));
 
   const convo = sel ? transcriptPage(view, cx, sel, { inbox: true })
-    : card().id("ss-empty").flex_1().h_full().items_center().justify_center().gap(10)
-      .child(div().size(56).rounded_full().bg(tint + "1f").flex().items_center().justify_center()
-        .child(svg("mods/pipeline-board/icons/chat.svg").size(24).text_color(tint)))
-      .child(div().text_size(T.md).font_semibold().text_color(O.fg).child("Pick a chat"))
-      .child(div().text_size(T.sm).text_color(O.mutedFg).child("Or start one with +."));
+    // No chat open: start a new one (in one of your recent folders), or pick up a recent one.
+    : card().id("ss-empty").flex_1().h_full().overflow_y_scrollbar().child(v_flex().w_full().max_w(620).mx_auto().px(24).pt(40).pb(24).gap(22)
+      .child(h_flex().gap(12).items_center()
+        .child(div().size(44).flex_none().rounded_full().bg(tint + "1f").flex().items_center().justify_center()
+          .child(svg("mods/pipeline-board/icons/chat.svg").size(20).text_color(tint)))
+        .child(v_flex().gap(2)
+          .child(div().text_size(T.lg).font_semibold().text_color(O.fg).child("Chats"))
+          .child(div().text_size(T.sm).text_color(O.mutedFg).child(view.sessBusy === "new" ? "Starting a new chat…" : "Start a new one, or pick up where you left off."))))
+      .child(v_flex().gap(8)
+        .child(ui.label("NEW CHAT IN"))
+        .child(h_flex().flex_wrap().gap(8).children((folders.length ? folders : [home()]).map((cwd, i) =>
+          h_flex().id(`ss-ef-${i}`).h(40).pl(10).pr(14).gap(8).items_center().rounded(R.md).cursor_pointer()
+            .bg(O.fg + "0d").border(1).border_color(O.cardEdge).hover((st) => st.bg(O.fg + "1a"))
+            .on_click((_e, cx) => { if (view.sessBusy !== "new") newChat(view, cx, cwd); })
+            .child(div().text_size(16).text_color(O.fg).child("+"))
+            .child(div().text_size(T.sm).font_medium().text_color(O.fg).child(folder(cwd) || "~"))))))
+      .when(shown.length > 0, (el) => el.child(v_flex().gap(2)
+        .child(div().pb(6).child(ui.label("RECENT")))
+        .children(shown.slice(0, 8).map(row)))));
 
   if (mode === "list") return inbox;
   return h_flex().flex_1().min_h(0).items_start().gap(8).px(12).py(4)
