@@ -832,9 +832,10 @@ export default class PipelineBoard extends View {
     const t = theme();
     const sv = shared("pipeline.view");
     // The panel the rail opens beside itself when hovered: the full nav, solid, over the page.
-    if (props()?.part === "peek") return mouseBack(v_flex().id("hive-peek"), this).relative().size_full().min_h(0).pt(8).rounded(18).overflow_hidden()
+    // (Herdr places it level with the rail's block; the rail's card sits 4px inside that, so this does too.)
+    if (props()?.part === "peek") return v_flex().size_full().min_h(0).py(4).child(mouseBack(v_flex().id("hive-peek"), this).relative().flex_1().min_h(0).pt(8).rounded(18).overflow_hidden()
       .bg(NEUTRAL[900]).border(1).border_color(O.cardEdge).shadow_lg().font_family(SANS).text_size(T.base).text_color(O.fg)
-      .child(this.sidebar(t, shared("pipeline.side") ?? {}, "full"));
+      .child(this.sidebar(t, shared("pipeline.side") ?? {}, "full")));
     // Light copies (a header, a menu, a chat list) only draw: they don't follow the view or start queens.
     const light = Boolean(props()?.chatBar || props()?.paneBar || props()?.docked || props()?.panelMenu || props()?.part === "chats");
     if (!light && props()?.part !== "pane" && sv && sv !== this.tab) { this.tab = sv; this.ensureQueen(sv); }
