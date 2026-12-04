@@ -32,6 +32,7 @@ import { rightTabsMethods } from "./righttabs.js";
 import { needsPageMethods } from "./needs-page.js";
 import { topbarMethods } from "./topbar.js";
 import { allTicketsMethods } from "./alltickets.js";
+import { openLink } from "./links.js";
 
 export const ROOT = `${home()}/.claude/pipeline`;
 const TICKETS = `${ROOT}/tickets`;
@@ -285,7 +286,7 @@ export function ago(iso) {
   return h < 24 ? `${h}h` : `${Math.floor(h / 24)}d`;
 }
 
-const open = (url) => url && exec("open", [url]);
+const open = (url) => openLink(url);
 // A robot's headshot file (robots/build.py): its name lowercased, non-alphanumerics as "-".
 const slug = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 // A title cut to a few lines at a word, with an ellipsis: the kit has no line clamp, so this counts
@@ -1540,7 +1541,7 @@ export default class PipelineBoard extends View {
     return list.map((p, i) => h_flex().id(`prc-${p.url.split("/").slice(-3).join("-")}-${i}`).flex_none().h(20).px(6).gap(4).items_center().rounded(R.sm)
       .border(1).border_color(tint(p.base) + "66").bg(tint(p.base) + "1a").cursor_pointer().hover((st) => st.bg(tint(p.base) + "33"))
       .tooltip(p.url.replace("https://github.com/", ""))
-      .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); exec("open", [p.url]); })
+      .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); openLink(p.url); })
       .child(div().font_family(MONO).text_size(T.xs).text_color(tint(p.base)).child(`${prLabel(p.url)} → ${p.base ?? "?"}`)));
   }
 
@@ -2303,7 +2304,7 @@ export default class PipelineBoard extends View {
       .child(div().flex_1().min_w(0).overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(T.base).font_semibold().child(t.title || ""))
       .when(Boolean(t.hasSession), (el) => el.child(pill("tb-sess", "Session", () => setShared("pipeline.openTicket", { id: t.id, session: true }))))
       .when(Boolean(t.hasDiff), (el) => el.child(pill("tb-diff", "Changes", () => setShared("pipeline.openTicket", { id: t.id, diff: true }))))
-      .when(Boolean(t.url), (el) => el.child(pill("tb-linear", "Open in Linear", () => exec("open", [t.url]))))
+      .when(Boolean(t.url), (el) => el.child(pill("tb-linear", "Open in Linear", () => openLink(t.url))))
       .child(btn("tb-close", "mods/workspace-chrome/x.svg", "Close", () => showBoard()));
   }
 
@@ -2830,7 +2831,7 @@ export default class PipelineBoard extends View {
       .hover((x) => x.bg(O.hover)).on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); })
       .child(div().flex_1().min_w(0).truncate().text_size(T.sm).child(label))
       .when(Boolean(sub), (el) => el.child(div().flex_none().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(sub)));
-    const openUrl = (url) => exec("open", [url]);
+    const openUrl = (url) => openLink(url);
     const me = live.has(a.addr);
     const status = me ? statusOf.get(a.addr) ?? "running" : "ended";
     // Where it came from: its parent terminal in herdr-core, else who starts this kind of bot.
@@ -4492,7 +4493,7 @@ export default class PipelineBoard extends View {
           .child(expanded ? r.answer : twoLines(r.answer, 200))))
         .when(expanded && (r.sources ?? []).length > 0, (el) => el.child(v_flex().gap(3).children(r.sources.slice(0, 6).map((u, i) =>
           div().id(`rs-${r.id}-s${i}`).truncate().text_size(T.xs).text_color(O.validating).cursor_pointer().hover((st) => st.text_color(O.fg))
-            .on_click((_e, cx) => { cx.stop_propagation(); if (/^https?:/.test(u)) cx.open_url(u); })
+            .on_click((_e, cx) => { cx.stop_propagation(); if (/^https?:/.test(u)) openLink(u); })
             .child(u)))));
     };
     return ui.card("q-research").p(14).gap(8)
@@ -4645,7 +4646,7 @@ export default class PipelineBoard extends View {
       .child(h_flex().gap(10).items_center()
         .child(div().text_size(T.base).font_semibold().child(STEPS[i]))
         .child(div().flex_1())
-        .when(Boolean(doc[i]), (el) => el.child(this.button(t, `sd-doc-${i}`, "Open in Notion", (cx) => cx.open_url(doc[i]), null, "primary")))
+        .when(Boolean(doc[i]), (el) => el.child(this.button(t, `sd-doc-${i}`, "Open", () => openLink(doc[i]), null, "primary")))
         .when(closable, (el) => el.child(this.button(t, `sd-close`, "Close", (cx) => { this.step[plan.project] = null; cx.notify(); }))))
       .when(Boolean(body), (el) => el.child(body))
       // A doc step with no doc yet: say where it's at (being written, or stuck on a question for you).

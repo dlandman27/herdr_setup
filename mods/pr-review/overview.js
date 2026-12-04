@@ -17,6 +17,8 @@ import { O, T, R, JOB_COLOR, COLUMN_COLOR, N, applyMode, themeIsLight } from "./
 const fadeUp = (el, shown) => el.relative().opacity(shown ? 1 : 0).top(shown ? 0 : 18)
   .transition("opacity", { duration: 200, easing: "ease-out" }).transition("top", { duration: 260, easing: "ease-out" });
 // Closes this window and drops it from the board's list of open modals (Back closes the newest).
+// Web links open in the app: a browser tab in Hive's right panel (pipeline-board's links.js does the same).
+const openLink = (url) => (/^https?:\/\//i.test(url ?? "") ? setShared("pipeline.sideOp", { op: "open", side: "right", view: { kind: "web", url, n: Date.now() }, at: Date.now() }) : url && exec("open", [url]));
 const closeModal = (id) => { setShared("pipeline.modals", (shared("pipeline.modals") ?? []).filter((x) => x !== id)); closeOverlay(id); };
 const RADIUS = 18; // the ticket window's corners (pipeline-board's openTicket uses the same)
 // The board's colours for this view, read when it draws (light or dark).
@@ -299,7 +301,7 @@ export class Overview {
 
   link(t, id, label, url, icon, color, tip) {
     return h_flex().id(id).gap(8).items_center().min_h(26).cursor_pointer().text_color(t.foreground).hover((s) => s.text_color(t.accent ?? t.foreground))
-      .on_click((_e, cx) => { cx.stop_propagation(); cx.open_url(url); })
+      .on_click((_e, cx) => { cx.stop_propagation(); openLink(url); })
       .when(Boolean(tip), (el) => el.tooltip(tip))
       .child(svg(icon ? `mods/pr-review/icons/${icon}.svg` : "mods/workspace-chrome/git-compare.svg").size(14).flex_none().text_color(color ?? t.dim))
       .child(div().truncate().child(label));
@@ -313,8 +315,7 @@ export class Overview {
       .cursor_pointer().hover((s) => s.bg(N[700]))
       .on_click((_e, cx) => {
         cx.stop_propagation();
-        if (!app) return cx.open_url(url);
-        exec("open", [app]).then((r) => { if (r.code !== 0) exec("open", [url]); }).catch(() => exec("open", [url]));
+        openLink(url);
       })
       .child(svg("mods/pr-review/icons/linear.svg").size(14).flex_none().text_color("#5E6AD2"))
       .child(div().flex_1().child("Open in Linear"))

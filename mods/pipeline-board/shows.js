@@ -8,6 +8,7 @@ import { O, T, R, N as NEUTRAL } from "./look.js";
 import * as ui from "./ui.js";
 import { markdown } from "./md.js";
 import { openSession } from "./sessions.js";
+import { openLink } from "./links.js";
 
 export const SHOWS = `${home()}/.claude/pipeline/shows`;
 
@@ -108,7 +109,7 @@ export function showPage(view, id, side) {
         .child(div().truncate().text_size(T.sm).text_color(O.mutedFg).child(hostOf(s.url ?? "")))
         .when(Boolean(s.note), (el) => el.child(markdown(s.note, `shn-${s.id}`)))
         .child(h_flex().gap(8).pt(4)
-          .when(/^https?:\/\//i.test(s.url ?? ""), (el) => el.child(ui.button(`sho-${s.id}`, "Open in browser", { variant: "default", size: "xs", onClick: (cx) => cx.open_url(s.url) })))
+          .when(/^https?:\/\//i.test(s.url ?? ""), (el) => el.child(ui.button(`sho-${s.id}`, "Open", { variant: "default", size: "xs", onClick: () => openLink(s.url) })))
           .child(ui.button(`shc-${s.id}`, "Copy link", { variant: "ghost", size: "xs", onClick: (cx) => cx.write_to_clipboard(s.url) }))))
     : md === null ? div().p(16).text_size(T.base).text_color(O.mutedFg).child("Loading…")
       : div().p(16).child(markdown(md, `shm-${s.id}`));

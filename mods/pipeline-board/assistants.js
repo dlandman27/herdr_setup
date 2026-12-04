@@ -9,6 +9,7 @@ import * as ui from "./ui.js";
 import { blob } from "./blob.js";
 import { openSession } from "./sessions.js";
 import { BOT, ROOT, WORK, ymd } from "./main.js";
+import { openLink } from "./links.js";
 
 const AS_CARD = { w: 440, h: 470 }; // every assistant card the same size (the new-assistant card too)
 // An assistant's name: what it does ("Standup Bot"); its character only draws its face.
@@ -272,7 +273,7 @@ export const assistantsMethods = {
           .when(Boolean(r?.since), (el) => el.child(div().text_size(T.xs).text_color(O.passive).child(`Covers since ${stamp(r.since)}`)))
           .child(h_flex().flex_none().gap(8)
             .when(Boolean(r?.text), (el) => el.child(ui.button("asr-copy", "Copy", { variant: "default", size: "sm", onClick: () => exec("zsh", ["-c", `printf %s ${JSON.stringify(r.text)} | pbcopy`]) })))
-            .when(Boolean(r?.thread), (el) => el.child(ui.button("asr-thread", "Open thread", { variant: "outline", size: "sm", onClick: () => exec("open", [r.thread]) })))
+            .when(Boolean(r?.thread), (el) => el.child(ui.button("asr-thread", "Open thread", { variant: "outline", size: "sm", onClick: () => openLink(r.thread) })))
             .when(Boolean(alive), (el) => el.child(ui.button("asr-chat", "Open chat", { variant: "outline", size: "sm", onClick: () => chat(sel.addr) })))));
     const list = panel("as-runs").flex_none().max_h(300)
       .child(head(`Runs · ${runs.length}`))
@@ -304,7 +305,7 @@ export const assistantsMethods = {
         .child(ui.cardTitle("Your standup is drafted"))
         .child(div().text_size(T.xs).text_color(O.mutedFg).child("a Slack draft in today's #platform thread: open it and send"))
         .child(div().flex_1())
-        .when(Boolean(s.thread), (el) => el.child(ui.button("su-open", "Open thread", { variant: "default", size: "xs", onClick: () => exec("open", [s.thread]) })))
+        .when(Boolean(s.thread), (el) => el.child(ui.button("su-open", "Open thread", { variant: "default", size: "xs", onClick: () => openLink(s.thread) })))
         .child(ui.button("su-copy", "Copy", { variant: "outline", size: "xs", onClick: () => exec("zsh", ["-c", `printf %s ${JSON.stringify(s.text)} | pbcopy`]) }))
         .child(ui.button("su-done", "Sent", { variant: "ghost", size: "xs", onClick: (cx) => { try { localStorage.setItem("standupDone", today); } catch {} cx.notify(); } })))
       .child(div().max_w(860).text_size(T.base).line_height(1.55).font_family(MONO).child(s.text))];

@@ -10,6 +10,7 @@ import * as ui from "./ui.js";
 import { wavyOutline } from "./squiggle.js";
 import { DESK, loadDesk } from "./home.js";
 import { markdown } from "./md.js";
+import { openLink } from "./links.js";
 
 const ADD = "#16a34a", DEL = "#dc2626";
 const MAX_LINES = 1200;
@@ -155,7 +156,7 @@ export function prPage(view, cx) {
           .when(Boolean(d), (el) => el.child(div().child(h_flex().gap(4).child(div().text_color(ADD).child(`+${d.additions}`)).child(div().text_color(DEL).child(`−${d.deletions}`)))))
           .when(Boolean(ck), (el) => el.child(div().text_color(ck[1]).child(`checks ${ck[0]}`)))
           .when(Boolean(d?.reviewDecision), (el) => el.child(div().text_color(O.passive).child(d.reviewDecision.toLowerCase().replace(/_/g, " "))))))
-      .child(ui.button("pr-open", "GitHub ↗", { variant: "ghost", size: "xs", onClick: () => exec("open", [item.url]) })))
+      .child(ui.button("pr-open", "GitHub", { variant: "ghost", size: "xs", onClick: () => openLink(item.url) })))
     .child(h_flex().gap(2).children([["conversation", "Conversation"], ["files", `Files${d ? ` ${d.changedFiles}` : ""}`]].map(([k, l]) =>
       h_flex().id(`prt-${k}`).h(32).px(12).items_center().rounded(R.md).cursor_pointer().text_size(T.base).font_medium()
         .when(tab === k, (el) => el.bg(O.muted).text_color(O.fg)).when(tab !== k, (el) => el.text_color(O.mutedFg).hover((st) => st.bg(O.hover)))
@@ -399,7 +400,7 @@ function detailPane(view, cx, pr, mine) {
       .child(div().text_color(GREEN).child(`+${add}`)).child(div().text_color(O.failed).child(`-${del}`))))
     .child(h_flex().flex_none().gap(6).items_center().pl(8).font_family(MONO).text_size(T.xs).text_color(O.mutedFg)
       .child(prIcon("open", 12).text_color(O.mutedFg)).child(div().child(`${pr.repo.split("/").pop()}#${pr.number}`)))
-    .child(ui.button("pr-gh", "GitHub ↗", { variant: "ghost", size: "xs", onClick: () => exec("open", [pr.url]) }));
+    .child(ui.button("pr-gh", "GitHub", { variant: "ghost", size: "xs", onClick: () => openLink(pr.url) }));
 
   const tabs = h_flex().flex_none().px(16).pt(12).pb(4).gap(6).items_center()
     .children([["overview", "Overview"], ["files", `Diff${d ? ` ${d.changedFiles}` : ""}`]].map(([k, l]) =>

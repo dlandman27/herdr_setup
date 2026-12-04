@@ -8,6 +8,7 @@ import { projectSlug } from "./hive.js";
 import * as ui from "./ui.js";
 import { sessionNeedItem, sessionNeeds } from "./needs.js";
 import { HIVE, JOB, PIPE, REVIEW, ago, linkify, queenIcon } from "./main.js";
+import { openLink } from "./links.js";
 
 export const needsPageMethods = {
   // Needs you with nothing waiting: the sleeping ram, a still squiggle under it, and what's going on
@@ -178,7 +179,7 @@ export const needsPageMethods = {
             h_flex().id(`${id}-link-${i}`).h(26).px(10).gap(6).items_center().rounded_full().cursor_pointer()
               .bg(O.working + "1f").border(1).border_color(O.working + "4d").text_size(T.sm).font_medium().text_color(O.working)
               .hover((st) => st.bg(O.working + "33"))
-              .on_click((_e, cx) => { cx.stop_propagation(); cx.open_url(l.url); })
+              .on_click((_e, cx) => { cx.stop_propagation(); openLink(l.url); })
               .child(l.label).child(div().text_size(T.xs).child("↗"))))))
           .when(choices.length > 0, (el) => el.child(v_flex().w_full().max_w(720).gap(6).children(choices.map(choice))))
           .when(actions.length > 0, (el) => el.child(h_flex().gap(8).flex_wrap().children(actions)))));
