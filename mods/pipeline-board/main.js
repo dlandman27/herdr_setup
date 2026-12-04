@@ -1244,7 +1244,9 @@ export default class PipelineBoard extends View {
       .when(key === "needs" && n > 0, (el) => el.child(div().absolute().top(3).right(3).child(ui.dot(alert ? O.needs : O.fg + "aa", 7))));
     // Collapsed (the rail): each place's icon; hovering it opens a small menu of what's inside (the
     // same rows as the open nav), so a sub-page is one click away without opening the panel.
-    if (compact && shared("pipeline.navWide") !== false) setShared("pipeline.navWide", false); // the rail has no list
+    // The rail has no list, unless hovering it opens the whole nav: then the lists live there and pages don't repeat them.
+    const railLists = this.navIcons() && Boolean(peekWidth());
+    if (compact && shared("pipeline.navWide") !== railLists) setShared("pipeline.navWide", railLists);
     if (compact) return v_flex().id("nav").size_full().items_center().gap(6).pt(14)
       .on_mouse_up("left", (_e, cx) => endDrag(cx)).on_hover((h, cx) => { if (!h && this.navDrag) { this.navDrag = null; cx.notify(); } })
       .children(PLACES.flatMap(([key, label, icon, n, alert, onClick]) => [dropLine(key, false), (this.navIcons() && peekWidth()) ? railIcon(key, icon, n, alert, onClick) : HoverCard.new(`navm-${key}`).anchor("left_center").open_delay(120).close_delay(220)
@@ -1287,9 +1289,8 @@ export default class PipelineBoard extends View {
     // (no logo), and under it the list of the one you're on: Chats' chats, Reviews' PRs, the projects,
     // Tickets' pages. Its page fills the centre; Chats and Reviews show only the open one there.
     if (this.navIcons()) {
-      // Hovered open over the page, the page keeps its own list (the nav shuts again in a moment).
-      const peek = peeking(), wide = !peek;
-      if (props()?.part === "sidebar" && shared("pipeline.navWide") !== wide) setShared("pipeline.navWide", wide);
+      const peek = peeking();
+      if (props()?.part === "sidebar" && shared("pipeline.navWide") !== true) setShared("pipeline.navWide", true);
       const head = h_flex().id("nav-icons").flex_none().px(6).pb(8).gap(2).items_center().flex_wrap()
         .children(PLACES.map(([key, label, icon, n, alert, onClick]) => {
           const on = place === key;
