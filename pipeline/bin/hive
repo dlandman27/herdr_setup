@@ -12,11 +12,14 @@
   hive panel select|close N              pick tab N, or close it
   hive panel back|forward|reload         on the page showing
   hive panel show|hide                   slide the panel open or shut (its tabs stay)
+  hive look "QUOTE" [--say TEXT]         point at text or a control (button, link, field) on the page showing
+  hive look PATH:N[-M]                   show those lines of a file in the panel's Code tab
+  hive look --clear                      take the mark away
 
 Each show is ~/.claude/pipeline/shows/<id>.json; the board watches that folder and opens it in the
 right panel. Prints the id.
 """
-import argparse, datetime, glob, json, os, re, sys, tempfile, uuid
+import argparse, datetime, glob, json, os, re, sys, tempfile, time, uuid
 
 ROOT = os.environ.get("PIPELINE_ROOT") or os.path.expanduser("~/.claude/pipeline")
 SHOWS = os.path.join(ROOT, "shows")
@@ -117,13 +120,50 @@ def panel(a):
         if args: sys.exit(f"hive panel {a.op} takes nothing")
     else:
         sys.exit(f"hive panel: unknown {a.op!r} (open, go, select, close, back, forward, reload, show, hide)")
+    send(req)
+    print("asked: " + " ".join([a.op, *args]))
+
+
+def send(req):
+    """Drops a request for the board; returns its path."""
     os.makedirs(PANEL, exist_ok=True)
     # Named by time, so the board does them in order.
     path = os.path.join(PANEL, f"req-{datetime.datetime.now().strftime('%Y%m%d%H%M%S%f')}-{uuid.uuid4().hex[:4]}.json")
     fd, tmp = tempfile.mkstemp(dir=PANEL, suffix=".tmp")
     with os.fdopen(fd, "w", encoding="utf-8") as f: json.dump(req, f)
     os.replace(tmp, path)
-    print("asked: " + " ".join([a.op, *args]))
+    return path
+
+
+CODE = re.compile(r"^(.+):(\d+)(?:-(\d+))?$")
+
+
+def look(a):
+    """Point at something in the panel and wait for the board to say it did."""
+    req = {"op": "look", "reply": uuid.uuid4().hex[:12], "quote": None, "say": a.say, "path": None, "from": 0, "to": 0, "clear": a.clear}
+    if not a.clear:
+        if not a.target: sys.exit('hive look "QUOTE" | PATH:N[-M] | --clear')
+        m = CODE.match(a.target)
+        if m and os.path.isfile(os.path.abspath(m.group(1))):
+            lo = int(m.group(2)); hi = int(m.group(3) or lo)
+            req.update({"path": os.path.abspath(m.group(1)), "from": min(lo, hi), "to": max(lo, hi)})
+        else:
+            req["quote"] = a.target
+    sent = send(req)
+    ans = os.path.join(PANEL, f"ans-{req['reply']}.json")
+    end = time.time() + a.wait
+    while time.time() < end:
+        try:
+            with open(ans, encoding="utf-8") as f: got = json.load(f)
+        except (OSError, ValueError):
+            time.sleep(0.05); continue
+        os.remove(ans)
+        print(got.get("msg", ""))
+        if not got.get("ok"): sys.exit(1)
+        return got
+    try: os.remove(sent)
+    except OSError: pass
+    sys.exit("hive look: the board didn't answer (is Herdr open?)")
 
 
 def main(argv=None):
@@ -135,7 +175,11 @@ def main(argv=None):
     c = sub.add_parser("close"); c.add_argument("id")
     pn = sub.add_parser("panel"); pn.add_argument("op", nargs="?"); pn.add_argument("args", nargs="*")
     pn.add_argument("--background", action="store_true"); pn.add_argument("--json", action="store_true")
+    lk = sub.add_parser("look"); lk.add_argument("target", nargs="?"); lk.add_argument("--say")
+    lk.add_argument("--clear", action="store_true"); lk.add_argument("--wait", type=float, default=8.0)
     a = p.parse_args(argv)
+    if a.cmd == "look":
+        return look(a)
     if a.cmd == "panel":
         return panel(a)
     if a.cmd == "show":
