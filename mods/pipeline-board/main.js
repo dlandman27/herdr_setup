@@ -1312,8 +1312,12 @@ export default class PipelineBoard extends View {
           : v_flex().id(`navml-${key}`).flex_1().min_h(0).px(4).pb(8).overflow_y_scrollbar().child(body));
     };
     // The hover panel shut: it opens next time on the icon under the pointer (else where you are).
-    if (compact && !peeking() && shared("pipeline.peekPlace") != null) setShared("pipeline.peekPlace", null);
-    if (compact && peeking() !== Boolean(this.railPeek)) { this.railPeek = peeking(); if (this.railPeek) setShared("pipeline.peekOpenAt", Date.now()); }
+    // (Cleared as it shuts, not while it's shut: hovering an icon sets it just before it opens.)
+    if (compact && peeking() !== Boolean(this.railPeek)) {
+      this.railPeek = peeking();
+      if (this.railPeek) setShared("pipeline.peekOpenAt", Date.now());
+      else if (shared("pipeline.peekPlace") != null) setShared("pipeline.peekPlace", null);
+    }
     if (compact) return v_flex().id("nav").size_full().items_center().gap(6).pt(14)
       .on_mouse_up("left", (_e, cx) => endDrag(cx)).on_hover((h, cx) => { if (!h && this.navDrag) { this.navDrag = null; cx.notify(); } })
       .children(PLACES.flatMap(([key, label, icon, n, alert, onClick]) => [dropLine(key, false), (this.navIcons() && peekWidth()) ? railIcon(key, icon, n, alert, onClick) : HoverCard.new(`navm-${key}`).anchor("left_center").open_delay(120).close_delay(220)
