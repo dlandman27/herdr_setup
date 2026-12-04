@@ -33,6 +33,7 @@ import { needsPageMethods } from "./needs-page.js";
 import { topbarMethods } from "./topbar.js";
 import { allTicketsMethods } from "./alltickets.js";
 import { panelCtlMethods } from "./panelctl.js";
+import { lookMethods } from "./point.js";
 import { openLink } from "./links.js";
 
 export const ROOT = `${home()}/.claude/pipeline`;
@@ -5292,4 +5293,4 @@ export default class PipelineBoard extends View {
 }
 
 // Pages and pieces kept in their own files, as methods on the board.
-Object.assign(PipelineBoard.prototype, assistantsMethods, projectsMethods, needsPageMethods, topbarMethods, rightTabsMethods, allTicketsMethods, panelCtlMethods);
+Object.assign(PipelineBoard.prototype, assistantsMethods, projectsMethods, needsPageMethods, topbarMethods, rightTabsMethods, allTicketsMethods, panelCtlMethods, lookMethods);

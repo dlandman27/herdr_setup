@@ -67,6 +67,7 @@ export const panelCtlMethods = {
     const st = rightTabs();
     const tab = r.tab ? st.tabs[Number(r.tab) - 1] : st.tabs.find((t) => t.key === st.active);
     const url = r.url ? asUrl(r.url) ?? r.url : null;
+    if (r.op === "look") return this.lookDo(r);
     if (r.op === "open" && url) {
       // Already open (same page, whatever its #part): that tab, not another copy.
       const page = (u) => String(u ?? "").split("#")[0];
