@@ -1,6 +1,6 @@
 ---
 name: show-in-hive
-description: Show Dylan a document, web page or live progress in Hive's right panel (Herdr board) with `hive show`. Use when he asks to see/open/show something, after creating or updating a Claude doc or artifact, when a reply would be a long document (plan, findings, PR or meeting summary, a Notion page), or to keep a live checklist while doing multi-step work.
+description: Show Dylan a document, web page or live progress in Hive's right panel (Herdr board) with `hive show`, and see or change what's in the panel (open, navigate, close tabs) with `hive panel`. Use when he asks to see/open/show something, after creating or updating a Claude doc or artifact, when a reply would be a long document (plan, findings, PR or meeting summary, a Notion page), or to keep a live checklist while doing multi-step work.
 ---
 
 # Show it in Hive
@@ -12,6 +12,16 @@ description: Show Dylan a document, web page or live progress in Hive's right pa
 - Always add `--agent "<who you are>"` (your role and ticket, or a short name): many sessions share a folder, and it's what Dylan sees on the panel.
 - Live: pick an id and keep rewriting it: `hive show --id <slug> --title "<title>" --md -` after each step.
 - Done with it: `hive close <id>`.
+
+## The panel itself (`hive panel`)
+
+- `hive panel`: what's in it now: numbered tabs (`*` = showing), each web tab's page and URL. Check it before changing anything.
+- `hive panel open <url>`: a page in a new tab, up front (`--background`: a tab with a dot, the panel stays put).
+- `hive panel go [N] <url>`: send tab N (default: the one showing) somewhere else, instead of piling up tabs.
+- `hive panel select N` / `hive panel close N`: pick a tab, or close one you opened and he's done with.
+- `hive panel back|forward|reload`: on the page showing. `hive panel show|hide`: slide the panel open or shut.
+
+Close only tabs you opened unless he asks.
 
 When:
 - He asks ("show me", "open it in Hive", "put it in the panel").
