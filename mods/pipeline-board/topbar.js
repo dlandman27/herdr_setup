@@ -17,6 +17,10 @@ export const topbarMethods = {
       const a = center.agent;
       return { key: `agent:${a.key ?? a.addr}`, kind: "chat", title: a.who ?? "Chat", icon: "pipeline-board/icons/chat", open: { agent: a } };
     }
+    if (findNode(herdrLayout(), STACK)?.active === "agent" && center?.kind === "ticket") {
+      const t = center.ticket;
+      return { key: `ticket:${t.id}`, kind: "ticket", title: t.title ? `${t.id} · ${t.title}` : t.id, icon: "pipeline-board/icons/ticket", open: { ticket: t.id } };
+    }
     const scope = this.scopeOf(), page = this.pageOf();
     if (scope === "agents" && shared("pipeline.sessSel")) {
       const id = shared("pipeline.sessSel");

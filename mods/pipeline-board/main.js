@@ -875,6 +875,7 @@ export default class PipelineBoard extends View {
     if (props()?.part === "session") return v_flex().id("session-pane").size_full().min_h(0).bg(NEUTRAL[900]).rounded_b(18).font_family(SANS).text_color(O.fg)
       .child(transcriptPage(this, cx, props().session, { pane: true }));
     if (props()?.chatBar) return this.chatBar(props().chatBar);
+    if (props()?.ticketBar) return this.ticketBar(props().ticketBar);
     if (props()?.paneBar) return this.paneBar(props().paneBar, props().side ?? "right");
     if (props()?.docked) return this.emptyPanel(props()?.side ?? "right");
     if (props()?.agentPanel) return this.agentPanelView();
@@ -977,6 +978,7 @@ export default class PipelineBoard extends View {
         else if (op.op === "close") this.closeSide(op.side);
         else if (op.op === "swap") this.swapSide(op.side, op.view);
         else if (op.op === "center") this.openCenter(op.view.agent, op.side);
+        else if (op.op === "ticket") this.ticketCenter(op.view.ticket, op.view.overview);
         else if (op.op === "chat") this.popChat(op.view.agent, { wide: op.side === "wide" });
       });
     }
@@ -2190,6 +2192,7 @@ export default class PipelineBoard extends View {
     if (slot === "center") {
       if (!view || view.kind === "boards") return Promise.resolve();
       if (view.kind === "page") { this.go(view.scope, view.page); return Promise.resolve(); }
+      if (view.kind === "ticket") { setShared("pipeline.openTicket", { id: view.ticket?.id }); return Promise.resolve(); }
       return this.openCenter(view.agent, view.kind === "terminal" ? "terminal" : "chat");
     }
     if (!view || (view.kind === "boards" && slot === "left")) return this.closeSide(slot);
@@ -2255,6 +2258,42 @@ export default class PipelineBoard extends View {
       body.content = mode === "terminal" ? { terminal: a.addr } : { mod: "claude-chat", props: { terminal: a.addr, skin: "hive", docked: true, side: "center" } };
     }).then(() => run("layout.select", { stack: STACK, child: "agent" }))
       .catch((e) => notify({ title: "Couldn't open it", body: String(e?.message ?? e), level: "error" }));
+  }
+
+  // A ticket's page in the main panel: the agent slot's header becomes the ticket's bar (back, its
+  // ID and title, Linear, its session and changes) and its body the ticket (pr-review's overview).
+  ticketCenter(t, overview) {
+    if (this.inPanel()) return this.askBoard("ticket", null, { ticket: t, overview });
+    setShared("pipeline.center", { kind: "ticket", ticket: t });
+    return editLayout((tree) => {
+      const head = findNode(tree, "agent-head");
+      let body = findNode(tree, "agent-chat");
+      const card = findNode(tree, "agent-card");
+      if (head && !body && card) { body = { id: "agent-chat", type: "block", radius: 18, content: null }; card.children = [...(card.children ?? []), body]; }
+      if (!head || !body) { notify({ title: "No agent view", body: "Run install.sh: the pipeline layout needs it.", level: "warning" }); return false; }
+      head.content = { mod: "pipeline-board", props: { ticketBar: { ...t, hasSession: overview.hasSession, hasDiff: overview.hasDiff }, docked: true, side: "center" } };
+      body.content = { mod: "pr-review", props: { ...overview, page: true } };
+    }).then(() => run("layout.select", { stack: STACK, child: "agent" }))
+      .catch((e) => notify({ title: "Couldn't open it", body: String(e?.message ?? e), level: "error" }));
+  }
+
+  // The bar over a ticket in the main panel.
+  ticketBar(t) {
+    const btn = (id, icon, tip, onClick) => div().id(id).size(28).flex_none().rounded_full().flex().items_center().justify_center()
+      .cursor_pointer().hover((st) => st.bg(O.fg + "14")).tooltip(tip)
+      .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); onClick(); cx.notify(); })
+      .child(svg(icon).size(15).text_color(O.fg + "b3"));
+    const pill = (id, label, onClick) => div().id(id).h(28).px(10).flex_none().rounded_full().flex().items_center().cursor_pointer()
+      .border(1).border_color(O.border).text_size(T.xs).text_color(O.fg).hover((st) => st.bg(O.fg + "10"))
+      .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); onClick(); cx.notify(); }).child(label);
+    return h_flex().id("ticket-head").size_full().pl(10).pr(8).gap(10).items_center().rounded_t(18).font_family(SANS).text_color(O.fg)
+      .child(btn("tb-back", "mods/workspace-chrome/chevron-left.svg", "Back (⌘[)", () => this.back()))
+      .child(div().flex_none().font_family(MONO).text_size(T.sm).text_color(O.mutedFg).child(t.id))
+      .child(div().flex_1().min_w(0).overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(T.base).font_semibold().child(t.title || ""))
+      .when(Boolean(t.hasSession), (el) => el.child(pill("tb-sess", "Session", () => setShared("pipeline.openTicket", { id: t.id, session: true }))))
+      .when(Boolean(t.hasDiff), (el) => el.child(pill("tb-diff", "Changes", () => setShared("pipeline.openTicket", { id: t.id, diff: true }))))
+      .when(Boolean(t.url), (el) => el.child(pill("tb-linear", "Open in Linear", () => exec("open", [t.url]))))
+      .child(btn("tb-close", "mods/workspace-chrome/x.svg", "Close", () => showBoard()));
   }
 
   // A chat opens in the dock on the right: the layout is rewritten with that bot in the dock's chat
@@ -5118,6 +5157,9 @@ export default class PipelineBoard extends View {
     const extra = session || showDiff;
     const overview = { part: "overview", ticket: c.id, title: c.title, url: c.url, linearStatus: c.linearStatus, tracked: c.tracked,
       agent: c.agent, hasSession: Boolean(c.agent), hasDiff: Boolean(diff), session, diff: showDiff };
+    // On its own, the ticket opens in the main panel as its page (⌘[ or the mouse's back button
+    // returns); with its session or changes beside it, it's a window.
+    if (!extra) return this.ticketCenter({ id: c.id, title: c.title, url: c.url, linearStatus: c.linearStatus }, overview);
     // Each pane is rounded too: a pane's own background would paint over the window's corners.
     const panes = [{ type: "block", radius: 18, size: extra ? { px: 460 } : { weight: 1 }, content: { mod: "pr-review", props: overview } }];
     if (session) panes.push({ type: "block", radius: 18, size: { weight: 1 }, content: { terminal: c.agent } });
