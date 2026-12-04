@@ -146,7 +146,8 @@ export const rightTabsMethods = {
       B.size = { px: v.kind === "web" && !appMode(v) ? 92 : 52 }; // a browsing tab's bar has its address row under the tabs
       // A web tab: its own block (made the first time, then only shown again); the body block otherwise.
       C.hidden = Boolean(wid);
-      C.content = wid ? null : body;
+      // (Hidden under a web tab; a block needs content, and a web one would keep its page.)
+      if (!wid) C.content = body; else if (!C.content || C.content.web) C.content = { mod: "pipeline-board", props: { part: "newtab", side: "right" } };
       if (wid && !card.children.some((n) => n.id === wid)) card.children.push({ id: wid, type: "block", radius: 18, content: { web: v.url } });
       for (const n of card.children) if (n.id.startsWith("dock-web-")) n.hidden = n.id !== wid;
       wasOpen = !P.hidden;
