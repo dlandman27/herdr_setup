@@ -1223,6 +1223,7 @@ export default class PipelineBoard extends View {
     };
     // Collapsed (the rail): each place's icon; hovering it opens a small menu of what's inside (the
     // same rows as the open nav), so a sub-page is one click away without opening the panel.
+    if (compact && shared("pipeline.navWide") !== false) setShared("pipeline.navWide", false); // the rail has no list
     if (compact) return v_flex().id("nav").size_full().items_center().gap(6).pt(14)
       .on_mouse_up("left", (_e, cx) => endDrag(cx)).on_hover((h, cx) => { if (!h && this.navDrag) { this.navDrag = null; cx.notify(); } })
       .children(PLACES.flatMap(([key, label, icon, n, alert, onClick]) => [dropLine(key, false), HoverCard.new(`navm-${key}`).anchor("left_center").open_delay(120).close_delay(220)
@@ -1261,6 +1262,44 @@ export default class PipelineBoard extends View {
         .child(svg("mods/workspace-chrome/settings.svg").size(18).text_color(scope === "settings" ? O.fg : O.fg + "b3"))))
       .child(div().h(10));
 
+    // The icon header ("pipeline.navStyle" not "list"): the places as a row of icons across the top
+    // (no logo), and under it the list of the one you're on: Chats' chats, Reviews' PRs, the projects,
+    // Tickets' pages. Its page fills the centre; Chats and Reviews show only the open one there.
+    if (this.navIcons()) {
+      if (props()?.part === "sidebar" && shared("pipeline.navWide") !== true) setShared("pipeline.navWide", true);
+      const head = h_flex().id("nav-icons").flex_none().px(6).pb(8).gap(2).items_center().flex_wrap()
+        .children(PLACES.map(([key, label, icon, n, alert, onClick]) => {
+          const on = place === key;
+          return div().id(`navi-${key}`).size(36).relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer().tooltip(label)
+            .when(on, (el) => el.bg(tintOf(key) + "1f").child(wavyOutline(36, 36, tintOf(key) + "d9", { r: 8, inset: 1.5, amp: 1, period: 9 })))
+            .when(!on, (el) => el.hover((st) => st.bg(O.fg + "12")))
+            .on_click((_e, cx) => { onClick(); cx.notify(); })
+            .child(svg(`mods/${icon}.svg`).size(17).text_color(on ? tintOf(key) : O.fg + "b3"))
+            .when(n > 0, (el) => el.child(div().absolute().top(3).right(3).child(ui.dot(alert ? O.needs : O.fg + "aa", 6))));
+        }))
+        .child(div().flex_1())
+        .child(div().id("navi-settings").size(36).rounded(R.md).flex().items_center().justify_center().cursor_pointer().tooltip("Settings")
+          .when(scope === "settings", (el) => el.bg(O.fg + "14"))
+          .when(scope !== "settings", (el) => el.hover((st) => st.bg(O.fg + "12")))
+          .on_click((_e, cx) => { go("settings", "settings"); cx.notify(); })
+          .child(svg("mods/workspace-chrome/settings.svg").size(17).text_color(scope === "settings" ? O.fg : O.fg + "b3")));
+      const title = PLACES.find(([k]) => k === place)?.[1] ?? (scope === "settings" ? "Settings" : "");
+      this.navTint = tintOf(place);
+      const listed = place === "agents" || place === "prs";
+      const rows = place === "projects" ? names.map((n) => sub(`np-${projectSlug(n)}`, n.split(":")[0], scope === n, () => go(n, "overview"), null, this.scopeCircle(16, n)))
+        : place === "needs" ? [["", "Everything"], ["bots", "Bots & queens"], ["sessions", "Claude sessions"]].map(([k, l]) =>
+          sub(`nn-${k || "all"}`, l, (shared("pipeline.needsFilter") ?? "") === k, () => { setShared("pipeline.needsFilter", k); go("needs", "needs"); }))
+        : inside[place]?.() ?? [];
+      const body = place === "agents" ? sessionsPage(this, this.renderCx, { mode: "list" })
+        : place === "prs" ? reviewsPage(this, this.renderCx, { mode: "list" })
+        : v_flex().gap(2).children(rows.length ? rows : [div().px(12).py(8).text_size(T.sm).text_color(O.mutedFg).child("It's all on the page.")]);
+      return v_flex().id("nav").size_full().min_w(220).pt(12).text_color(O.fg)
+        .child(head)
+        .child(h_flex().flex_none().px(14).pt(4).pb(6).border_t(1).border_color(O.border).child(div().pt(8).child(ui.label(title.toUpperCase()))))
+        .child(listed ? v_flex().id("nav-pane").flex_1().min_h(0).child(body)
+          : v_flex().id("nav-pane").flex_1().min_h(0).px(4).pb(8).overflow_y_scrollbar().child(body));
+    }
+    if (props()?.part === "sidebar" && shared("pipeline.navWide") !== false) setShared("pipeline.navWide", false);
     return v_flex().id("nav").size_full().min_w(220).pl(8).pr(4).pt(10).pb(10).gap(2).overflow_y_scrollbar().text_color(O.fg)
       .on_mouse_up("left", (_e, cx) => endDrag(cx)).on_hover((h, cx) => { if (!h && this.navDrag) { this.navDrag = null; cx.notify(); } })
       .child(this.spaceMark(false))
@@ -1488,6 +1527,10 @@ export default class PipelineBoard extends View {
     });
   }
   dockIsOpen() { return dockOpen(); }
+  // The left sidebar's style: the icon header with the place's list ("icons", the default), or the
+  // older list of places ("list"). listInNav: the open, wide sidebar shows the list right now.
+  navIcons() { return shared("pipeline.navStyle") !== "list"; }
+  listInNav() { return this.navIcons() && !hiveHidden() && shared("pipeline.navWide") === true; }
 
 
   // Navigation is a scope (which board: "all", a project, or "unsorted") and a page (what's shown in it).
@@ -3118,7 +3161,7 @@ export default class PipelineBoard extends View {
     const view = this.currentView();
     if (view === "projects") return this.projectsView();
     if (view === "settings") return this.settingsView();
-    if (view === "reviews") return reviewsPage(this, this.renderCx);
+    if (view === "reviews") return reviewsPage(this, this.renderCx, { mode: this.listInNav() ? "detail" : "both" });
     // My issues: no title (the nav says where you are), just how it shows: Kanban or List.
     if (view === "board") return this.columns(t, cards, phases, this.boardControls("all", cards));
     if (view === "unsorted") {
@@ -3128,7 +3171,8 @@ export default class PipelineBoard extends View {
       return this.columns(t, loose, phases, v_flex().flex_none().child(head).child(this.boardControls("unsorted", loose, { views: false })));
     }
     // Agents: every Claude Code session (this one too); a running bot opens from the nav.
-    if (view === "bots") return v_flex().flex_1().min_h(0).child(sessionsPage(this, this.renderCx));
+    // (With the icon header, the open sidebar has the list: the centre shows just the open one.)
+    if (view === "bots") return v_flex().flex_1().min_h(0).child(sessionsPage(this, this.renderCx, { mode: this.listInNav() ? "detail" : "both" }));
     if (view === "assistants") return this.assistantsView();
     if (this.hiveNames().includes(view)) return this.projectView(t, view, cards);
     if (view === "needs") return this.needsPage(t, mine, hiveNeeds);

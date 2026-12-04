@@ -326,7 +326,7 @@ function listPane(view, lists, tab, sel) {
         .child(div().flex_none().w(30).text_right().text_size(T.sm).text_color(O.passive).child(age(r.at))));
     }
   }
-  return v_flex().id("prs-list").w(400).flex_none().h_full().min_h(0)
+  return v_flex().id("prs-list").when(!view.prListFull, (el) => el.w(400).flex_none()).when(Boolean(view.prListFull), (el) => el.w_full()).h_full().min_h(0)
     .child(h_flex().flex_none().h(52).px(16).gap(8).items_center().border_b(1).border_color(O.border)
       .child(div().flex_1().text_size(T.base).font_semibold().text_color(O.fg).child("Reviews"))
       .when(Boolean(view.prBoardErr), (el) => el.child(div().max_w(180).truncate().text_size(T.xs).text_color(O.failed).child(view.prBoardErr)))
@@ -494,7 +494,9 @@ function overview(view, pr, d, group, ticket, tk, mine) {
         .when(Boolean(a.text), (el) => el.child(div().pl(2).child(markdown(a.text, `${a.id}-md`))))))));
 }
 
-export function reviewsPage(view, cx) {
+// `mode`: "both" (the page), "list" (only the lists: the left sidebar's, with the icon header), or
+// "detail" (only the open PR, while the sidebar has the lists).
+export function reviewsPage(view, cx, { mode = "both" } = {}) {
   if (cx) loadBoard(view, cx, false, true);
   const b = view.prBoard ?? {};
   // Desk's review items before `desk prs` comes back (and any it doesn't list): open, waiting on you.
@@ -510,7 +512,8 @@ export function reviewsPage(view, cx) {
   const pr = all.find((r) => r.id === sel) ?? (lists[tab] ?? []).find((r) => r.group === "ready" || r.group === "open") ?? lists[tab]?.[0] ?? null;
   // Two bento cards with a gap, like Chats: the lists on the left, the open PR on the right.
   const card = (id) => v_flex().id(id).h_full().min_h(0).rounded(R.box).overflow_hidden().bg(NEUTRAL[900] + "f2").border(1).border_color(O.cardEdge).shadow_sm().text_color(O.fg);
+  if (mode === "list") { view.prListFull = true; return v_flex().id("prs-nav-list").size_full().min_h(0).text_color(O.fg).child(listPane(view, lists, tab, pr?.id)); }
   return h_flex().flex_1().min_h(0).items_start().gap(8).px(12).py(4)
-    .child(card("prs-list-card").flex_none().child(listPane(view, lists, tab, pr?.id)))
+    .when(mode !== "detail", (el) => el.child(card("prs-list-card").flex_none().child(listPane(view, lists, tab, pr?.id))))
     .child(card("prs-detail-card").flex_1().min_w(0).child(detailPane(view, cx, pr, lists.created.some((r) => r.id === pr?.id))));
 }

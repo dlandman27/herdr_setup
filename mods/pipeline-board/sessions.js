@@ -244,7 +244,9 @@ function newChat(view, cx, cwd) {
 // your Claude sessions and the pipeline's bots and queens (each with its face), filtered All / Bots &
 // queens / Sessions, searchable, grouped Pinned, Live now, then by day. On the right the open one.
 // (No tab row: the app's top bar holds the tabs.)
-export function sessionsPage(view, cx) {
+// `mode`: "both" (the page), "list" (only the list: the left sidebar's, with the icon header), or
+// "detail" (only the open chat, while the sidebar has the list).
+export function sessionsPage(view, cx, { mode = "both" } = {}) {
   if (cx) loadSessions(view, cx);
   const sel = shared("pipeline.sessSel");
   const all = view.sessions ?? [];
@@ -374,7 +376,7 @@ export function sessionsPage(view, cx) {
   const card = () => v_flex().rounded(R.box).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).shadow_sm().overflow_hidden();
   const narrow = view.narrow?.();
 
-  const inbox = card().id("ss-inbox").when(!narrow, (el) => el.w(360).flex_none()).when(narrow, (el) => el.flex_1()).h_full().min_h(0)
+  const inbox = (mode === "list" ? v_flex().id("ss-nav-list").w_full() : card().id("ss-inbox").when(!narrow, (el) => el.w(360).flex_none()).when(narrow, (el) => el.flex_1())).h_full().min_h(0)
     .child(v_flex().flex_none().p(10).gap(10).border_b(1).border_color(O.border)
       .child(h_flex().gap(8).items_center().child(search).child(newBtn))
       // (Scrolls sideways when the chips don't fit the card.)
@@ -411,9 +413,10 @@ export function sessionsPage(view, cx) {
       .child(div().text_size(T.md).font_semibold().text_color(O.fg).child("Pick a chat"))
       .child(div().text_size(T.sm).text_color(O.mutedFg).child("Or start one with +."));
 
+  if (mode === "list") return inbox;
   return h_flex().flex_1().min_h(0).items_start().gap(8).px(12).py(4)
-    .when(!(narrow && sel), (el) => el.child(inbox))
-    .when(!narrow || Boolean(sel), (el) => el.child(v_flex().flex_1().min_w(0).h_full().child(convo)));
+    .when(mode !== "detail" && !(narrow && sel), (el) => el.child(inbox))
+    .when(mode === "detail" || !narrow || Boolean(sel), (el) => el.child(v_flex().flex_1().min_w(0).h_full().child(convo)));
 }
 
 // The open sessions as tabs: All, then each open one (× closes it).
