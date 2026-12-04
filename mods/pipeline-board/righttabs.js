@@ -115,6 +115,7 @@ export const rightTabsMethods = {
     return this.editRight((B, C, P) => {
       B.content = { mod: "pipeline-board", props: { tabsBar: true, docked: true, side: "right" } };
       B.hidden = false;
+      B.size = { px: v.kind === "web" ? 92 : 52 }; // a web tab's bar has its address row under the tabs
       C.hidden = false;
       C.content = body;
       wasOpen = !P.hidden;
@@ -183,17 +184,37 @@ export const rightTabsMethods = {
     const webBtn = (id, path, tip, cmd, on = true) => div().id(id).size(28).flex_none().rounded(R.md).flex().items_center().justify_center()
       .when(on, (el) => el.cursor_pointer().hover((h) => h.bg(O.hover)).on_click((_e, cx) => { run(cmd, { id: "dock-chat" }); cx.notify(); }))
       .when(!on, (el) => el.opacity(0.35)).tooltip(tip).child(icon(path));
-    return h_flex().id("rt-bar").size_full().px(8).gap(4).items_center().font_family(SANS)
+    // The address you're on shows in the field until you start typing in it.
+    if (web?.url && !this.webAddrTyping && this.webAddr && this.webAddrShown !== web.url) { this.webAddrShown = web.url; this.webAddr.set_value?.(web.url); }
+    const tabsRow = h_flex().id("rt-bar").w_full().h(44).flex_none().px(8).gap(4).items_center()
       // + right after the last tab, as ChatGPT has it; the panel's own buttons at the far end.
       .child(h_flex().id("rt-tabs").flex_1().min_w(0).gap(4).items_center().overflow_x_scroll().children(st.tabs.map(tab))
         .child(btn("rt-new", "pipeline-board/icons/plus", "New tab", () => ask("new"))))
-      .when(Boolean(act?.view.kind === "web"), (el) => el
-        .child(webBtn("rt-back", "pipeline-board/icons/arrow-left", "Back", "web.back", Boolean(web?.canGoBack)))
-        .child(webBtn("rt-fwd", "pipeline-board/icons/arrow-right", "Forward", "web.forward", Boolean(web?.canGoForward)))
-        .child(webBtn("rt-reload", "pipeline-board/icons/reload", web?.loading ? "Loading…" : "Reload", "web.reload"))
-        .child(btn("rt-browser", "pipeline-board/icons/expand", "Open in your browser", () => exec("open", [web?.url ?? act.view.url]))))
       .when(Boolean(canWide), (el) => el.child(btn("rt-wide", "pipeline-board/icons/expand", "Open in the centre", () => ask("wide"))))
       .child(btn("rt-shut", "workspace-chrome/panel-right", "Hide the panel (]) — tabs stay", () => setShared("pipeline.sideOp", { op: "toggle-right", at: Date.now() })));
+    if (act?.view.kind !== "web") return v_flex().size_full().justify_center().font_family(SANS).child(tabsRow);
+    // A web tab: Back, Forward, Reload, the address (Enter goes there; words search), Open in your browser.
+    const addr = h_flex().id("rt-addr").flex_1().min_w(0).h(32).px(10).gap(8).items_center().rounded_full().bg(NEUTRAL[800]).border(1).border_color(O.border)
+      .child(icon("pipeline-board/icons/globe"))
+      .child(div().flex_1().min_w(0).child(Input.new(this.webAddr).w_full().text_size(T.sm)));
+    const addrRow = h_flex().id("rt-addr-row").w_full().h(44).flex_none().px(8).gap(4).items_center()
+      .child(webBtn("rt-back", "pipeline-board/icons/arrow-left", "Back", "web.back", Boolean(web?.canGoBack)))
+      .child(webBtn("rt-fwd", "pipeline-board/icons/arrow-right", "Forward", "web.forward", Boolean(web?.canGoForward)))
+      .child(webBtn("rt-reload", "pipeline-board/icons/reload", web?.loading ? "Loading…" : "Reload", "web.reload"))
+      .child(addr)
+      .child(btn("rt-browser", "pipeline-board/icons/expand", "Open in your browser", () => exec("open", [web?.url ?? act.view.url])));
+    return v_flex().size_full().pt(2).font_family(SANS).child(tabsRow).child(addrRow);
+  },
+
+  // Enter in a web tab's address field: an address goes there, anything else is a search.
+  webGo(cx) {
+    const text = (this.webAddr?.value?.() ?? "").trim();
+    if (!text) return;
+    const url = asUrl(text) ?? `https://www.google.com/search?q=${encodeURIComponent(text)}`;
+    run("web.navigate", { id: "dock-chat", url });
+    this.webAddrTyping = false;
+    this.webAddrShown = null;
+    cx.notify();
   },
 
   // The board (the one copy that edits the layout) carries out what a tab strip or New tab page asked.

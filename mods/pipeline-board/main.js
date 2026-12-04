@@ -447,6 +447,11 @@ export default class PipelineBoard extends View {
     this.sessSearch = InputState.new({ placeholder: "Search chats" });
     this.ntSearch = InputState.new({ placeholder: "Search chats, bots, projects and PRs…" });
     this.ntSearch.on("change", (_e, cx) => cx.notify());
+    // A web tab's address field (righttabs.js): Enter goes there; while you type it isn't overwritten.
+    this.webAddr = InputState.new({ placeholder: "Search or enter an address" });
+    this.webAddr.on("submit", (_e, cx) => this.webGo(cx));
+    this.webAddr.on("focus", () => { this.webAddrTyping = true; });
+    this.webAddr.on("blur", (_e, cx) => { this.webAddrTyping = false; this.webAddrShown = null; cx.notify(); });
     // The Overview's property menus each open on a search field, as Linear's do.
     this.ovSearch = Object.fromEntries([["status", "Change status…"], ["priority", "Set priority…"], ["lead", "Set lead…"], ["members", "Add members…"]]
       .map(([k, ph]) => { const st = InputState.new({ placeholder: ph }); st.on("change", (_e, cx) => cx.notify()); return [k, st]; }));
