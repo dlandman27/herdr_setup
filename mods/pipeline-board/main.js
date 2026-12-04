@@ -1159,7 +1159,8 @@ export default class PipelineBoard extends View {
     const go = (sc, pg) => setShared("pipeline.goScope", { scope: sc, page: pg, at: Date.now() });
     const here = names.includes(scope) || scope === "unsorted" ? "projects" : scope === "all" ? (page === "assistants" ? "assistants" : "tickets") : scope;
     // The rail's hover panel lists the place whose icon the pointer is on ("pipeline.peekPlace").
-    const place = props()?.part === "peek" ? (shared("pipeline.peekPlace") ?? here) : here;
+    // (Shutting, it keeps the list it had while it slides away.)
+    const place = props()?.part !== "peek" ? here : peeking() || !this.peekLast ? (this.peekLast = shared("pipeline.peekPlace") ?? here) : this.peekLast;
     const prs = shared("pipeline.deskPrs") ?? [];
     const agents = sd.agents ?? [];
     const waitingAgents = agents.filter((a) => a.status === "blocked").length;
