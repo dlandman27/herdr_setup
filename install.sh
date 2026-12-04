@@ -135,7 +135,7 @@ for n in range(1, 10):
     mine["layout:pipeline"][f"ctrl-{n}"] = f"pipeline-board.tab{n}"
 # [ and ]: toggle the left and right side panels, while the board has focus (so a chat or a terminal
 # still types them).
-mine.setdefault("mod:pipeline-board", {}).update({"[": "pipeline-board.sidebar", "]": "layout.toggle:dock"})
+mine.setdefault("mod:pipeline-board", {}).update({"[": "pipeline-board.sidebar", "]": "pipeline-board.dock"})
 json.dump(mine, open(mine_path, "w"), indent=2)
 EOF
 

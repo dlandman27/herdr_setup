@@ -22,7 +22,7 @@ import { prList, prPage, prItems, reviewsPage } from "./prs.js";
 import { linearEmoji } from "./linear-icons.js";
 import { markdown } from "./md.js";
 import { watchShows, showPage, showHead, SHOWS, ID_RE } from "./shows.js";
-import { sessionsPage, loadSessions, openSession, transcriptPage, bindTerm, sessionTitle, titleOf } from "./sessions.js";
+import { sessionsPage, loadSessions, openSession, transcriptPage, bindTerm, sessionTitle, titleOf, killChat, closeQuietChats } from "./sessions.js";
 import { sessionNeeds, pollSessionNeeds } from "./needs.js";
 import { paletteInit, palettePage } from "./palette.js";
 import { recentList, recentCurrent, remember, reopen, favorites, isFavorite, toggleFavorite, navHist, navGo, closeCurrent } from "./recent.js";
@@ -357,6 +357,7 @@ export default class PipelineBoard extends View {
           if (c === "back" && dash()) { showBoard(); this.dashShown = false; cx.notify(); }
           else if (c === "palette" && dash()) openPalette();
           else if (c === "sidebar") toggleHive();
+          else if (c === "dock") setShared("pipeline.sideOp", { op: "toggle-right", at: Date.now() });
           // ctrl-W: close the top bar's current tab, landing on the one to its left.
           else if (c === "close-tab") { closeCurrent(); cx.notify(); }
         }
@@ -432,6 +433,7 @@ export default class PipelineBoard extends View {
       for (;;) {
         const c = await nextCommand();
         if (c === "sidebar") toggleHive();
+        else if (c === "dock") setShared("pipeline.sideOp", { op: "toggle-right", at: Date.now() });
         else if (c === "back") this.back();
         // ⌃1…⌃9 (keys.json: pipeline-board.tab1…): the right panel's tabs.
         else if (/^tab[1-9]$/.test(c)) this.selectTabN(Number(c.slice(3)));
@@ -531,6 +533,11 @@ export default class PipelineBoard extends View {
     cx.timer.every(15000, () => this.announceNeeds()); // the moment something waits on Dylan
     // Any Claude session waiting on Dylan (pipe-hook → desk needs), for the Needs you place.
     if (this.owner) { pollSessionNeeds(cx); cx.timer.every(5000, (cx) => pollSessionNeeds(cx)); }
+    // Chats quiet for a day end (Chats still lists them): checked every 10 minutes.
+    if (this.owner) {
+      cx.spawn(async () => { await closeQuietChats(); });
+      cx.timer.every(10 * 60 * 1000, (cx) => cx.spawn(async () => { await closeQuietChats(); }));
+    }
     // A released ticket's bots are done: retire any still running (sessions kept, resumable).
     if (this.owner) cx.timer.every(120000, () => exec(PIPE, ["sweep"]).catch(() => null));
     // `pipe open ID` (the notch, a terminal): open that ticket's window here.
@@ -2479,6 +2486,10 @@ export default class PipelineBoard extends View {
       .child(props()?.mode === "terminal"
         ? btn("sb-chat", "mods/claude-chat/chat.svg", "Back to the chat", () => (center ? this.openCenter(a, "chat") : this.openSide(props().side, { kind: "chat", agent: a })))
         : btn("sb-term", "mods/workspace-chrome/terminal.svg", "Its terminal", () => (center ? this.openCenter(a, "terminal") : this.openSide(props().side, { kind: "terminal", agent: a }))))
+      // End it (a chat, not a pipeline bot): its terminal stops and the panel closes; Chats still lists it.
+      .when(!a.role || a.role === "assistant", (el) => el.child(btn("sb-kill", "mods/workspace-chrome/square.svg", "End chat (reopen it from Chats)", () => {
+        killChat(a.key.slice(5), a.addr).then(() => (center ? back() : this.closeSide(props().side)));
+      })))
       .child(btn("sb-close", "mods/workspace-chrome/x.svg", center ? "Back to All sessions" : "Close", () => (center ? back() : this.closeSide(props().side))))
       .children([this.dropMark(), this.landedMark()].filter(Boolean));
   }

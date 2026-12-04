@@ -164,16 +164,17 @@ if not find(d, "titlebar"):
     json.dump(d, open(p, "w"), indent=2)
     print("  pipeline layout: one title strip")
 
-# The right panel works like the sidebar: open (380px and up), a rail of chat faces (76px), or shut
-# (let go under 50px); it slides open and shut (snap: the divider-hover Herdr build).
-DOCK_SNAP = {"stops": [76, 380], "close_below": 50}
+# The right panel: open (380px and up) or shut (let go under 300px), no rail of faces; it slides open
+# and shut (snap: the divider-hover Herdr build).
+# Open or shut, no rail: one stop (380px and up); let go under 300px and it shuts.
+DOCK_SNAP = {"stops": [380], "close_below": 300}
 dock = find(d, "dock")
 if dock is not None and (dock.get("snap") != DOCK_SNAP or dock.get("min") != 30 or dock.get("slide")):
     dock["snap"] = DOCK_SNAP
     dock["min"] = 30
     dock.pop("slide", None)
     json.dump(d, open(p, "w"), indent=2)
-    print("  pipeline layout: right panel snaps open / rail / shut")
+    print("  pipeline layout: right panel open or shut")
 
 # The sidebar card can hold another view (a page, a chat) in place of the sidebar: a header slot over
 # its body, hidden until something is opened there (the board fills both with layout.set).

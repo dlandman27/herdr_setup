@@ -37,6 +37,9 @@
 - [2026-11-19] Negative KYC checks via a Pulls-only user prove nothing when the consumer also skips users without dfs/sweeps availability; check what each side filters before writing a negative test.
 - [2026-11-19] For RMQ producer/consumer pairs, the consumer declares the queue: confirm it is live in each env before merging the producer's alpha PR or main PR.
 - [2026-11-19] Dylan may take e2e testing himself (in-app KYC from the Notion test plan); when he does, retire the QA bot instead of leaving it idle.
+- [2026-11-24] [PLAT-1235] A service release can go out before its beta re-test when Dylan waives it; track Tag Release (git tag --contains <sha>), the prod deployment status (pending 'Waiting for Helm upgrade' → success) and the Flux tag PR in infra-application master, then check trace.express.request p50/p95 by resource_name and logs before/after.
+- [2026-11-24] PLAT-1252 (queen, 2026-11-24): don't self-merge alpha PRs even when green and clean; merges need Dylan's explicit OK via pipe need. Also send a builder the full go (order, draft) in one message: a follow-up correction arrived after it had already opened PRs in the wrong order.
+- [2026-12-02] PLAT-1252: a dry-run grant through the deployed code with the env's real Firestore config was accepted as QA for a library bump (no real deposit, no writes); offer the end-to-end write test as optional instead of blocking on it.
 
 ## Task learnings
 

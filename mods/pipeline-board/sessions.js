@@ -150,9 +150,51 @@ export function bindTerm(id, addr) {
   if (addr && all[id] !== addr) setShared("pipeline.sessAddr", { ...all, [id]: addr });
 }
 
+// Ending a chat: its Herdr terminal stops and its tab closes. The conversation stays in the list, and
+// Continue in Herdr resumes it.
+// Ended here: the list stops showing it live at once (shared, so every copy), until desk's list catches up.
+export const justEnded = (id) => Date.now() - ((shared("pipeline.sessEnded") ?? {})[id] ?? 0) < 5 * 60 * 1000;
+export async function killChat(id, addr = herdrTerm(id)?.address) {
+  setShared("pipeline.sessEnded", { ...(shared("pipeline.sessEnded") ?? {}), [id]: Date.now() });
+  closeSession(id);
+  if (addr) {
+    await exec("hc", ["kill", addr]).catch(() => null);
+    await exec("hc", ["rm", addr]).catch(() => null);
+  }
+}
+
+// A chat left a day with nothing new in its conversation ends (killChat). Only chats: terminals named
+// claude-<id> (Continue / New chat). Pipeline bots have their own names and are never touched.
+export async function closeQuietChats() {
+  const chats = terminals().filter((x) => x.state === "live" && /^claude-[0-9a-f]{8}$/.test(x.name ?? ""));
+  // (The mod's fs has no stat: find's -mmin tells the age. 1440 minutes = a day.)
+  const find = async (...more) => {
+    const r = await exec("find", [`${home()}/.claude/projects`, "-maxdepth", "2", ...more]).catch(() => null);
+    return String(r?.stdout ?? "").split("\n").filter(Boolean);
+  };
+  for (const t of chats) {
+    const name = ["-name", `${t.name.slice(7)}*.jsonl`];
+    const files = await find(...name);
+    // No transcript yet (a new chat nobody wrote in): left alone.
+    if (!files.length || (await find(...name, "-mmin", "-1440")).length) continue;
+    await killChat(files[0].split("/").pop().replace(/\.jsonl$/, ""), t.address);
+  }
+}
+
+// What every chat started here is told: it ends itself only when Dylan says he's done with it.
+const CHAT_RULES = ["--append-system-prompt", "You are a chat in Herdr, in your own terminal ($HC_TERMINAL_ID). "
+  + "When Dylan says he's done with this chat (\"done\", \"close this chat\", \"end it\", \"you can go\"), finish anything in flight, "
+  + "reply with a one-line wrap-up, then end your session by running `hc kill $HC_TERMINAL_ID`. Never end it otherwise. "
+  + "The conversation stays in Herdr's Chats list, and Continue reopens it.",
+  // Allowed without asking, and only for its own terminal.
+  "--allowedTools", "Bash(hc kill $HC_TERMINAL_ID)"];
+
 // Continue: the session runs in a Herdr terminal and stays on this page, which then talks to it (the
 // box sends to the terminal; the conversation refreshes as it answers). Its raw terminal is a button away.
 function continueSession(view, s, cx, prompt = null) {
+  // Ended here a moment ago and opened again: live again.
+  const ended = { ...(shared("pipeline.sessEnded") ?? {}) };
+  if (ended[s.id]) { delete ended[s.id]; setShared("pipeline.sessEnded", ended); }
   const mine = herdrTerm(s.id);
   if (mine) {
     if (prompt) exec(HSEND, [mine.address, prompt]).then(() => { view.trFast = Date.now(); }).catch(() => null);
@@ -163,7 +205,7 @@ function continueSession(view, s, cx, prompt = null) {
   cx.notify();
   cx.spawn(async (cx) => {
     const shell = ["zsh", "-lic", 'exec "$@"', "zsh"];
-    const r = await exec("hc", ["run", "--bg", "--json", "--outlive-parent", "--name", `claude-${s.id.slice(0, 8)}`, "--cwd", s.cwd ?? "~", ...shell, "claude", "--resume", s.id, ...(prompt ? [prompt] : [])]).catch((e) => ({ code: 1, stderr: String(e) }));
+    const r = await exec("hc", ["run", "--bg", "--json", "--outlive-parent", "--name", `claude-${s.id.slice(0, 8)}`, "--cwd", s.cwd ?? "~", ...shell, "claude", ...CHAT_RULES, "--resume", s.id, ...(prompt ? [prompt] : [])]).catch((e) => ({ code: 1, stderr: String(e) }));
     view.sessBusy = null;
     let addr = null;
     try { addr = JSON.parse(r.stdout).address; } catch {}
@@ -185,7 +227,7 @@ function newChat(view, cx, cwd) {
     const id = ((await exec("uuidgen", []).catch(() => null))?.stdout ?? "").trim().toLowerCase();
     if (!id) { view.sessBusy = null; view.sessError = "couldn't make a session id"; cx.notify(); return; }
     const shell = ["zsh", "-lic", 'exec "$@"', "zsh"];
-    const r = await exec("hc", ["run", "--bg", "--json", "--outlive-parent", "--name", `claude-${id.slice(0, 8)}`, "--cwd", cwd, ...shell, "claude", "--session-id", id]).catch((e) => ({ code: 1, stderr: String(e) }));
+    const r = await exec("hc", ["run", "--bg", "--json", "--outlive-parent", "--name", `claude-${id.slice(0, 8)}`, "--cwd", cwd, ...shell, "claude", ...CHAT_RULES, "--session-id", id]).catch((e) => ({ code: 1, stderr: String(e) }));
     view.sessBusy = null;
     let addr = null;
     try { addr = JSON.parse(r.stdout).address; } catch {}
@@ -231,7 +273,10 @@ export function sessionsPage(view, cx) {
   const termAddrs = new Set(terminals().filter((x) => x.state === "live").map((x) => x.address));
   const addrOf = shared("pipeline.sessAddr") ?? {};
   const inHerdr = (id) => termNames.has(`claude-${String(id).slice(0, 8)}`) || (addrOf[id] && termAddrs.has(addrOf[id]));
-  const isLive = (s) => Boolean(s.active || inHerdr(s.id));
+  // A chat whose Herdr terminal has finished (it ended itself, or was ended here) isn't live, though desk's
+  // list may say so for another couple of minutes.
+  const doneNames = new Set(terminals().filter((x) => x.state !== "live").map((x) => x.name));
+  const isLive = (s) => !justEnded(s.id) && (inHerdr(s.id) || (Boolean(s.active) && !doneNames.has(`claude-${String(s.id).slice(0, 8)}`)));
   // Chats waiting on an answer from you (pipe-hook's list) go first, in a Needs you group.
   // A chat is waiting when pipe-hook recorded it, or when Herdr says its terminal is blocked on a prompt
   // (what the sidebar goes by).
@@ -289,6 +334,11 @@ export function sessionsPage(view, cx) {
         .child(h_flex().gap(6).items_center().min_w(0).text_size(T.xs)
           .child(div().flex_none().font_medium().text_color(rc).child(repo))
           .when(Boolean(s.last), (el) => el.child(div().flex_1().min_w(0).truncate().text_color(O.mutedFg).child(oneLine(s.last))))))
+      // End a chat that's open in Herdr (not a pipeline bot's): it stays in the list; Continue reopens it.
+      .when(hov && !bot && inHerdr(s.id), (el) => el.child(div().id(`ssk-${s.id}`).size(26).flex_none().rounded(R.md).flex().items_center().justify_center()
+        .text_color(O.mutedFg).hover((st) => st.bg(O.failed + "26").text_color(O.failed)).tooltip("End chat (Continue reopens it)")
+        .on_click((_e, cx) => { cx.stop_propagation(); killChat(s.id); cx.notify(); })
+        .child(svg("mods/workspace-chrome/x.svg").size(13))))
       .when(hov || isArch, (el) => el.child(div().id(`ssa-${s.id}`).size(26).flex_none().rounded(R.md).flex().items_center().justify_center()
         .text_color(O.mutedFg).hover((st) => st.bg(O.fg + "1f").text_color(O.fg)).tooltip(isArch ? "Unarchive" : "Archive")
         .on_click((_e, cx) => { cx.stop_propagation(); if (isArch && !stored.has(s.id)) keepReview(s.id); else toggleArchive(s.id); cx.notify(); })
@@ -642,6 +692,9 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
       .when(!isSub && !s.active && !herdrTerm(s.id), (el) => el.child(ui.button("ss-continue", busy ? "Starting…" : "Continue in Herdr", { variant: "default", size: "xs", onClick: busy ? null : (cx) => continueSession(view, s, cx) })))
       .when(Boolean(herdrTerm(s.id)), (el) => el.child(h_flex().h(24).px(9).gap(6).flex_none().items_center().rounded_full().bg(O.ready + "26")
         .child(div().size(6).rounded_full().bg(O.ready)).child(div().text_size(T.sm).font_semibold().text_color(O.ready).child("Live in Herdr"))))
+      // End it: its terminal stops; it stays here and Continue resumes it.
+      .when(!isSub && Boolean(herdrTerm(s.id)), (el) => el.child(ui.button("ss-kill", "End chat", { variant: "destructive", size: "xs",
+        onClick: (cx) => { killChat(s.id); view.trFast = Date.now(); cx.notify(); } })))
       .when(Boolean(s.active) && !herdrTerm(s.id), (el) => el.child(h_flex().h(24).px(9).gap(6).flex_none().items_center().rounded_full().bg(O.ready + "26")
         .tooltip("Running in another terminal (Ghostty, a tab). Close it there, or continue here anyway.")
         .child(div().size(6).rounded_full().bg(O.ready)).child(div().text_size(T.sm).font_semibold().text_color(O.ready).child("Active")))

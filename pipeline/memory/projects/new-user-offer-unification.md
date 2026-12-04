@@ -1,8 +1,7 @@
-# new-user-offer-unification
+# New User Offer: Unification
 
 ## Codebase knowledge
 
-- [2026-11-12] End-of-project improvement #3 (Dylan, 2026-11-12): bring the Pulls copy 'Insert' variable chips (adminpanel CopyTemplateFormItem + utils/newUserOfferCopy, {{token}} templates) to the DFS/Sweeps deposit banner fields. The tokens also need rendering on the Picks banner path (engine or app), not just the admin UI.
 - [2026-11-12] Dylan's decision (2026-11-12): admin improvements #1-#3 are a fast-follow milestone after the main project, not in current tickets. When the build nears done, propose a breakdown for them (adminpanel + backend token rendering) for his approval before creating anything in Linear. Open question to settle then: #2 hide the CTA styling fully, or put it behind an Advanced toggle.
 - [2026-11-12] M5: Admin fast follow = PLAT-1124/1125/1126/1127. Dylan let it run alongside the main project from 2026-11-12 20:36. PLAT-1125: the CTA styling fields are REMOVED (not a toggle), and existing saved styling is kept on save. PLAT-1127 ships only after PLAT-1126 is live in the same env.
 - [2026-11-12] Goal: one New User Offer system for Picks and Pulls on the Pulls team's admin page (Offers & Promos > New User Offer). Moving the Picks offer off the XP Level 1 pack unblocks retiring XP and Level Up (Phase 1 of the Loyalty Program Plan). Owner Kielan Prince, eng lead Dylan, target 2026-12-31.
@@ -62,6 +61,7 @@
 - [2026-11-17] users-api INTERNAL_CALLERS is unset in alpha/beta/prod, so any verified internal service (cb-internal token) is allowed; the engine needs no allowlist change. Setting it to only the engine would 403 handler/packs-be/mini-games.
 - [2026-11-18] 2026-11-18: Dylan confirmed prod admin New User Offer DFS + SWEEPS are OFF (first real read of prod's switch). So prod releases of producers/handler/engine are dark until he flips it.
 - [2026-11-18] 2026-11-18 alpha: promo templates list was empty because cb-recommendations-handler getTemplates crashes on templates whose metadata is an object (legacy 2025 boost templates) and swallows the error (returns []). Dylan soft-deleted 86 such alpha docs + 69efadf59eb7f1adf1e28458 (deletedReason 'alpha cleanup: legacy object metadata (NUO 2026-11-18)'). List works again. Latent handler bug: one malformed template empties the whole page (prod would too).
+- [2026-12-02 PLAT-1252] PLAT-1252: payments-api is on @cb-libs/models ^8.4.1 on alpha+main (merged #1422 cd96199, 2026-12-02). Hayk's PLAT-1271 #1445 (models ^8.4.4) ships in the same payments-api release. Prod release gated on Dylan's OK after checking prod new_user_offer_configs/default Pulls rows all have promoNormalizedName free_pack (or none): 8.x rejects the whole config otherwise.
 
 ## Team patterns
 

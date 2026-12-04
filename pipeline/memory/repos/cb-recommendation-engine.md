@@ -13,6 +13,9 @@
 - [2026-11-17 PLAT-1112] KYC approval time = user_verification (insert-only; 8 Socure accept, 13/14 admin verify; 12 unsuspend is not KYC). cb-dfs-api also writes an 8 row for attempts that then fail duplicate-identity, so use MAX(createdAt).
 - [2026-11-17 PLAT-1112] cb-users-api client is an optional USERS_API_HTTP upstream in InternalHttpModule (null -> callers fail open; infra PLAT-1164). cb-users-api INTERNAL_CALLERS is unset in all envs; don't suggest adding an allowlist.
 - [2026-11-19 PLAT-1112] Engine image tags per env live in infra-application services/recommendation-engine/helmrelease.yaml on branch alpha (default), beta, or master (prod; semver tag). Read with gh api repos/ChalkboardHQ/infra-application/contents/<path>?ref=<branch>; commits?sha=<branch>&path=<path> gives flux bump times. Alpha deploys run as 'Deploy to Alpha' on the engine's alpha branch.
+- [2026-11-23 PLAT-1235] PicksOfferGateService.isLevelOneReplaced looks up any held nu_offer_<dfs|sweeps>_ card first, before reading the NUO config: card holders keep Level 1 replaced even with both offers off, so switching offers off is no longer a Level 1 kill switch for them. user_promo_inventory's only userId index is the unique {userId, promoId}; groupId has no index.
+- [2026-11-24 PLAT-1235] Alpha engine running sha in one hop: GitHub deployments?environment=alpha (statuses 'deployed to alpha' ~2-3 min after Deploy to Alpha) plus infra-application helmrelease.yaml@alpha tag recommendation-engine-<n>-<sha>. Unauthenticated kube-alpha /v2/recommendation-api/* (even healthz) returns 403 at the gateway, so there's no anonymous smoke read.
+- [2026-11-24 PLAT-1235] Prod Datadog: service:cb-recommendation-engine env:production; Level 1 endpoint resource_name get_/api/promo/user/groups/level-up (pre-v0.27.0 baseline p50 ~17ms, p95 ~28-38ms); latency from the trace.express.request metric; prod logs are tagged version:<release tag>.
 
 ## Team patterns
 
@@ -30,3 +33,5 @@
 - [2026-11-17 PLAT-1126] Datadog service tag is cb-recommendation-engine (not recommendation-engine); beta version shows in startup logs as recommendation-engine-<n>-<sha>.
 - [2026-11-17 PLAT-1126] A PR stacked on an unmerged parent PR: after the parent is squash-merged, rebase with git rebase --onto origin/main <parent's head commit> before retargeting to main, or the parent's diff reappears in the PR.
 - [2026-11-17 PLAT-1112] Squash setting is COMMIT_MESSAGES: every branch commit message lands in main's history, so squash a PR to one accurate commit before review ends.
+- [2026-11-23 PLAT-1235] There's no AGENTS.md, CLAUDE.md or CI Claude review here, so cbreview falls back to generic conventions. In jest it.each, a table hoisted into a const loses its tuple type and fails npm run typecheck (jest still passes); annotate it as [string, unknown][].
+- [2026-11-24 PLAT-1235] Datadog still has no env:alpha (or env:beta in a 2026-11-23 window) logs for cb-recommendation-engine, only production, and gcloud for taild-alpha logs needs Dylan's re-auth. A read-only alpha QA can't check logs unless Dylan runs gcloud auth login first; ask up front.

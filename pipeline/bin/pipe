@@ -1585,7 +1585,8 @@ def cmd_retire(args):
 
 
 def cmd_sweep(args):
-    """sweep [--dry]                retire every bot still running on a finished ticket (released, in the app train)"""
+    """sweep [--dry]                retire every bot still running on a finished ticket (released, in the app train),
+    then remove its worktrees once they're clean and pushed"""
     dry = "--dry" in args
     if not dry:
         for i in release_gate():
@@ -1605,6 +1606,66 @@ def cmd_sweep(args):
             print(f"{t['id']}: retire {r} ({t['agents'][r]})")
             if not dry:
                 cmd_retire([t["id"], r])
+        if not roles:
+            remove_worktrees(t, dry)
+
+
+def process_cwds():
+    """Every running process's working directory (lsof -d cwd)."""
+    r = subprocess.run(["lsof", "-w", "-d", "cwd", "-Fn"], capture_output=True, text=True, timeout=20)
+    return {l[1:] for l in r.stdout.splitlines() if l.startswith("n/")}
+
+
+def remove_worktrees(t, dry=False):
+    """Remove a finished ticket's worktrees, each only when it's clean, every commit on it is on a
+    remote, and nothing is running inside it. Its branch goes too if git calls it merged."""
+    trees = dict(t.get("worktrees") or {})
+    if t.get("worktree") and t["worktree"] not in trees.values():
+        trees["_"] = t["worktree"]
+    trees = {r: p for r, p in trees.items() if p not in (t.get("worktrees_removed") or [])}
+    if not trees:
+        return
+    cwds, gone = None, []
+    for p in trees.values():
+        if not os.path.isdir(p):
+            gone.append(p)
+            continue
+        if not os.path.isfile(os.path.join(p, ".git")):
+            continue  # not a linked worktree (a main checkout): never remove
+        g = lambda *a: subprocess.run(["git", "-C", p, *a], capture_output=True, text=True, timeout=60)
+        why = None
+        if g("status", "--porcelain").stdout.strip():
+            why = "uncommitted changes"
+        elif g("rev-list", "HEAD", "--not", "--remotes").stdout.strip():
+            why = "commits not on any remote"
+        else:
+            cwds = process_cwds() if cwds is None else cwds
+            if any(c == p or c.startswith(p + "/") for c in cwds):
+                why = "a process is running in it"
+        if why:
+            if not (t.get("worktree_kept") or {}).get(p) == why:
+                print(f"{t['id']}: keep worktree {p} ({why})")
+                if not dry:
+                    with ticket(t["id"]) as k:
+                        k.setdefault("worktree_kept", {})[p] = why
+            continue
+        branch = g("branch", "--show-current").stdout.strip()
+        print(f"{t['id']}: remove worktree {p}")
+        if dry:
+            continue
+        main = g("rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip()
+        r = g("worktree", "remove", "--force", p)  # --force: ignored files (node_modules, builds)
+        if r.returncode != 0:
+            print(f"{t['id']}: couldn't remove {p}: {r.stderr.strip()}", file=sys.stderr)
+            continue
+        if branch and main:
+            subprocess.run(["git", "--git-dir", main, "branch", "-d", branch], capture_output=True, timeout=30)
+        gone.append(p)
+    if gone and not dry:
+        with ticket(t["id"]) as k:
+            k["worktrees_removed"] = sorted(set(k.get("worktrees_removed") or []) | set(gone))
+            for p in gone:
+                (k.get("worktree_kept") or {}).pop(p, None)
 
 
 def resume_in(addr, cwd, sid, first, name):
