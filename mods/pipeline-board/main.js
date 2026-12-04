@@ -841,7 +841,8 @@ export default class PipelineBoard extends View {
       this.peekT = cx.timer.after(16, (cx) => { this.peekIn = true; cx.notify(); });
     }
     if (props()?.part === "peek") return v_flex().size_full().min_h(0).py(4).child(mouseBack(v_flex().id("hive-peek"), this).relative().flex_1().min_h(0).pt(8).rounded(18).overflow_hidden()
-      .left(this.peekIn ? 0 : -14).opacity(this.peekIn ? 1 : 0)
+      // Shut, Herdr keeps it a moment (herdr.peek already null) while it slides back.
+      .left(this.peekIn && peeking() ? 0 : -14).opacity(this.peekIn && peeking() ? 1 : 0)
       .transition("left", { duration: 220, easing: "ease-out" }).transition("opacity", { duration: 180, easing: "ease-out" })
       .bg(NEUTRAL[800]).border(1).border_color(O.border).shadow_lg().font_family(SANS).text_size(T.base).text_color(O.fg)
       .child(this.sidebar(t, shared("pipeline.side") ?? {}, "full")));
