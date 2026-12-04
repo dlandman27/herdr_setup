@@ -5264,7 +5264,7 @@ export default class PipelineBoard extends View {
       .child(div().id("draft-body").flex_1().min_h(0).p(12).rounded(R.sm).border(1).border_color(t.input).bg(t.background).overflow_y_scrollbar()
         .child(this.editing
           ? Textarea.new(this.editor).size_full().text_size(T.base)
-          : html ? TextView.html("draft-preview", text).selectable(true).text_size(T.md) : TextView.markdown("draft-preview", text).selectable(true).text_size(T.md)))
+          : html ? TextView.html("draft-preview", text).selectable(true).on_link_click((url) => openLink(url)).text_size(T.md) : TextView.markdown("draft-preview", text).selectable(true).on_link_click((url) => openLink(url)).text_size(T.md)))
       .when(Boolean(this.copyError), (el) => el.child(div().text_size(T.xs).text_color(t.blocked).child(this.copyError)))
       .child(h_flex().gap(8).justify_end()
         .child(this.button(t, "post", "Post", null, "Needs the Slack app; copy it for now"))

@@ -10,6 +10,7 @@ and replies never appeared. A failed watch was also dropped for good. This patch
   - a 10-second re-read in case a wake is still missed;
   - the message box wraps long lines;
   - your messages in the board's squiggle (hive skin);
+  - links in replies open in Hive's right panel (a browser tab), not the default browser;
   - the board's look (hive-skin.js) for the chats the board opens (props.skin "hive"): Tailwind
     neutrals like its lists and cards, and the shadcn-style light bubble for your own messages.
 
@@ -32,6 +33,15 @@ PATCHES = {
         "  .child(div().max_w(Math.floor(width * 0.85)).px(14).py(9).rounded(14).bg(t.solid).text_color(t.solid_foreground).text_size(14).child(item.row.text));",
         "  .child(t.squiggle ? squiggleBubble(item.row.id, t, Math.floor(width * 0.85), item.row.text)\n"
         "    : div().max_w(Math.floor(width * 0.85)).px(14).py(9).rounded(14).bg(t.solid).text_color(t.solid_foreground).text_size(14).child(item.row.text));",
+    ), (
+        # Links in replies open in the app: a browser tab in Hive's right panel (pipeline-board's
+        # links.js); anything that isn't a web page still goes to macOS.
+        'import { squiggleBubble } from "./hive-skin.js";\n',
+        'import { squiggleBubble } from "./hive-skin.js";\nimport { setShared as hiveShare, exec as hiveExec } from "herdr";\n',
+    ), (
+        "  .child(TextView.markdown(`md-${item.row.id}`, item.row.text).selectable(true));",
+        "  .child(TextView.markdown(`md-${item.row.id}`, item.row.text).selectable(true)\n"
+        "    .on_link_click((url) => (/^https?:\\/\\//i.test(url) ? hiveShare(\"pipeline.sideOp\", { op: \"open\", side: \"right\", view: { kind: \"web\", url, n: Date.now() }, at: Date.now() }) : hiveExec(\"open\", [url]))));",
     )],
     # Long messages wrap onto new lines as you type (the textarea scrolled sideways, out of view).
     "composer.js": [(

@@ -659,7 +659,7 @@ export class Overview {
       .child(v_flex().flex_1().min_w(0).gap(4)
         .child(h_flex().gap(6).text_size(T.sm).child(div().font_semibold().child(c.who)).child(div().text_color(t.dim).child(ago(c.at)))
           .when(Boolean(c.via), (el) => el.child(div().text_color(t.dim).child(`via ${c.via}`))))
-        .child(div().px(12).py(9).rounded(R.lg).bg("#ffffff0a").child(TextView.markdown(key, c.body).selectable(true).text_size(T.base))));
+        .child(div().px(12).py(9).rounded(R.lg).bg("#ffffff0a").child(TextView.markdown(key, c.body).selectable(true).on_link_click((url) => openLink(url)).text_size(T.base))));
     const activity = this.section(t, "activity", "mods/workspace-chrome/layers.svg", "Activity", null, v_flex().gap(12).children(items.map((a, i) => a.thread
         ? v_flex().gap(8)
           .child(bubble(a.thread, `c-${p.ticket}-${i}`))
@@ -674,7 +674,7 @@ export class Overview {
       ...(k ? [this.pipeline(t, k)] : []),
       ...((k?.prs ?? []).length ? [this.section(t, "what-changed", "mods/workspace-chrome/git-compare.svg", "What changed", null, this.changed(t, k))] : []),
       this.section(t, "description", "mods/workspace-chrome/file-text.svg", "Description", null, issue?.description
-        ? TextView.markdown(`desc-${p.ticket}`, issue.description).selectable(true).text_size(T.base).text_color(t.foreground)
+        ? TextView.markdown(`desc-${p.ticket}`, issue.description).selectable(true).on_link_click((url) => openLink(url)).text_size(T.base).text_color(t.foreground)
         : div().text_color(t.dim).child(this.linearError ? `Linear: ${this.linearError}` : issue ? "No description" : "Loading from Linear…")),
       ...(subs.length ? [this.section(t, "subs", "mods/workspace-chrome/circle-check.svg", "Sub-issues", null, v_flex().gap(4)
         .child(h_flex().gap(10).items_center().pb(4)
