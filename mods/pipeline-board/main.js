@@ -34,6 +34,7 @@ import { topbarMethods } from "./topbar.js";
 import { allTicketsMethods } from "./alltickets.js";
 import { panelCtlMethods } from "./panelctl.js";
 import { lookMethods } from "./point.js";
+import { codeTabMethods } from "./codetab.js";
 import { openLink } from "./links.js";
 
 export const ROOT = `${home()}/.claude/pipeline`;
@@ -883,6 +884,7 @@ export default class PipelineBoard extends View {
     if (props()?.part === "prs") return prList(this);
     if (props()?.part === "newtab") return this.newTabPage(cx);
     if (props()?.part === "show") return showPage(this, props().show, props().side);
+    if (props()?.part === "code") return this.codePage(cx);
     if (props()?.part === "session") return v_flex().id("session-pane").size_full().min_h(0).bg(NEUTRAL[900]).rounded_b(18).font_family(SANS).text_color(O.fg)
       .child(transcriptPage(this, cx, props().session, { pane: true }));
     if (props()?.chatBar) return this.chatBar(props().chatBar);
@@ -1018,6 +1020,7 @@ export default class PipelineBoard extends View {
     if (props()?.part === "prs") return prList(this);
     if (props()?.part === "newtab") return this.newTabPage(cx);
     if (props()?.part === "show") return showPage(this, props().show, props().side);
+    if (props()?.part === "code") return this.codePage(cx);
     if (props()?.part === "session") return v_flex().id("session-pane").size_full().min_h(0).bg(NEUTRAL[900]).rounded_b(18).font_family(SANS).text_color(O.fg)
       .child(transcriptPage(this, cx, props().session, { pane: true }));
     // The bottom bar on its own (under an agent's session in the centre).
@@ -5293,4 +5296,4 @@ export default class PipelineBoard extends View {
 }
 
 // Pages and pieces kept in their own files, as methods on the board.
-Object.assign(PipelineBoard.prototype, assistantsMethods, projectsMethods, needsPageMethods, topbarMethods, rightTabsMethods, allTicketsMethods, panelCtlMethods, lookMethods);
+Object.assign(PipelineBoard.prototype, assistantsMethods, projectsMethods, needsPageMethods, topbarMethods, rightTabsMethods, allTicketsMethods, panelCtlMethods, lookMethods, codeTabMethods);

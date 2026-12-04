@@ -29,6 +29,7 @@ export const tabKey = (v) => {
   if (v.kind === "session" || v.kind === "show") return `${v.kind}:${v.id}`;
   if (v.kind === "newtab" || v.kind === "web") return `${v.kind}:${v.n ?? 0}`;
   if (v.kind === "sim") return "sim"; // one simulator tab: the Preview picks the device
+  if (v.kind === "code") return "code"; // one Code tab (hive look PATH:N-M): another look moves it
   if (v.kind === "page") return `page:${v.scope}|${v.page}`;
   return v.kind;
 };
@@ -37,10 +38,11 @@ export const rightTabs = () => shared(KEY) ?? { tabs: [], active: null };
 const ICON = { chat: "pipeline-board/icons/chat", session: "pipeline-board/icons/chat", show: "workspace-chrome/file-text",
   term: "workspace-chrome/terminal", terminal: "workspace-chrome/terminal", newtab: "pipeline-board/icons/plus", prs: "pr-review/icons/pr",
   agents: "pipeline-board/icons/bot", chats: "pipeline-board/icons/chat", page: "pipeline-board/icons/board", web: "pipeline-board/icons/globe",
-  sim: "over9k-preview/icons/smartphone" };
+  sim: "over9k-preview/icons/smartphone", code: "workspace-chrome/file-text" };
 const titleOfTab = (v) => (v.kind === "chat" || v.kind === "terminal" ? v.agent?.who ?? "Chat"
   : v.kind === "term" ? "Terminal" : v.kind === "newtab" ? "New tab" : v.kind === "prs" ? "Reviews" : v.kind === "agents" ? "Agents"
-  : v.kind === "chats" ? "Chats" : v.kind === "sim" ? "Simulator" : v.kind === "web" ? v.title || hostOf(v.url) : v.title ?? v.page ?? "Tab");
+  : v.kind === "chats" ? "Chats" : v.kind === "sim" ? "Simulator"
+  : v.kind === "code" ? `${String(v.path).split("/").pop()}:${v.from}${v.to !== v.from ? `-${v.to}` : ""}` : v.kind === "web" ? v.title || hostOf(v.url) : v.title ?? v.page ?? "Tab");
 // A document (a Claude doc or artifact, Notion, Figma, Google Docs, Linear) shows as the page alone,
 // no address bar: like an app, not a browser. Its tab can bring the bar back (view.app = false).
 const DOC_RE = /^https?:\/\/([^/]*\.)?(claude\.ai|notion\.(so|site|com)|figma\.com|docs\.google\.com|linear\.app)\//i;
@@ -137,6 +139,7 @@ export const rightTabsMethods = {
       : v.kind === "term" ? { terminal: v.addr }
       // Over9k's Preview (vendor/herunan): the iOS simulator streamed into the panel, its own device bar.
       : v.kind === "sim" ? { mod: "over9k-preview" }
+      : v.kind === "code" ? { mod: "pipeline-board", props: { part: "code", path: v.path, from: v.from, to: v.to, n: v.n, side: "right" } }
       : this.sideBlocks(v, "right").body;
     let wasOpen = true;
     const wid = webBlock(v);

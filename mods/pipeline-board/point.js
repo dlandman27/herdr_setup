@@ -18,6 +18,12 @@ export const lookMethods = {
   },
 
   async lookDo(r) {
+    // Lines of a file: the Code tab.
+    if (r.path) {
+      this.addTab({ kind: "code", path: r.path, from: r.from, to: r.to, n: Date.now() });
+      await this.showRight();
+      return this.lookAnswer(r, true, `showing ${r.path.split("/").pop()}:${r.from}${r.to !== r.from ? `-${r.to}` : ""}`);
+    }
     if (!this.dockIsOpen()) await this.showRight();
     const id = activeWeb();
     if (!id) return this.lookAnswer(r, false, "no web page showing (hive panel open <url> first)");
