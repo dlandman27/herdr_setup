@@ -55,6 +55,24 @@ The show-in-hive skill gets "Walk me through it": open the page (or let `look` o
 for each idea `hive look` its exact words or lines, then explain it. One point per idea, quotes copied
 from the page, never paraphrased. Check the answer; on `not on the page` try a shorter quote.
 
+## Chats started in Hive know where they are
+
+A chat opened in Hive (New chat, Continue) already gets Hive's rules through `--append-system-prompt`
+(`CHAT_RULES` in sessions.js). They grow to say, and to carry what Dylan has open at that moment:
+
+- **Where it is:** "You're a chat in Hive. Next to you is Dylan's right panel: show him things there
+  rather than describing them. Open the page you're talking about (`hive panel open <url>`), show what
+  you make (`hive show`), and point while you explain (`hive look`)."
+- **What Dylan is looking at when the chat opens:** the panel's tabs (as `hive panel` prints them, the
+  active one marked) and the main page (the place, project or ticket showing), so "this doc" or "this
+  ticket" means something from the first message. Built when the chat starts; the agent runs
+  `hive panel` for the current state later on.
+- **Encouraged, not forced:** show when it helps Dylan see (a doc, a PR, code being explained), not for
+  every reply.
+
+Chats started elsewhere (a terminal) get the same encouragement through the show-in-hive skill, without
+the snapshot.
+
 ## Left out
 
 - Highlights tied to chat messages (clicking an old message points again): needs claude-chat changes.
