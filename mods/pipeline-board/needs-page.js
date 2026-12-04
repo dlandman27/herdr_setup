@@ -66,7 +66,8 @@ export const needsPageMethods = {
         filter, (k, cx) => { setShared("pipeline.needsFilter", k); cx.notify(); }));
     return v_flex().flex_1().min_h(0).px(12).py(4)
       .child(box("needs-main").flex_1().min_h(0).w_full()
-        .child(bar)
+        // (The filter tabs are in the sidebar while it shows Needs you's list.)
+        .when(!this.listInNav?.(), (el) => el.child(bar))
         .child((narrow ? v_flex().overflow_y_scrollbar() : h_flex()).id("needs-body").flex_1().min_h(0).w_full()
           .child(narrow ? side : list).child(narrow ? list : side)));
   },
