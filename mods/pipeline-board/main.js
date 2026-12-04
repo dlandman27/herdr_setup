@@ -833,7 +833,14 @@ export default class PipelineBoard extends View {
     const sv = shared("pipeline.view");
     // The panel the rail opens beside itself when hovered: the full nav, solid, over the page.
     // (Herdr places it level with the rail's block; the rail's card sits 4px inside that, so this does too.)
+    // It slides in from the rail and fades up each time it opens.
+    if (props()?.part === "peek" && peeking() !== this.peekOpen) {
+      this.peekOpen = peeking(); this.peekIn = false;
+      if (this.peekOpen) this.peekT = cx.timer.after(16, (cx) => { this.peekIn = true; cx.notify(); });
+    }
     if (props()?.part === "peek") return v_flex().size_full().min_h(0).py(4).child(mouseBack(v_flex().id("hive-peek"), this).relative().flex_1().min_h(0).pt(8).rounded(18).overflow_hidden()
+      .left(this.peekIn ? 0 : -14).opacity(this.peekIn ? 1 : 0)
+      .transition("left", { duration: 220, easing: "ease-out" }).transition("opacity", { duration: 180, easing: "ease-out" })
       .bg(NEUTRAL[900]).border(1).border_color(O.cardEdge).shadow_lg().font_family(SANS).text_size(T.base).text_color(O.fg)
       .child(this.sidebar(t, shared("pipeline.side") ?? {}, "full")));
     // Light copies (a header, a menu, a chat list) only draw: they don't follow the view or start queens.
@@ -1147,7 +1154,9 @@ export default class PipelineBoard extends View {
     const scope = this.scopeOf(), page = this.pageOf();
     const names = this.hiveNames();
     const go = (sc, pg) => setShared("pipeline.goScope", { scope: sc, page: pg, at: Date.now() });
-    const place = names.includes(scope) || scope === "unsorted" ? "projects" : scope === "all" ? (page === "assistants" ? "assistants" : "tickets") : scope;
+    const here = names.includes(scope) || scope === "unsorted" ? "projects" : scope === "all" ? (page === "assistants" ? "assistants" : "tickets") : scope;
+    // The rail's hover panel lists the place whose icon the pointer is on ("pipeline.peekPlace").
+    const place = props()?.part === "peek" ? (shared("pipeline.peekPlace") ?? here) : here;
     const prs = shared("pipeline.deskPrs") ?? [];
     const agents = sd.agents ?? [];
     const waitingAgents = agents.filter((a) => a.status === "blocked").length;
@@ -1270,6 +1279,7 @@ export default class PipelineBoard extends View {
     };
     // The rail's icon (hovering the rail opens the whole nav over the page, so no menu of its own).
     const railIcon = (key, icon, n, alert, onClick) => div().id(`nav-${key}`).size(46).relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
+      .on_hover((h) => { if (h && shared("pipeline.peekPlace") !== key) setShared("pipeline.peekPlace", key); })
       .when(place === key, (el) => el.bg(tintOf(key) + "1f").child(wavyOutline(46, 46, tintOf(key) + "d9", { r: 9, inset: 1.5, amp: 1.1, period: 10 })))
       .when(place !== key, (el) => el.hover((st) => st.bg(O.fg + "12")))
       .when(true, grab(key)).when(true, dropZone(key))
@@ -1298,6 +1308,8 @@ export default class PipelineBoard extends View {
         .child(listed ? v_flex().id(`navml-${key}`).flex_1().min_h(0).child(body)
           : v_flex().id(`navml-${key}`).flex_1().min_h(0).px(4).pb(8).overflow_y_scrollbar().child(body));
     };
+    // The hover panel shut: it opens next time on the icon under the pointer (else where you are).
+    if (compact && !peeking() && shared("pipeline.peekPlace") != null) setShared("pipeline.peekPlace", null);
     if (compact) return v_flex().id("nav").size_full().items_center().gap(6).pt(14)
       .on_mouse_up("left", (_e, cx) => endDrag(cx)).on_hover((h, cx) => { if (!h && this.navDrag) { this.navDrag = null; cx.notify(); } })
       .children(PLACES.flatMap(([key, label, icon, n, alert, onClick]) => [dropLine(key, false), (this.navIcons() && peekWidth()) ? railIcon(key, icon, n, alert, onClick) : HoverCard.new(`navm-${key}`).anchor("left_center").open_delay(120).close_delay(220)
