@@ -1368,9 +1368,9 @@ export default class PipelineBoard extends View {
       this.navTint = tintOf(place);
       const { listed, body } = listOf(place);
       return v_flex().id("nav").size_full().min_w(220).pt(12).text_color(O.fg)
-        .child(head)
-        // (No heading: the lit icon says which list this is.)
-        .child(div().flex_none().h(1).mx(8).mb(6).bg(O.border))
+        // (No heading: the lit icon says which list this is. The rail's hover panel has no icons either:
+        // the rail beside it has them.)
+        .when(props()?.part !== "peek", (el) => el.child(head).child(div().flex_none().h(1).mx(8).mb(6).bg(O.border)))
         .child((listed ? v_flex().id("nav-pane").flex_1().min_h(0).child(body)
           : v_flex().id("nav-pane").flex_1().min_h(0).px(4).pb(8).overflow_y_scrollbar().child(body))
           // Hovered open, picking something from the list shuts it.
