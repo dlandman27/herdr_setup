@@ -31,6 +31,7 @@ import { projectsMethods } from "./projects.js";
 import { rightTabsMethods } from "./righttabs.js";
 import { needsPageMethods } from "./needs-page.js";
 import { topbarMethods } from "./topbar.js";
+import { allTicketsMethods } from "./alltickets.js";
 
 export const ROOT = `${home()}/.claude/pipeline`;
 const TICKETS = `${ROOT}/tickets`;
@@ -384,6 +385,9 @@ export default class PipelineBoard extends View {
       }
       return;
     }
+    // My issues: yours, or every open ticket of your teams (the All list and its search box).
+    try { this.ticketScope = localStorage.getItem("ticketScope") || "mine"; } catch { this.ticketScope = "mine"; }
+    this.allTicketsInit();
     // The draft editor: this mod opened as a dialog over itself.
     // The queen window's right-hand panel: this mod opened beside her session.
     if (props()?.queen) {
@@ -896,7 +900,7 @@ export default class PipelineBoard extends View {
       const want = shared("pipeline.openTicket");
       if (want) {
         setShared("pipeline.openTicket", null);
-        this.openTicket(cards.find((x) => x.id === want.id) ?? { id: want.id, title: "", phase: "todo", prs: [], tracked: false }, want);
+        this.openTicket(cards.find((x) => x.id === want.id) ?? { id: want.id, title: want.title ?? "", url: want.url, phase: "todo", prs: [], tracked: false }, want);
       }
       const waiting = cards.filter((c) => c.you || c.stuck).length + this.hiveNames().filter((n) => this.plans[n]?.needs).length;
       const side = this.sideData(cards, waiting, cards.filter((c) => c.phase !== "todo" && c.phase !== "shipped").length);
@@ -942,7 +946,7 @@ export default class PipelineBoard extends View {
     if (reopen) {
       setShared("pipeline.openTicket", null);
       // A relation or sub-issue from the ticket window may not be on the board: open it anyway.
-      const card = this.cards().find((x) => x.id === reopen.id) ?? { id: reopen.id, title: "", phase: "todo", prs: [], tracked: false };
+      const card = this.cards().find((x) => x.id === reopen.id) ?? { id: reopen.id, title: reopen.title ?? "", url: reopen.url, phase: "todo", prs: [], tracked: false };
       this.openTicket(card, reopen);
     }
     this.finishQueenTab();
@@ -992,6 +996,7 @@ export default class PipelineBoard extends View {
     const bAsk = shared("pipeline.boardAsk");
     if (props()?.part === "main" && bAsk?.at && bAsk.at > (this.bAskSeen ?? this.bornAt ?? 0)) {
       this.bAskSeen = bAsk.at;
+      if (bAsk.scope) { this.ticketScope = bAsk.scope; try { localStorage.setItem("ticketScope", bAsk.scope); } catch {} }
       if (bAsk.view) this.setBoardView("all", bAsk.view);
       if (bAsk.sort) { this.sortBy = bAsk.sort; try { localStorage.setItem("sortBy", bAsk.sort); } catch {} }
       if (bAsk.ms !== undefined) { this.msFilter = bAsk.ms; try { localStorage.setItem("msFilter", bAsk.ms); } catch {} }
@@ -1266,12 +1271,15 @@ export default class PipelineBoard extends View {
             const ask = (o) => setShared("pipeline.boardAsk", { ...o, at: Date.now() });
             const head = (id, text) => div().id(id).px(12).pt(10).pb(4).child(ui.label(text));
             const msName = (k) => (k ? (k === "none" ? "No milestone" : k) : "All milestones");
+            const allOn = b.scope === "all";
             return [
-              head("nt-h-view", "VIEW"),
-              ...(b.views ?? [["kanban", "Kanban"], ["list", "List"]]).map(([k, l]) => sub(`nv-${k}`, l, (b.view ?? "kanban") === k, () => { ask({ view: k }); go("all", "board"); })),
-              ...((b.view ?? "kanban") !== "graph" ? [head("nt-h-sort", "SORT"),
+              head("nt-h-show", "SHOW"),
+              ...[["mine", "Mine"], ["all", "All tickets"]].map(([k, l]) => sub(`nsc-${k}`, l, (b.scope ?? "mine") === k, () => { ask({ scope: k }); go("all", "board"); })),
+              ...(allOn ? [] : [head("nt-h-view", "VIEW"),
+                ...(b.views ?? [["kanban", "Kanban"], ["list", "List"]]).map(([k, l]) => sub(`nv-${k}`, l, (b.view ?? "kanban") === k, () => { ask({ view: k }); go("all", "board"); }))]),
+              ...(allOn || (b.view ?? "kanban") !== "graph" ? [head("nt-h-sort", "SORT"),
                 ...[["priority", "Priority"], ["recent", "Newest"], ["milestone", "Milestone"]].map(([k, l]) => sub(`ns-${k}`, l, (b.sort ?? "priority") === k, () => { ask({ sort: k }); go("all", "board"); }))] : []),
-              ...((b.msKeys ?? []).length > 1 || b.ms ? [head("nt-h-ms", "MILESTONE"),
+              ...(!allOn && ((b.msKeys ?? []).length > 1 || b.ms) ? [head("nt-h-ms", "MILESTONE"),
                 ...["", ...(b.msKeys ?? [])].map((k) => sub(`nm-${k || "all"}`, msName(k), (b.ms ?? "") === k, () => { ask({ ms: k }); go("all", "board"); }))] : []),
               head("nt-h-pages", "PAGES"),
               ...(inside.tickets?.() ?? []),
@@ -3307,10 +3315,12 @@ export default class PipelineBoard extends View {
     // My issues: no title (the nav says where you are), just how it shows: Kanban or List.
     if (view === "board") {
       // What's picked, for the sidebar's controls (a copy of its own: it asks back through "pipeline.boardAsk").
-      const now = { view: this.boardViewOf("all"), views: this.boardViews("all").map((k) => [k, BOARD_VIEWS[k][0]]), sort: this.sortBy ?? "priority",
+      const now = { scope: this.ticketScope ?? "mine", view: this.boardViewOf("all"), views: this.boardViews("all").map((k) => [k, BOARD_VIEWS[k][0]]), sort: this.sortBy ?? "priority",
         ms: this.msFilter ?? "", msKeys: this.msKeys(cards) };
       const packed = JSON.stringify(now);
       if (packed !== this.boardNowPacked) { this.boardNowPacked = packed; setShared("pipeline.boardNow", now); }
+      // All: every open ticket of your teams, as a searchable list.
+      if (this.ticketScope === "all") return this.allTicketsView();
       // With the icon header, the controls are in the sidebar: the board starts at its columns.
       return this.columns(t, cards, phases, this.listInNav() ? div() : this.boardControls("all", cards));
     }
@@ -5269,4 +5279,4 @@ export default class PipelineBoard extends View {
 }
 
 // Pages and pieces kept in their own files, as methods on the board.
-Object.assign(PipelineBoard.prototype, assistantsMethods, projectsMethods, needsPageMethods, topbarMethods, rightTabsMethods);
+Object.assign(PipelineBoard.prototype, assistantsMethods, projectsMethods, needsPageMethods, topbarMethods, rightTabsMethods, allTicketsMethods);

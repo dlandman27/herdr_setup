@@ -1,0 +1,96 @@
+// My issues → All: every open ticket of your Linear team(s), not just yours, as a list grouped by
+// status, with a search box. A click opens the ticket in the main panel. Mixed into PipelineBoard.
+import { div, svg } from "gpui-kit";
+import { v_flex, h_flex, Input, InputState } from "gpui-base";
+import { exec, setShared } from "herdr";
+import { O, T, R, MONO, N as NEUTRAL } from "./look.js";
+import { LINEAR_KEYCHAIN } from "./main.js";
+
+const FRESH_MS = 120000; // read again after two minutes
+const MAX = 750; // tickets read (250 a page)
+const GROUPS = [["started", "In progress"], ["unstarted", "Todo"], ["triage", "Triage"], ["backlog", "Backlog"]];
+const PRIO = ["No priority", "Urgent", "High", "Medium", "Low"];
+
+export const allTicketsMethods = {
+  // The search box (made in init: an input can't be created while rendering).
+  allTicketsInit() {
+    this.allQ = InputState.new({ placeholder: "Search all tickets" });
+    this.allQ.on("change", (_e, cx) => cx.notify());
+  },
+
+  // Your teams' open tickets, read in pages; kept a couple of minutes.
+  loadAllTickets(cx) {
+    const have = this.allT;
+    if (have?.busy || (have && Date.now() - have.at < FRESH_MS)) return;
+    this.allT = { ...(have ?? { items: [] }), busy: true, at: have?.at ?? 0 };
+    cx.spawn(async (cx) => {
+      try {
+        if (!this.key) this.key = (await exec("security", ["find-generic-password", "-s", LINEAR_KEYCHAIN, "-w"])).stdout?.trim();
+        const ask = async (query, variables) => {
+          const j = await (await fetch("https://api.linear.app/graphql", { method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: this.key }, body: JSON.stringify({ query, variables }) })).json();
+          if (j.errors) throw new Error(j.errors[0]?.message ?? "Linear said no");
+          return j.data;
+        };
+        const teams = (await ask("{ viewer { teams { nodes { id key } } } }")).viewer.teams.nodes.map((t) => t.id);
+        const items = [];
+        let after = null;
+        while (items.length < MAX) {
+          const d = await ask(`query($teams: [ID!], $after: String) { issues(first: 250, after: $after, orderBy: updatedAt,
+            filter: { team: { id: { in: $teams } }, state: { type: { nin: ["completed", "canceled"] } } }) {
+            nodes { identifier title url priority updatedAt state { name type color } project { name } projectMilestone { name } assignee { name } }
+            pageInfo { hasNextPage endCursor } } }`, { teams, after });
+          items.push(...d.issues.nodes);
+          if (!d.issues.pageInfo.hasNextPage) break;
+          after = d.issues.pageInfo.endCursor;
+        }
+        this.allT = { items, at: Date.now(), busy: false, error: null };
+      } catch (e) {
+        this.allT = { items: this.allT?.items ?? [], at: Date.now(), busy: false, error: String(e?.message ?? e) };
+      }
+      cx.notify();
+    });
+  },
+
+  allTicketsView() {
+    this.loadAllTickets(this.renderCx);
+    const all = this.allT?.items ?? [];
+    const q = (this.allQ?.value() ?? "").trim().toLowerCase();
+    const words = q.split(/\s+/).filter(Boolean);
+    const hay = (t) => `${t.identifier} ${t.title} ${t.project?.name ?? ""} ${t.assignee?.name ?? ""} ${t.state?.name ?? ""}`.toLowerCase();
+    const shown = all.filter((t) => words.every((w) => hay(t).includes(w)));
+    const sort = this.sortBy ?? "priority";
+    const order = (a, b) => sort === "recent" ? String(b.updatedAt).localeCompare(String(a.updatedAt))
+      : sort === "milestone" ? String(a.projectMilestone?.name ?? "~").localeCompare(String(b.projectMilestone?.name ?? "~"), undefined, { numeric: true })
+      : ((a.priority || 9) - (b.priority || 9)) || String(b.updatedAt).localeCompare(String(a.updatedAt));
+    const row = (t) => h_flex().id(`at-${t.identifier}`).flex_none().h(36).px(10).gap(10).items_center().rounded(R.md).cursor_pointer()
+      .hover((st) => st.bg(O.hover))
+      .on_click(() => setShared("pipeline.openTicket", { id: t.identifier, title: t.title, url: t.url }))
+      .child(div().flex_none().size(9).rounded_full().bg(t.state?.color ?? O.passive).tooltip(t.state?.name ?? ""))
+      .child(div().flex_none().w(84).font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(t.identifier))
+      .child(div().flex_1().min_w(0).overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(T.sm).text_color(O.fg).child(t.title))
+      .when(t.priority > 0 && t.priority <= 2, (el) => el.child(div().flex_none().text_size(T.xs).text_color(t.priority === 1 ? O.failed : O.mutedFg).child(PRIO[t.priority])))
+      .when(Boolean(t.project), (el) => el.child(div().flex_none().max_w(180).overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(T.xs).text_color(O.mutedFg).child(t.project.name)))
+      .child(div().flex_none().w(110).overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(T.xs).text_color(t.assignee ? O.mutedFg : O.passive)
+        .child(t.assignee?.name ?? "Unassigned"));
+    const kids = [];
+    for (const [type, label] of GROUPS) {
+      const list = shown.filter((t) => (t.state?.type ?? "backlog") === type).sort(order);
+      if (!list.length) continue;
+      kids.push(h_flex().id(`atg-${type}`).flex_none().px(10).pt(14).pb(6).gap(8).items_center()
+        .child(div().text_size(T.xs).font_semibold().text_color(O.passive).child(label.toUpperCase()))
+        .child(div().text_size(T.xs).text_color(O.passive).child(String(list.length))));
+      kids.push(...list.slice(0, 200).map(row));
+      if (list.length > 200) kids.push(div().px(10).py(6).text_size(T.xs).text_color(O.mutedFg).child(`and ${list.length - 200} more: search to narrow it`));
+    }
+    const status = this.allT?.error ? `Couldn't read Linear: ${this.allT.error}` : this.allT?.busy && !all.length ? "Reading your teams' tickets…" : null;
+    return v_flex().id("all-tickets").flex_1().min_h(0).px(12).py(4)
+      .child(v_flex().flex_1().min_h(0).rounded(R.box).bg(NEUTRAL[900]).border(1).border_color(O.cardEdge).overflow_hidden()
+        .child(h_flex().flex_none().h(52).px(16).gap(10).items_center().border_b(1).border_color(O.border)
+          .child(svg("mods/workspace-chrome/search.svg").size(15).flex_none().text_color(O.mutedFg))
+          .child(div().flex_1().min_w(0).child(Input.new(this.allQ).w_full()))
+          .child(div().flex_none().text_size(T.xs).text_color(O.passive).child(`${shown.length} of ${all.length}`)))
+        .child(status ? div().px(16).py(14).text_size(T.sm).text_color(O.mutedFg).child(status)
+          : v_flex().id("all-list").flex_1().min_h(0).px(6).pb(8).overflow_y_scrollbar().children(kids)));
+  },
+};
