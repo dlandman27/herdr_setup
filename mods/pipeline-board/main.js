@@ -888,7 +888,16 @@ export default class PipelineBoard extends View {
       if (packed !== this.packedSide) { this.packedSide = packed; setShared("pipeline.side", side); }
       // Dragged narrower than COLLAPSE_AT: collapse it, and put its width back for when it returns.
       // The nav's panel: translucent, no border or shadow, a step quieter than the page's card.
-      return mouseBack(v_flex().id("hive-root"), this).relative().size_full().min_h(0).pt(8).rounded(18).overflow_hidden().bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).font_family(SANS).text_size(T.base).text_color(O.fg)
+      const navCard = (id) => mouseBack(v_flex().id(id), this).relative().size_full().min_h(0).pt(8).rounded(18).overflow_hidden().bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).font_family(SANS).text_size(T.base).text_color(O.fg);
+      // Hovered open from the rail (Herdr's peek_open draws this block wider, over the page): the rail
+      // stays where it was, and the full nav opens beside it, over the page.
+      if (peeking() && this.navIcons()) {
+        const railW = (findNode(herdrLayout(), "hive")?.size?.px ?? 76) - 8;
+        return h_flex().size_full().gap(8)
+          .child(navCard("hive-root").w(railW).flex_none().child(this.sidebar(t, side, "rail")))
+          .child(navCard("hive-peek").flex_1().bg(NEUTRAL[900]).shadow_lg().child(this.sidebar(t, side, "full")));
+      }
+      return navCard("hive-root")
         .on_size_change((size, cx) => {
           // Rail or full nav: decided once the width settles (160 ms), so a slide open or shut doesn't
           // flip between them on the way. (The timer is kept: GPUI cancels a dropped one.)
@@ -1137,9 +1146,9 @@ export default class PipelineBoard extends View {
   // Projects, Agents) with counts; the one you're in opens to what's inside it (Home's Inbox; Tickets'
   // pages; the PRs to review; the projects, the open one with its pages; the running agents). Collapsed
   // (the rail): the places' icons with badges. A click asks the main board to go there.
-  sidebar(t, side) {
+  sidebar(t, side, mode = null) {
     const sd = shared("pipeline.side") ?? {};
-    const compact = props()?.part === "sidebar" && Boolean(this.compact) && !(peeking() && this.navIcons());
+    const compact = mode ? mode === "rail" : props()?.part === "sidebar" && Boolean(this.compact);
     const scope = this.scopeOf(), page = this.pageOf();
     const names = this.hiveNames();
     const go = (sc, pg) => setShared("pipeline.goScope", { scope: sc, page: pg, at: Date.now() });
@@ -1353,7 +1362,7 @@ export default class PipelineBoard extends View {
         // Hovered open: a pin keeps it open (the nav at its full width).
         .when(peek, (el) => el.child(div().id("navi-pin").size(36).rounded(R.md).flex().items_center().justify_center().cursor_pointer().tooltip("Keep open")
           .hover((st) => st.bg(O.fg + "12"))
-          .on_click(() => { run("layout.resize", { id: "hive", px: peekWidth() ?? 268 }); run("layout.peek_close"); })
+          .on_click(() => { run("layout.resize", { id: "hive", px: Math.max(...(findNode(herdrLayout(), "hive")?.snap?.stops ?? [268])) }); run("layout.peek_close"); })
           .child(svg("mods/pipeline-board/icons/expand.svg").size(15).text_color(O.fg + "b3"))))
         .child(div().id("navi-settings").size(36).rounded(R.md).flex().items_center().justify_center().cursor_pointer().tooltip("Settings")
           .when(scope === "settings", (el) => el.bg(O.fg + "14"))
