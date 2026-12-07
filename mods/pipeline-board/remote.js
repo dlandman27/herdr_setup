@@ -24,7 +24,7 @@ export const remoteMethods = {
       if (zone === "nav" && hiveHidden()) toggleHive();
       if (zone === "right" && !this.dockIsOpen()) setShared("pipeline.sideOp", { op: "toggle-right", at });
       // Leaving a web page: it gives the keyboard back to Herdr first.
-      if (zone !== "right") { try { run("web.blur"); } catch {} }
+      if (now === "right" && zone !== "right" && activeWeb()) { try { run("web.blur"); } catch {} }
       setShared("pipeline.zone", { zone, at });
       return this.zoneBorder(zone);
     }
