@@ -204,7 +204,7 @@ export const rightTabsMethods = {
       // (⌃n is in its tooltip.)
       return h_flex().id(`rt-${i}`).h_full().flex_1().min_w(56).max_w(220).px(12).gap(8).items_center().rounded_full().cursor_pointer()
         .tooltip(i < 9 ? `${titleOfTab(v)} · ⌃${i + 1}` : titleOfTab(v))
-        .when(on, (el) => el.bg(O.muted).border(1).border_color(O.cardEdge).shadow_sm())
+        .when(on, (el) => el.bg("#ffffff1f").border(1).border_color("#ffffff1a").shadow_sm())
         .when(!on, (el) => el.hover((h) => h.bg(O.hover)))
         .on_click((_e, cx) => { ask("select", { key: t.key }); cx.notify(); })
         .child(face ? div().size(16).flex_none().rounded_full().overflow_hidden().child(face)
@@ -227,7 +227,8 @@ export const rightTabsMethods = {
     const tabsRow = h_flex().id("rt-bar").w_full().h(44).flex_none().px(8).gap(4).items_center()
       // The tabs in one pill, + at its end (as ChatGPT has it); the panel's own buttons outside, at the far end.
       .child(h_flex().id("rt-tabs").flex_1().min_w(0).h(34).p(3).gap(2).items_center().rounded_full().overflow_x_scroll()
-        .bg(NEUTRAL[800]).border(1).border_color(O.border)
+        // A white wash, so it's lighter than the page whatever is behind it.
+        .bg("#ffffff12").border(1).border_color("#ffffff14")
         .children(st.tabs.map(tab))
         .child(div().id("rt-new").size(26).flex_none().rounded_full().flex().items_center().justify_center().cursor_pointer()
           .hover((h) => h.bg(O.hover)).tooltip("New tab").on_click((_e, cx) => { ask("new"); cx.notify(); }).child(icon("pipeline-board/icons/plus"))))
