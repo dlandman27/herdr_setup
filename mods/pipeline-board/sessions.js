@@ -333,8 +333,8 @@ export function sessionsPage(view, cx, { mode = "both" } = {}) {
     const on = s.id === sel, bot = bots.get(s.id), live = isLive(s);
     const isArch = arch.has(s.id), hov = view.chatHover === s.id;
     const repo = repoOf(s.cwd), rc = repoColor(repo);
-    // Selected: the app's selection (as the nav's): a soft box in Chats' colour with a still wavy outline.
-    const selTint = (shared("pipeline.side") ?? {}).tints?.agents ?? O.fg, sz = view.chatSelSz;
+    // Selected: a soft white box with a still wavy outline (Dylan wanted it white, not Chats' amber).
+    const selTint = O.fg, sz = view.chatSelSz;
     return h_flex().id(`ss-${s.id}`).relative().flex_none().h(48).overflow_hidden().pl(8).pr(6).gap(10).items_center().rounded(R.md).cursor_pointer()
       .when(on, (el) => el.bg(selTint + "1f").on_size_change((size, cx) => {
         const o = view.chatSelSz;
