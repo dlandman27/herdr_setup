@@ -37,7 +37,7 @@ import { lookMethods } from "./point.js";
 import { codeTabMethods } from "./codetab.js";
 import { remoteMethods } from "./remote.js";
 import { liveMethods } from "./live.js";
-import { islandMethods } from "./island.js";
+import { islandMethods, clock24 } from "./island.js";
 import { weatherMethods, weatherHex, weatherTint, weatherIsLight } from "./weather.js";
 import { openLink } from "./links.js";
 
@@ -3357,6 +3357,11 @@ export default class PipelineBoard extends View {
         .child(div().id("settings-scroll").flex_1().min_h(0).overflow_y_scrollbar()
           .child(v_flex().w_full()
             .child(section("appearance", "Appearance", "System follows your Mac's Light or Dark appearance.", seg))
+            .child(section("clock", "Clock", "The time in the top bar's middle.", h_flex().gap(4).p(4).rounded(R.lg).bg(NEUTRAL[800]).self_start()
+              .children([[true, "24-hour"], [false, "12-hour"]].map(([k, l]) => h_flex().id(`clk-${k ? 24 : 12}`).h(32).px(14).items_center().rounded(R.md).cursor_pointer()
+                .text_size(T.base).font_medium()
+                .when(clock24() === k, (el) => el.bg(O.card).text_color(O.fg).shadow_sm()).when(clock24() !== k, (el) => el.text_color(O.mutedFg).hover((st) => st.text_color(O.fg)))
+                .on_click((_e, cx) => { setShared("pipeline.clock24", k); cx.notify(); }).child(l)))))
             .child(section("background", "Background", "One background behind every place and board, one for each mode.", big)))));
   }
 
