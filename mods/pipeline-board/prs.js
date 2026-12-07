@@ -416,7 +416,8 @@ function detailPane(view, cx, pr, mine) {
     : tab === "files" ? filesView(view, p) : overview(view, pr, d, group, ticket, tk, mine);
 
   // Reviewing someone else's open PR: the review box under the page.
-  const reviewBox = !mine && open && tab === "overview" && v_flex().flex_none().mx(16).mb(14).gap(8).p(10).rounded(R.lg).bg(O.fg + "08").border(1).border_color(O.border)
+  // (Centred under the overview, as wide as its text.)
+  const reviewBox = !mine && open && tab === "overview" && v_flex().w_full().max_w(932).gap(8).p(10).rounded(R.lg).bg(O.fg + "08").border(1).border_color(O.border)
     .child(div().child(Textarea.new(view.prBody).w_full().text_size(T.sm).text_color(O.fg)))
     .child(h_flex().gap(6).items_center().child(div().flex_1())
       .child(ui.button("pr-comment", busy === "comment" ? "Sending…" : "Comment", { variant: "ghost", size: "xs", onClick: busy ? null : (cx) => prAct(view, cx, "comment") }))
@@ -426,7 +427,7 @@ function detailPane(view, cx, pr, mine) {
   return v_flex().flex_1().min_w(0).h_full().min_h(0)
     .child(bar).child(tabs)
     .child(v_flex().id("pr-scroll").flex_1().min_h(0).overflow_y_scrollbar().child(body))
-    .when(Boolean(reviewBox), (el) => el.child(reviewBox));
+    .when(Boolean(reviewBox), (el) => el.child(h_flex().flex_none().w_full().justify_center().px(16).mb(14).child(reviewBox)));
 }
 
 function overview(view, pr, d, group, ticket, tk, mine) {
@@ -471,7 +472,8 @@ function overview(view, pr, d, group, ticket, tk, mine) {
     ...(d.comments ?? []).map((c, i) => ({ at: c.createdAt, who: c.author?.login, text: c.body, tag: ["commented", O.passive], id: `cm-${i}` })),
   ].sort((a, b) => String(a.at).localeCompare(String(b.at)));
 
-  return v_flex().px(24).pt(14).pb(28).gap(18).max_w(980)
+  // Centred in the page, at most 980 wide.
+  return h_flex().w_full().justify_center().child(v_flex().w_full().px(24).pt(14).pb(28).gap(18).max_w(980)
     .child(v_flex().gap(8)
       .child(div().text_size(T.xl + 4).font_semibold().line_height(1.25).text_color(O.ink).child(d.title))
       .child(h_flex().gap(8).items_center().min_w(0).text_size(T.sm).text_color(O.mutedFg)
@@ -492,7 +494,7 @@ function overview(view, pr, d, group, ticket, tk, mine) {
           .child(div().font_semibold().text_color(O.fg).child(a.who ?? "?"))
           .child(div().text_color(a.tag[1]).child(a.tag[0] ?? ""))
           .child(div().text_color(O.passive).child(age(a.at))))
-        .when(Boolean(a.text), (el) => el.child(div().pl(2).child(markdown(a.text, `${a.id}-md`))))))));
+        .when(Boolean(a.text), (el) => el.child(div().pl(2).child(markdown(a.text, `${a.id}-md`)))))))));
 }
 
 // `mode`: "both" (the page), "list" (only the lists: the left sidebar's, with the icon header), or
