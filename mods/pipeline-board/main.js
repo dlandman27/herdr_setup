@@ -922,7 +922,9 @@ export default class PipelineBoard extends View {
         const docked = dockOpen(), unseen = shared("pipeline.showsUnseen") ?? 0;
         // (Waiting on you, agents working, what just happened: the dynamic island, centred over the bar.)
         el = el.child(div().absolute().top(0).bottom(0).left(0).right(0).flex().items_center().justify_center().child(this.dynIsland()));
-        return el.child(div().flex_1().min_w(8)).child(this.topItem("top-dock", () => run("layout.toggle", { id: "dock" }), div().id("top-dock").relative().size(28).flex_none().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
+        // The weather where you are, just before the right panel's button.
+        const wx = this.weatherChip();
+        return el.child(div().flex_1().min_w(8)).when(Boolean(wx), (e2) => e2.child(wx).child(div().w(4).flex_none())).child(this.topItem("top-dock", () => run("layout.toggle", { id: "dock" }), div().id("top-dock").relative().size(28).flex_none().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
           .hover((st) => st.bg(O.fg + "12")).tooltip(docked ? "Close the right panel (])" : "Open the right panel (])")
           .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); run("layout.toggle", { id: "dock" }); cx.notify(); })
           .child(svg("mods/workspace-chrome/panel-right.svg").size(16).text_color(docked ? O.fg : O.fg + "b3"))
@@ -3320,9 +3322,9 @@ export default class PipelineBoard extends View {
       .child(div().w(90).flex_none().h(32).flex().items_center().text_size(T.sm).text_color(O.mutedFg).child(label))
       .child(picker(`app-${k}`, this.appBackdrop(k), (bd) => this.setBackdrop("app", bd, k), k));
     // Weather picked for either mode: where you are (a city), and what it's doing there.
-    const weatherOn = this.appBackdrop("light") === "weather" || this.appBackdrop("dark") === "weather";
     const big = v_flex().w_full().gap(8).child(modeRow("light", "Light mode")).child(modeRow("dark", "Dark mode"))
-      .when(weatherOn, (el) => el.child(this.weatherRow(90)));
+      // (Always there: the city also gives the top bar its weather, whatever the background.)
+      .child(this.weatherRow(90));
     // One section: its name and what it does on the left, its controls filling the rest.
     const narrow = this.narrow();
     const section = (sid, title, about, body) => (narrow ? v_flex().gap(10) : h_flex().gap(20).items_start())

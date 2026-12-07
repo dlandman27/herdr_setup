@@ -7,11 +7,11 @@
 // The main copy refreshes it at most every 30 minutes; a failed fetch keeps the last one (none at all:
 // time of day only, as if clear).
 
-import { div } from "gpui-kit";
+import { div, svg } from "gpui-kit";
 import { h_flex, Input, InputState } from "gpui-base";
 import { shared, setShared, props } from "herdr";
 import { O, T, R, isLight } from "./look.js";
-import { sky, describe, fromForecast, luminance } from "./weather-sky.js";
+import { sky, describe, fromForecast, luminance, category } from "./weather-sky.js";
 
 const EVERY = 30 * 60000;
 const place = () => shared("pipeline.weatherPlace") ?? null;
@@ -95,6 +95,23 @@ export const weatherMethods = {
 
   // Settings' "Weather" row (shown while either mode's background is Weather): the city box, then
   // where and what it is, e.g. "Amsterdam · Light rain · 14°".
+  // The top bar's weather: an icon for the sky now (a moon at night) and the temperature; where and
+  // what on hover; a click opens Settings. Nothing until a city is set.
+  weatherChip() {
+    const p = place(), w = latest();
+    if (!p || !w || w.place !== p.name) return null;
+    const now = Date.now(), day = (w.sunrise ?? []).some((r, i) => r <= now && now < (w.sunset ?? [])[i]);
+    const cat = category(w.code);
+    const icon = !day && (cat === "clear" || cat === "partly") ? "moon" : { clear: "sun", partly: "cloud", cloudy: "cloud", fog: "fog", rain: "rain", snow: "snow", storm: "storm" }[cat] ?? "cloud";
+    const temp = w.temp != null ? `${Math.round(w.temp)}°` : "";
+    return h_flex().id("top-weather").h(28).px(8).gap(6).flex_none().items_center().rounded(R.md).cursor_pointer()
+      .hover((st) => st.bg(O.fg + "12")).tooltip(`${p.name} · ${describe(w.code)}${temp ? ` · ${temp}${w.unit === "F" ? "F" : "C"}` : ""}`)
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => { setShared("pipeline.goScope", { scope: "settings", page: "settings", at: Date.now() }); cx.notify(); })
+      .child(svg(`mods/pipeline-board/icons/${icon}.svg`).size(15).text_color(O.fg + "b3"))
+      .when(Boolean(temp), (el) => el.child(div().text_size(T.sm).text_color(O.fg + "b3").child(temp)));
+  },
+
   weatherRow(labelW = 90) {
     const p = place(), w = latest();
     const fresh = w && p && w.place === p.name;
