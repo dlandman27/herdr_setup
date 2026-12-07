@@ -891,7 +891,7 @@ export default class PipelineBoard extends View {
     const W = this.topW ?? 0, mid = (this.islW ?? 0) + 20, GAP = 6;
     const side = W ? Math.max(160, W / 2 - mid / 2 - GAP) : 4000;
     const n = recentList().length, half = Math.ceil(n / 2);
-    const pill = (id) => h_flex().id(id).h_full().min_w(0).items_center().gap(4).rounded(18).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_hidden();
+    const pill = (id) => h_flex().id(id).h_full().min_w(0).items_center().gap(4).transition("width", { duration: 320, easing: "ease-out" }).rounded(18).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_hidden();
     const tool = (id, icon, tip, on, act, extra = null) => this.topItem(id, act, div().id(id).relative().size(28).flex_none().rounded(R.md).flex().items_center().justify_center()
       .when(on, (el) => el.cursor_pointer().hover((st) => st.bg(O.fg + "12")).tooltip(tip))
       .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); if (on) { act(); cx.notify(); } })
