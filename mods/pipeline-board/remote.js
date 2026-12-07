@@ -12,7 +12,7 @@ import { openSession, archived } from "./sessions.js";
 
 const ZONES = ["nav", "main", "right"];
 // How long the outline stays before it fades (over 500 ms).
-const GLOW_MS = 700;
+const GLOW_MS = 1000;
 
 export const zoneNow = () => shared("pipeline.zone")?.zone ?? "main";
 
@@ -81,8 +81,8 @@ export const remoteMethods = {
     }
     const on = age < GLOW_MS;
     // A soft white edge (the theme's own text colour), not a coloured one.
-    return el.relative().child(div().absolute().top(0).left(0).size_full().rounded(18).border(1).border_color(O.fg)
-      .opacity(on ? 0.35 : 0).transition("opacity", { duration: 500, easing: "ease-out" }));
+    return el.relative().child(div().absolute().top(0).left(0).size_full().rounded(18).border(2).border_color(O.fg)
+      .opacity(on ? 0.75 : 0).transition("opacity", { duration: 500, easing: "ease-out" }));
   },
 
   // The nav's keyboard row (the sidebar copy): `this.navRows` ([{ id, go }], built by sidebar()), `this.navCur`
