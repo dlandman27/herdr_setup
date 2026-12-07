@@ -201,18 +201,20 @@ export const rightTabsMethods = {
     // A tab being dragged floats under the pointer, and the others close up round where it would land
     // (that order is what letting go keeps). Widths are each tab's last measured one.
     const drag = this.rtDrag, GAP = 2, wOf = (k) => this.rtW?.[k] ?? 120;
-    let shown = st.tabs, lift = 0;
+    let shown = st.tabs;
     if (drag?.moving) {
       const me = st.tabs.find((t) => t.key === drag.key), others = st.tabs.filter((t) => t.key !== drag.key);
       const left = drag.x - drag.grab, mid = left + wOf(drag.key) / 2;
       let x = 0, at = others.length;
       for (let j = 0; j < others.length; j++) { if (mid < x + wOf(others[j].key) / 2) { at = j; break; } x += wOf(others[j].key) + GAP; }
       shown = me ? [...others.slice(0, at), me, ...others.slice(at)] : st.tabs;
-      lift = left - others.slice(0, at).reduce((a, t) => a + wOf(t.key) + GAP, 0);
       drag.order = shown.map((t) => t.key);
     }
-    const tab = (t) => {
+    // `float`: the dragged tab itself, drawn last (so over the others), solid, where the pointer has it;
+    // its place in the row is an empty gap of its width.
+    const tab = (t, float = false) => {
       const on = t.key === st.active, v = t.view, i = st.tabs.indexOf(t), held = drag?.moving && drag.key === t.key;
+      if (held && !float) return div().id(`rt-gap-${t.key}`).flex_none().w(wOf(t.key)).h_full();
       const face = (v.kind === "chat" || v.kind === "terminal") && v.agent ? this.face?.(v.agent, 16) : null;
       const fav = v.kind === "web" ? favicon(on && webNow()?.url ? webNow().url : v.url, this.renderCx) : null;
       // A segment of the pill: the one you're on a raised pill of its own, the rest muted until hovered.
@@ -228,7 +230,7 @@ export const rightTabsMethods = {
         // follows the pointer), letting go keeps the new order.
         .on_mouse_down("left", (e) => { this.rtDrag = { key: t.key, x0: e.position.x, grab: e.local_position?.x ?? 0, moving: false }; })
         .on_mouse_up("left", (_e, cx) => this.rtDrop(cx))
-        .when(held, (el) => el.left(lift).bg("#ffffff2e").border(1).border_color("#ffffff26").shadow_lg())
+        .when(float, (el) => el.absolute().top(0).left(drag.x - drag.grab).w(wOf(t.key)).flex_none().bg(NEUTRAL[700]).border(1).border_color("#ffffff26").shadow_lg())
         .on_click((_e, cx) => { if (this.rtDragJust) return; ask("select", { key: t.key }); cx.notify(); })
         .child(face ? div().size(16).flex_none().rounded_full().overflow_hidden().child(face)
           : fav ? image(fav).size(14).flex_none().rounded(R.sm) : icon(ICON[v.kind] ?? "pipeline-board/icons/chat", on ? O.fg : O.mutedFg))
@@ -258,10 +260,11 @@ export const rightTabsMethods = {
       })
       .on_mouse_up("left", (_e, cx) => this.rtDrop(cx))
       // + right after the last tab (as ChatGPT has it); the panel's own buttons at the far end.
-      .child(h_flex().id("rt-tabs").flex_1().min_w(0).h(34).gap(2).items_center().overflow_x_scroll()
-        .children(shown.map(tab))
+      .child(h_flex().id("rt-tabs").relative().flex_1().min_w(0).h(34).gap(2).items_center().overflow_x_scroll()
+        .children(shown.map((t) => tab(t)))
         .child(div().id("rt-new").size(26).flex_none().rounded_full().flex().items_center().justify_center().cursor_pointer()
-          .hover((h) => h.bg(O.hover)).tooltip("New tab").on_click((_e, cx) => { ask("new"); cx.notify(); }).child(icon("pipeline-board/icons/plus"))))
+          .hover((h) => h.bg(O.hover)).tooltip("New tab").on_click((_e, cx) => { ask("new"); cx.notify(); }).child(icon("pipeline-board/icons/plus")))
+        .when(Boolean(drag?.moving && st.tabs.some((t) => t.key === drag.key)), (el) => el.child(tab(st.tabs.find((t) => t.key === drag.key), true))))
       .when(Boolean(canWide), (el) => el.child(btn("rt-wide", "pipeline-board/icons/expand", "Open in the centre", () => ask("wide"))))
       // A document: just reload, and the address bar if you want to browse from it.
       .when(appWeb, (el) => el.child(btn("rt-doc-reload", "pipeline-board/icons/reload", "Reload", () => run("web.reload", { id: activeWeb() })))
