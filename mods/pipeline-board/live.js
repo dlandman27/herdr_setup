@@ -1,20 +1,19 @@
 // The Live area: what's happening right now, pinned to the bottom of the nav. For now one activity,
 // a focus timer (Pomodoro): 25 minutes of focus, then a 5-minute break (3× as long after every fourth).
 // The lengths are yours to pick ("pipeline.pomodoroLen" = { focus, brk } in minutes): the idle row's
-// time opens a picker.
+// time opens a clock to set them on. The running timer is the same clock, its wedge running down.
 // Its state is shared (persisted), so it survives restarts and every copy shows the same clock:
 //   "pipeline.pomodoro" = { phase: "focus" | "break", ends: ms | null, left: ms | null, round: n, len: ms }
 // (len: the running phase's length, fixed when it starts, so a new pick doesn't move a running clock.)
 // running: ends set; paused: left set; idle: neither.
 
-import { div, svg } from "gpui-kit";
+import { div, svg, PathBuilder } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { shared, setShared, props, notify, playSound } from "herdr";
 import { O, T, R, MONO, N as NEUTRAL } from "./look.js";
 import { squiggled } from "./squiggle.js";
 
 const MIN = 60000;
-const FOCUS_PICKS = [15, 25, 45, 60, 90], BREAK_PICKS = [5, 10, 15];
 const TOMATO = "#f97362";
 const ICON = "mods/pipeline-board/icons";
 
@@ -25,6 +24,33 @@ const setPref = (k, v) => setShared("pipeline.pomodoroLen", { ...prefs(), [k]: v
 const length = (f) => f.len ?? (f.phase === "focus" ? prefs().focus * MIN : prefs().brk * MIN * (f.round > 0 && f.round % 4 === 0 ? 3 : 1));
 const leftOf = (f) => f.ends ? Math.max(0, f.ends - Date.now()) : (f.left ?? length(f));
 const clock = (ms) => { const s = Math.ceil(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+
+// A clock face size px: a faint disc, the hour's 12 ticks and a wedge from 12 o'clock clockwise
+// covering frac of the turn (a ring when `ring`: a disc in the middle leaves room for the time).
+function wedge(S, frac) {
+  const c = S / 2, r = c - 1;
+  if (frac >= 0.999) return PathBuilder.fill().move_to(c, c - r).arc_to(r, r, 0, false, true, c, c + r).arc_to(r, r, 0, false, true, c, c - r).close().build();
+  const a = frac * 2 * Math.PI;
+  return PathBuilder.fill().move_to(c, c).line_to(c, c - r).arc_to(r, r, 0, frac > 0.5, true, c + r * Math.sin(a), c - r * Math.cos(a)).close().build();
+}
+const TICKS = new Map();
+function ticks(S) {
+  if (TICKS.has(S)) return TICKS.get(S);
+  const c = S / 2, b = PathBuilder.stroke(S > 60 ? 1.5 : 1);
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * 2 * Math.PI, r0 = c - (i % 3 === 0 ? S * 0.09 : S * 0.05), r1 = c - 2;
+    b.move_to(c + r0 * Math.sin(a), c - r0 * Math.cos(a)).line_to(c + r1 * Math.sin(a), c - r1 * Math.cos(a));
+  }
+  const p = b.build(); TICKS.set(S, p); return p;
+}
+function clockFace(S, frac, tint, ring = false) {
+  const layer = (path, color) => window.paint_path(path, color).absolute().top(0).left(0).w(S).h(S);
+  const hole = Math.round(S * 0.62);
+  return div().relative().size(S).flex_none().rounded_full().bg(O.fg + "0f")
+    .when(frac > 0.002, (el) => el.child(layer(wedge(S, frac), tint + "d9")))
+    .when(ring, (el) => el.child(div().absolute().top((S - hole) / 2).left((S - hole) / 2).size(hole).rounded_full().bg(NEUTRAL[900])))
+    .child(layer(ticks(S), O.fg + "40"));
+}
 
 export const liveMethods = {
   // Started from every copy that draws a nav (and the main copy, which hears the time run out while the
@@ -60,27 +86,38 @@ export const liveMethods = {
     if (f.ends) save({ ...f, ends: null, left: Math.max(0, f.ends - Date.now()) });
     else { const len = length(f); save({ ...f, len, ends: Date.now() + (f.left ?? len), left: null }); }
   },
-  // Focus and break lengths: presets, and − / + by 5 (focus) or 1 (break) minute for anything else.
+  // Focus and break lengths on a clock: drag (or click) round the face to set the minutes, as on a
+  // kitchen timer. Focus moves in 5s, the break in 1s; a full turn is an hour.
   livePicker(p) {
-    const chip = (id, n, on, pick) => div().id(id).h(24).min_w(30).px(6).rounded(R.md).flex().items_center().justify_center().cursor_pointer()
-      .font_family(MONO).text_size(T.xs).text_color(on ? O.fg : O.mutedFg).bg(on ? O.fg + "1f" : O.fg + "0a")
-      .hover((st) => st.bg(O.fg + "1f").text_color(O.fg))
-      .on_click((_e, cx) => { cx.stop_propagation(); pick(); cx.notify(); }).child(String(n));
-    const step = (id, label, pick) => div().id(id).size(22).flex_none().rounded(R.sm).flex().items_center().justify_center().cursor_pointer()
-      .text_size(T.sm).text_color(O.mutedFg).hover((st) => st.bg(O.fg + "1f").text_color(O.fg))
-      .on_click((_e, cx) => { cx.stop_propagation(); pick(); cx.notify(); }).child(label);
-    const part = (k, label, picks, by, lo, hi, tint) => v_flex().gap(6)
-      .child(h_flex().gap(4).items_center()
-        .child(div().flex_1().text_size(T.xs).font_semibold().text_color(tint).child(label))
-        .child(step(`live-${k}-dn`, "−", () => setPref(k, Math.max(lo, p[k] - by))))
-        .child(div().w(46).text_center().font_family(MONO).text_size(T.sm).text_color(O.fg).child(`${p[k]} min`))
-        .child(step(`live-${k}-up`, "+", () => setPref(k, Math.min(hi, p[k] + by)))))
-      .child(h_flex().gap(4).flex_wrap().children(picks.map((n) => chip(`live-${k}-${n}`, n, p[k] === n, () => setPref(k, n)))));
-    return v_flex().id("live-picker").p(10).gap(12).rounded(R.lg).bg(NEUTRAL[900] + "cc").border(1).border_color(O.cardEdge)
+    const k = this.liveDialK ?? "focus", step = k === "focus" ? 5 : 1, tint = k === "focus" ? TOMATO : O.ready;
+    const val = this.liveDrag ? (this.liveDialV ?? p[k]) : p[k];
+    const S = 132;
+    const at = (pos, cx) => {
+      if (!pos) return;
+      const a = (Math.atan2(pos.x - S / 2, -(pos.y - S / 2)) + 2 * Math.PI) % (2 * Math.PI);
+      let m = Math.round((a / (2 * Math.PI)) * 60 / step) * step;
+      if (m <= 0) m = (this.liveDialV ?? val) > 30 ? 60 : step;
+      if (m !== this.liveDialV) { this.liveDialV = m; setPref(k, m); cx.notify(); }
+    };
+    const tab = (key, label, n, c) => div().id(`live-tab-${key}`).h(24).px(10).rounded_full().flex().items_center().gap(5).cursor_pointer()
+      .text_size(T.xs).text_color(k === key ? O.fg : O.mutedFg).when(k === key, (el) => el.bg(c + "2e"))
+      .hover((st) => st.text_color(O.fg))
+      .on_click((_e, cx) => { cx.stop_propagation(); this.liveDialK = key; cx.notify(); })
+      .child(label).child(div().font_family(MONO).child(String(n)));
+    const dial = clockFace(S, Math.min(1, val / 60), tint, true)
+      .id("live-dial").cursor_pointer()
+      .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.liveDrag = true; this.liveDialV = val; at(e.local_position, cx); })
+      .on_mouse_move((e, cx) => { if (this.liveDrag) at(e.local_position, cx); })
+      .on_mouse_up("left", (_e, cx) => { this.liveDrag = false; cx.notify(); })
+      .on_hover((h, cx) => { if (!h && this.liveDrag) { this.liveDrag = false; cx.notify(); } })
       .on_click((_e, cx) => cx.stop_propagation())
-      .child(part("focus", "FOCUS", FOCUS_PICKS, 5, 5, 180, TOMATO))
-      .child(part("brk", "BREAK", BREAK_PICKS, 1, 1, 60, O.ready))
-      .child(div().text_size(T.xs).text_color(O.mutedFg).child(`Every fourth break is ${p.brk * 3} min.`));
+      .child(v_flex().absolute().top(0).left(0).size_full().items_center().justify_center()
+        .child(div().font_family(MONO).text_size(T.xl).text_color(O.fg).child(String(val)))
+        .child(div().text_size(T.xs).text_color(O.mutedFg).child("min")));
+    return v_flex().id("live-picker").items_center().gap(10).pt(4).pb(6)
+      .on_click((_e, cx) => cx.stop_propagation())
+      .child(h_flex().gap(4).child(tab("focus", "Focus", p.focus, TOMATO)).child(tab("brk", "Break", p.brk, O.ready)))
+      .child(dial);
   },
 
   liveReset() { save({ phase: "focus", round: 0, ends: null, left: null }); },
@@ -92,7 +129,7 @@ export const liveMethods = {
     this.liveTick(this.renderCx);
     this.liveSz ??= {};
     const f = state(), running = Boolean(f.ends), paused = !running && f.left != null, idle = !running && !paused;
-    const tint = f.phase === "focus" ? TOMATO : O.ready, left = leftOf(f), pct = 100 * (1 - left / length(f));
+    const tint = f.phase === "focus" ? TOMATO : O.ready, left = leftOf(f);
     const what = f.phase === "focus" ? "Focus" : "Break";
     const iconBtn = (id, icon, tip, onClick, size = 26) => div().id(id).size(size).flex_none().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
       .hover((st) => st.bg(O.fg + "14")).tooltip(tip)
@@ -130,12 +167,12 @@ export const liveMethods = {
 
     // Running or paused: a card with the clock, a bar that fills as it runs and the controls.
     const card = v_flex().id("live-focus").flex_none().p(10).gap(8).rounded(R.lg).bg(NEUTRAL[900] + "cc")
-      .child(h_flex().gap(8).items_center()
-        .child(svg(`${ICON}/timer.svg`).size(15).text_color(tint))
-        .child(div().flex_1().text_size(T.sm).font_semibold().text_color(O.fg).child(what))
-        .child(div().font_family(MONO).text_size(T.lg).text_color(running ? O.fg : O.mutedFg).child(clock(left))))
-      .child(div().w_full().h(4).rounded_full().bg(O.fg + "14").overflow_hidden()
-        .child(div().h_full().rounded_full().bg(tint).w(`${Math.max(0, Math.min(100, pct)).toFixed(1)}%`)))
+      // The clock runs down: its wedge is the time left.
+      .child(h_flex().gap(10).items_center()
+        .child(clockFace(40, Math.max(0, Math.min(1, left / length(f))), tint))
+        .child(v_flex().flex_1()
+          .child(div().text_size(T.xs).font_semibold().text_color(tint).child(what.toUpperCase()))
+          .child(div().font_family(MONO).text_size(T.lg).text_color(running ? O.fg : O.mutedFg).child(clock(left)))))
       .child(h_flex().gap(2).items_center()
         .child(iconBtn("live-toggle", running ? "pause" : "play", running ? "Pause" : "Resume", () => this.liveToggle()))
         .child(iconBtn("live-reset", "reload", "Reset", () => this.liveReset()))
