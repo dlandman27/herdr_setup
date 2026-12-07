@@ -9,7 +9,7 @@ import { h_flex } from "gpui-base";
 import { agents, shared, setShared } from "herdr";
 import { O, T, R, MONO } from "./look.js";
 import { activityMark } from "./activity.js";
-import { sessionNeeds } from "./needs.js";
+import { sessionNeeds, openIt } from "./needs.js";
 
 const SHOW_MS = 8000;
 const AMBER = "#f5a524", GREEN = "#4ade80", TOMATO = "#f97362";
@@ -70,7 +70,11 @@ export const islandMethods = {
     const w = !main ? 0 : main.kind === "idle" ? 96 : Math.min(460, 28 + markW(main.kind) + 8 + textW(main.text));
     this.islW = w + (side ? 34 : 0);
     const go = (kind) => {
-      if (kind === "needs") return this.openNeedsMenu();
+      // One waiting chat: straight to it. Several (or the board's): the Needs you list.
+      if (kind === "needs") {
+        const sess = sessionNeeds(), board = (shared("pipeline.side") ?? {}).needCount ?? 0;
+        return sess.length === 1 && !board ? openIt(this, sess[0]) : this.openNeedsMenu();
+      }
       if (kind === "working" || kind === "done") return setShared("pipeline.goScope", { scope: "agents", page: "running", at: Date.now() });
     };
     // No box: a status line in the bar (its mark and words), a soft box only under the pointer.
@@ -80,7 +84,8 @@ export const islandMethods = {
       .opacity(main ? 1 : 0)
       .transition("width", { duration: 320, easing: "ease-out" }).transition("opacity", { duration: 220, easing: "ease-out" })
       .when(Boolean(main), (el) => el.when(main.kind !== "idle", (c) => c.cursor_pointer()).px(14).gap(8).items_center()
-        .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); go(main.kind); cx.notify(); })
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .on_click((_e, cx) => { cx.stop_propagation(); go(main.kind); cx.notify(); })
         .child(mark(main.kind))
         .child(div().flex_shrink(1).min_w(0).truncate().text_size(T.sm).font_medium()
           .when(main.kind === "idle", (t) => t.font_family(MONO).text_center())
@@ -88,7 +93,8 @@ export const islandMethods = {
     // The second bubble: agents working while the main spot shows something else.
     const bubble = side ? div().id("isl-side").size(28).flex_none().rounded(R.md).hover((st) => st.bg(O.fg + "12"))
       .flex().items_center().justify_center().overflow_hidden().cursor_pointer().tooltip(side.text)
-      .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); go("working"); cx.notify(); })
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => { cx.stop_propagation(); go("working"); cx.notify(); })
       .child(div().w(20).h(16).overflow_hidden().child(activityMark("delegating", O.mutedFg))) : null;
     return h_flex().id("isl").gap(6).items_center().child(pill).when(Boolean(bubble), (el) => el.child(bubble));
   },

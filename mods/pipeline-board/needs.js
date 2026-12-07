@@ -5,7 +5,7 @@
 // permission is a key press there, a question its turn ended on is a reply); one elsewhere is listed
 // with its transcript a click away.
 import { div, svg } from "gpui-kit";
-import { exec, shared, setShared } from "herdr";
+import { exec, shared, setShared, props } from "herdr";
 import { O, T, R, MONO } from "./look.js";
 import * as ui from "./ui.js";
 import { DESK, HSEND } from "./home.js";
@@ -39,9 +39,11 @@ const face = () => div().size(30).flex_none().rounded_full().bg(EMBER + "33").bo
   .child(svg("mods/pipeline-board/icons/bot.svg").size(15).text_color(EMBER));
 
 // What Hive does with a session: its chat (in Herdr), or its transcript on the Agents page.
-function openIt(view, n) {
-  if (n.addr) return view.popChat({ key: `sess-${n.id}`, session: n.id, cwd: n.cwd, addr: n.addr, role: "assistant", robot: null, queen: null,
-    project: null, ticket: null, who: n.title ?? "Claude" });
+export function openIt(view, n) {
+  const a = { key: `sess-${n.id}`, session: n.id, cwd: n.cwd, addr: n.addr, role: "assistant", robot: null, queen: null,
+    project: null, ticket: null, who: n.title ?? "Claude" };
+  // (From the top bar's copy, the board opens it.)
+  if (n.addr) return props()?.part === "drag" ? view.askBoard("chat", "right", { agent: a }) : view.popChat(a);
   openSession({ id: n.id, title: n.title ?? folder(n.cwd), active: true });
   setShared("pipeline.goScope", { scope: "agents", page: "running", at: Date.now() });
 }
