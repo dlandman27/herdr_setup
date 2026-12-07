@@ -6,7 +6,7 @@
 import { run, shared, setShared, props, home } from "herdr";
 import { readFile } from "fs/promises";
 import { div } from "gpui-kit";
-import { O, R } from "./look.js";
+import { O, R, isLight } from "./look.js";
 import { editLayout, hiveHidden, toggleHive } from "./main.js";
 import { rightTabs, activeWeb } from "./righttabs.js";
 import { openSession, archived } from "./sessions.js";
@@ -90,7 +90,7 @@ export const remoteMethods = {
       for (const id of ["hive-card", "work-stack", "dock-card"]) {
         const n = find(tree, id);
         if (!String(n?.border?.color ?? "").startsWith("#f2b33d")) continue;
-        if (id === "dock-card") n.border = { width: 1, color: "#ffffff0a" }; else delete n.border;
+        if (id === "dock-card") n.border = { width: 1, color: isLight() ? "#00000012" : "#ffffff0a" }; else delete n.border;
         changed = true;
       }
       return changed ? undefined : false;

@@ -16,12 +16,13 @@ const canWeb = () => {
   if (webOk === null) { webOk = false; readFile(`${home()}/.config/herdr-app/herdr.d.ts`, "utf8").then((t) => { webOk = /web\.navigate/.test(String(t)); }).catch(() => {}); }
   return webOk;
 };
-import { MONO, N as NEUTRAL, O, R, SANS, T } from "./look.js";
+import { MONO, N as NEUTRAL, O, R, SANS, T, isLight } from "./look.js";
 import { loadSessions, openSession, titleOf } from "./sessions.js";
 
 const KEY = "pipeline.rightTabs";
 // The panel header's colour: lighter than the page under it.
-const HEAD_BG = "#ffffff12";
+// The panel's tab header: a shade lighter than the panel in dark mode, darker in light.
+const headBg = () => (isLight() ? "#00000008" : "#ffffff12");
 
 // One key per thing, so opening it again focuses its tab instead of adding another.
 export const tabKey = (v) => {
@@ -288,7 +289,7 @@ export const rightTabsMethods = {
       .when(appWeb, (el) => el.child(btn("rt-doc-reload", "pipeline-board/icons/reload", "Reload", () => run("web.reload", { id: activeWeb() })))
         .child(btn("rt-doc-addr", "pipeline-board/icons/globe", "Show the address bar", () => ask("addr"))));
     // The whole header in a white wash, so it's lighter than the page under it.
-    if (act?.view.kind !== "web" || appWeb) return v_flex().size_full().justify_center().bg(HEAD_BG).rounded_t(18).border_b(1).border_color(O.border).font_family(SANS).child(tabsRow);
+    if (act?.view.kind !== "web" || appWeb) return v_flex().size_full().justify_center().bg(headBg()).rounded_t(18).border_b(1).border_color(O.border).font_family(SANS).child(tabsRow);
     // A web tab: Back, Forward, Reload, the address (Enter goes there; words search), Open in your browser.
     const addr = h_flex().id("rt-addr").flex_1().min_w(0).h(32).px(10).gap(8).items_center().rounded_full().bg(NEUTRAL[800]).border(1).border_color(O.border)
       .child((() => { const f = favicon(web?.url ?? act.view.url, this.renderCx); return f ? image(f).size(14).flex_none().rounded(R.sm) : icon("pipeline-board/icons/globe"); })())
@@ -301,7 +302,7 @@ export const rightTabsMethods = {
       .child(btn("rt-browser", "pipeline-board/icons/expand", "Open in your browser", () => exec("open", [web?.url ?? act.view.url])))
       // Any page's address bar can go (the globe in the tab bar brings it back).
       .child(btn("rt-addr-off", "workspace-chrome/x", "Hide the address bar", () => ask("addr")));
-    return v_flex().size_full().pt(2).bg(HEAD_BG).rounded_t(18).border_b(1).border_color(O.border).font_family(SANS).child(tabsRow).child(addrRow);
+    return v_flex().size_full().pt(2).bg(headBg()).rounded_t(18).border_b(1).border_color(O.border).font_family(SANS).child(tabsRow).child(addrRow);
   },
 
   // The end of a tab drag: the order it showed while dragging is kept.

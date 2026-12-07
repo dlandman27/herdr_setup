@@ -821,6 +821,24 @@ export default class PipelineBoard extends View {
     const fwd = props()?.part === "main" ? shared("pipeline.cmdFwd") : null;
     if (fwd && fwd.at > (this.fwdAt ?? this.bornAt ?? 0)) { this.fwdAt = fwd.at; if (Date.now() - fwd.at < 3000) this.boardCmd(fwd.c); }
     const light = applyMode(themeIsLight(theme()));
+    // The side panels' frames are layout nodes (Herdr paints them), not this mod's: the main copy
+    // gives them the mode's colours when it changes.
+    if ((!props()?.part || props().part === "main") && this.framesLight !== light) {
+      this.framesLight = light;
+      editLayout((tree) => {
+        let changed = false;
+        for (const [id, bg] of [["dock-card", light ? "#ffffff" : "#171717"], ["agent-card", light ? "#ffffffe6" : "#171717e6"]]) {
+          const n = findNode(tree, id);
+          if (!n) continue;
+          const border = { width: 1, color: light ? "#00000012" : "#ffffff0a" };
+          if (n.background === bg && n.border?.color === border.color) continue;
+          n.background = bg;
+          if (!String(n.border?.color ?? "").startsWith("#f2b33d")) n.border = border;
+          changed = true;
+        }
+        return changed ? undefined : false;
+      }).catch(() => null);
+    }
     // Text straight on the backdrop: dark on a light one, else white.
     O.ink = LIGHTS[this.appBackdrop()] ? "#1c1917" : "#ffffff";
     // Light ⇄ dark: a layer in the old mode's colour covers this view and fades out, so the switch
