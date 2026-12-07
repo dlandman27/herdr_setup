@@ -208,13 +208,15 @@ export const rightTabsMethods = {
         .tooltip(i < 9 ? `${titleOfTab(v)} · ⌃${i + 1}` : titleOfTab(v))
         .when(on, (el) => el.bg("#ffffff1f").border(1).border_color("#ffffff1a").shadow_sm())
         .when(!on, (el) => el.hover((h) => h.bg(O.hover)))
+        // × on the one you're on, and on any you point at.
+        .on_hover((over, cx) => { if (over) this.rtHover = t.key; else if (this.rtHover === t.key) this.rtHover = null; cx.notify(); })
         .on_click((_e, cx) => { ask("select", { key: t.key }); cx.notify(); })
         .child(face ? div().size(16).flex_none().rounded_full().overflow_hidden().child(face)
           : fav ? image(fav).size(14).flex_none().rounded(R.sm) : icon(ICON[v.kind] ?? "pipeline-board/icons/chat", on ? O.fg : O.mutedFg))
         .child(div().flex_1().min_w(0).truncate().text_size(T.sm).when(on, (el) => el.font_medium()).text_color(on ? O.fg : O.mutedFg)
           .child(on && v.kind === "web" && webNow()?.title ? webNow().title : titleOfTab(v)))
         .when(Boolean(t.dot), (el) => el.child(div().size(7).flex_none().rounded_full().bg(O.needs)))
-        .when(on, (el) => el.child(div().id(`rt-x-${i}`).size(18).flex_none().rounded_full().flex().items_center().justify_center()
+        .when(on || this.rtHover === t.key, (el) => el.child(div().id(`rt-x-${i}`).size(18).flex_none().rounded_full().flex().items_center().justify_center()
           .hover((h) => h.bg(O.hover)).on_click((_e, cx) => { cx.stop_propagation(); ask("close", { key: t.key }); cx.notify(); })
           .child(svg("mods/workspace-chrome/x.svg").size(11).text_color(O.mutedFg))));
     };
@@ -235,8 +237,7 @@ export const rightTabsMethods = {
       .when(Boolean(canWide), (el) => el.child(btn("rt-wide", "pipeline-board/icons/expand", "Open in the centre", () => ask("wide"))))
       // A document: just reload, and the address bar if you want to browse from it.
       .when(appWeb, (el) => el.child(btn("rt-doc-reload", "pipeline-board/icons/reload", "Reload", () => run("web.reload", { id: activeWeb() })))
-        .child(btn("rt-doc-addr", "pipeline-board/icons/globe", "Show the address bar", () => ask("addr"))))
-      .child(btn("rt-shut", "workspace-chrome/panel-right", "Hide the panel (]) — tabs stay", () => setShared("pipeline.sideOp", { op: "toggle-right", at: Date.now() })));
+        .child(btn("rt-doc-addr", "pipeline-board/icons/globe", "Show the address bar", () => ask("addr"))));
     // The whole header in a white wash, so it's lighter than the page under it.
     if (act?.view.kind !== "web" || appWeb) return v_flex().size_full().justify_center().bg(HEAD_BG).rounded_t(18).font_family(SANS).child(tabsRow);
     // A web tab: Back, Forward, Reload, the address (Enter goes there; words search), Open in your browser.
