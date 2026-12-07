@@ -344,6 +344,8 @@ export default class PipelineBoard extends View {
   init(_props, cx) {
     // The ⌘K menu (palette.js): its own state, nothing else.
     if (props()?.palette) return paletteInit(this, cx);
+    // The top bar's remote handle (⌘⌥↑ takes it), before the drag strips return early below.
+    if (props()?.part === "drag" && props()?.where === "title") this.zoneFocus = cx.focus_handle();
     // A session beside the page (the right panel): its reply box, before the copies that return early.
     if (props()?.part === "session") { this.sessReply = wrapBox("Message this session (Enter to send)…", 1, 8, (cx) => this.sessSend?.(cx), (cx) => this.sessPaste?.(cx), (on, cx) => { this.sessFocus = on; if (on) this.zoneHere(); cx.notify(); }); this.trScroll = ScrollHandle.new(); cx.bind_keys(CMD_KEYS); }
     // A bot's side panel (beside its chat tab): its ticket, crew and history, from the ledger.
@@ -454,7 +456,7 @@ export default class PipelineBoard extends View {
     // again from its own localStorage.
     this.owner = props()?.part === "sidebar" || props()?.part == null;
     // What takes the keyboard when the remote lands on the nav or the main page (remote.js).
-    if (props()?.part === "sidebar" || props()?.part === "main" || (props()?.part === "drag" && props()?.where === "title")) this.zoneFocus = cx.focus_handle();
+    if (props()?.part === "sidebar" || props()?.part === "main") this.zoneFocus = cx.focus_handle();
     // A pane shows one page of one board, set by its props (below); its navigation stays inside it.
     this.bornAt = Date.now();
     // A reload: a shared change redraws every copy (a light copy otherwise waits for its next event).
