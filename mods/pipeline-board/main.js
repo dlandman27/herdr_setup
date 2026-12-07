@@ -170,6 +170,14 @@ const SIDEBAR_W = 248;
 // The Hive sidebar collapses all the way (the layout hides its block); ⌘\ or the bottom bar brings it back.
 export const hiveHidden = () => Boolean(findNode(herdrLayout(), "hive")?.hidden);
 export const toggleHive = () => run("layout.toggle", { id: "hive" });
+// Herdr hands a key command to one copy of the board (not always the same one); a copy that hears it
+// marks it, so if a second copy hears the same press it leaves it.
+const firstToHear = (c) => {
+  const l = shared("pipeline.lastCmd"), at = Date.now();
+  if (l && l.c === c && at - l.at < 120) return false;
+  setShared("pipeline.lastCmd", { c, at });
+  return true;
+};
 // The rail hovered (the layout's "peek" on hive, the fork's Herdr): a copy with part "peek" draws
 // the full nav in a panel beside the rail, over the page.
 const peeking = () => shared("herdr.peek") === "hive";
@@ -364,14 +372,16 @@ export default class PipelineBoard extends View {
       cx.spawn(async (cx) => {
         for (;;) {
           const c = await nextCommand();
-          if (c === "back" && dash()) { showBoard(); this.dashShown = false; cx.notify(); }
-          else if (c === "palette" && dash()) openPalette();
-          // (Only while the board is hidden: shown, the board hears these too, and two toggles undid each other.)
-          else if (c === "sidebar" && dash()) toggleHive();
-          else if (c === "dock" && dash()) setShared("pipeline.sideOp", { op: "toggle-right", at: Date.now() });
-          else if (c.startsWith("zone-") && dash()) this.zoneKey(c);
+          // Herdr hands a key to one copy, not always the same one: the first to hear it acts.
+          if (!firstToHear(c)) continue;
           // ctrl-W: close the top bar's current tab, landing on the one to its left.
-          else if (c === "close-tab") { closeCurrent(); cx.notify(); }
+          if (c === "close-tab") { closeCurrent(); cx.notify(); }
+          // While the board is hidden (a session fills the view), the strip does what it would.
+          else if (c === "back" && dash()) { showBoard(); this.dashShown = false; cx.notify(); }
+          else if (c === "palette" && dash()) openPalette();
+          else if (dash()) this.boardCmd(c);
+          // Shown: the board does it (it may not be the copy Herdr picked).
+          else setShared("pipeline.cmdFwd", { c, at: Date.now() });
         }
       });
       return;
@@ -454,16 +464,7 @@ export default class PipelineBoard extends View {
     if (props()?.part === "main") cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
-        if (c === "sidebar") toggleHive();
-        else if (c === "dock") setShared("pipeline.sideOp", { op: "toggle-right", at: Date.now() });
-        // ⌘⌥ + arrows (keys.json: pipeline-board.zone-left…): the keyboard remote (remote.js).
-        else if (c.startsWith("zone-")) this.zoneKey(c);
-        else if (c === "back") this.back();
-        // ⌃1…⌃9 (keys.json: pipeline-board.tab1…): the right panel's tabs.
-        else if (/^tab[1-9]$/.test(c)) this.selectTabN(Number(c.slice(3)));
-        // (While a session fills the view the board is hidden: the drag strip opens it then.)
-        else if (c === "palette") { if (!["dash", "agent"].includes(findNode(herdrLayout(), STACK)?.active)) openPalette(); }
-        else continue;
+        if (!firstToHear(c) || !this.boardCmd(c)) continue;
         cx.notify();
       }
     });
@@ -785,7 +786,26 @@ export default class PipelineBoard extends View {
     return cards;
   }
 
+  // A key command (keys.json: pipeline-board.<c>), done by whichever copy got it: the board, or the drag
+  // strip while the board is hidden. False when it isn't one of these.
+  boardCmd(c) {
+    if (c === "sidebar") toggleHive();
+    else if (c === "dock") setShared("pipeline.sideOp", { op: "toggle-right", at: Date.now() });
+    // ⌘⌥ + arrows (keys.json: pipeline-board.zone-left…): the keyboard remote (remote.js).
+    else if (c.startsWith("zone-")) this.zoneKey(c);
+    else if (c === "back") this.back();
+    // ⌃1…⌃9 (keys.json: pipeline-board.tab1…): the right panel's tabs.
+    else if (/^tab[1-9]$/.test(c)) this.selectTabN(Number(c.slice(3)));
+    // (While a session fills the view the board is hidden: the drag strip opens it then.)
+    else if (c === "palette") { if (!["dash", "agent"].includes(findNode(herdrLayout(), STACK)?.active)) openPalette(); }
+    else return false;
+    return true;
+  }
+
   render(cx) {
+    // A key the drag strip heard while the board shows: the board does it.
+    const fwd = props()?.part === "main" ? shared("pipeline.cmdFwd") : null;
+    if (fwd && fwd.at > (this.fwdAt ?? this.bornAt ?? 0)) { this.fwdAt = fwd.at; if (Date.now() - fwd.at < 3000) this.boardCmd(fwd.c); }
     const light = applyMode(themeIsLight(theme()));
     // Light ⇄ dark: a layer in the old mode's colour covers this view and fades out, so the switch
     // cross-fades (GPUI animates opacity, not colours).
@@ -804,7 +824,10 @@ export default class PipelineBoard extends View {
     this.zoneTake();
     const out = this.renderView(cx);
     // The nav and the main page hold the remote's focus handle (and the nav its ↑/↓/Enter).
-    return this.zoneFocus && out?.track_focus ? out.track_focus(this.zoneFocus).on_key_down((e, cx) => this.navKeyDown(e, cx)) : out;
+    // A click into an area selects it (the remote's next arrow goes from there).
+    const area = props()?.part === "sidebar" ? "nav" : props()?.part === "main" ? "main" : props()?.side === "right" ? "right" : null;
+    const clicked = area && out?.on_mouse_down ? out.on_mouse_down("left", () => this.zoneClick(area)) : out;
+    return this.zoneFocus && clicked?.track_focus ? clicked.track_focus(this.zoneFocus).on_key_down((e, cx) => this.navKeyDown(e, cx)) : clicked;
   }
 
   renderView(cx) {

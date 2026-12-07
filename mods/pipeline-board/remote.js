@@ -90,6 +90,13 @@ export const remoteMethods = {
     if (zone && zoneNow() !== zone) setShared("pipeline.zone", { zone, at: Date.now(), quiet: true });
   },
 
+  // A click into an area: it's the selected one now, lit for a moment when that's a change.
+  zoneClick(zone) {
+    if (zoneNow() === zone) return;
+    setShared("pipeline.zone", { zone, at: Date.now(), quiet: true });
+    this.zoneBorder(zone);
+  },
+
   // Each copy, drawing: take the keyboard if the zone moved to the area this copy draws.
   zoneTake() {
     const z = shared("pipeline.zone");
