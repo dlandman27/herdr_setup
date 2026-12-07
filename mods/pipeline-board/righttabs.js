@@ -17,7 +17,6 @@ const canWeb = () => {
   return webOk;
 };
 import { MONO, N as NEUTRAL, O, R, SANS, T } from "./look.js";
-import { wavyLine } from "./squiggle.js";
 import { loadSessions, openSession, titleOf } from "./sessions.js";
 
 const KEY = "pipeline.rightTabs";
@@ -201,12 +200,11 @@ export const rightTabsMethods = {
       const on = t.key === st.active, v = t.view;
       const face = (v.kind === "chat" || v.kind === "terminal") && v.agent ? this.face?.(v.agent, 16) : null;
       const fav = v.kind === "web" ? favicon(on && webNow()?.url ? webNow().url : v.url, this.renderCx) : null;
-      // A nav item: flat in the bar, the one you're on in bright text over a wavy underline (the app's
-      // selection mark); the rest muted until hovered. (⌃n is in its tooltip.)
-      const w = this.rtSz?.[t.key];
-      return h_flex().id(`rt-${i}`).relative().h_full().flex_1().min_w(56).max_w(220).px(12).gap(8).items_center().cursor_pointer()
+      // A segment of the pill: the one you're on a raised pill of its own, the rest muted until hovered.
+      // (⌃n is in its tooltip.)
+      return h_flex().id(`rt-${i}`).h_full().flex_1().min_w(56).max_w(220).px(12).gap(8).items_center().rounded_full().cursor_pointer()
         .tooltip(i < 9 ? `${titleOfTab(v)} · ⌃${i + 1}` : titleOfTab(v))
-        .on_size_change((size, cx) => { if (Math.abs((this.rtSz?.[t.key] ?? 0) - size.width) > 0.5) { (this.rtSz ??= {})[t.key] = size.width; cx.notify(); } })
+        .when(on, (el) => el.bg(O.muted).border(1).border_color(O.cardEdge).shadow_sm())
         .when(!on, (el) => el.hover((h) => h.bg(O.hover)))
         .on_click((_e, cx) => { ask("select", { key: t.key }); cx.notify(); })
         .child(face ? div().size(16).flex_none().rounded_full().overflow_hidden().child(face)
@@ -214,11 +212,9 @@ export const rightTabsMethods = {
         .child(div().flex_1().min_w(0).truncate().text_size(T.sm).when(on, (el) => el.font_medium()).text_color(on ? O.fg : O.mutedFg)
           .child(on && v.kind === "web" && webNow()?.title ? webNow().title : titleOfTab(v)))
         .when(Boolean(t.dot), (el) => el.child(div().size(7).flex_none().rounded_full().bg(O.needs)))
-        .when(on, (el) => el.child(div().id(`rt-x-${i}`).size(18).flex_none().rounded(R.sm).flex().items_center().justify_center()
+        .when(on, (el) => el.child(div().id(`rt-x-${i}`).size(18).flex_none().rounded_full().flex().items_center().justify_center()
           .hover((h) => h.bg(O.hover)).on_click((_e, cx) => { cx.stop_propagation(); ask("close", { key: t.key }); cx.notify(); })
-          .child(svg("mods/workspace-chrome/x.svg").size(11).text_color(O.mutedFg))))
-        .when(on && w > 24, (el) => el.child(div().absolute().left(8).bottom(-5).w(w - 16).h(12)
-          .child(wavyLine(w - 16, O.fg + "d9", { vertical: false, amp: 1.4, period: 10 }) ?? div())));
+          .child(svg("mods/workspace-chrome/x.svg").size(11).text_color(O.mutedFg))));
     };
     const canWide = act && ["chat", "session"].includes(act.view.kind);
     const web = act?.view.kind === "web" ? webNow() : null;
@@ -228,10 +224,13 @@ export const rightTabsMethods = {
     // The address you're on shows in the field until you start typing in it.
     if (web?.url && !this.webAddrTyping && this.webAddr && this.webAddrShown !== web.url) { this.webAddrShown = web.url; this.webAddr.set_value?.(web.url); }
     const appWeb = appMode(act?.view);
-    const tabsRow = h_flex().id("rt-bar").w_full().h(44).flex_none().px(8).gap(4).items_center().border_b(1).border_color(O.border)
-      // + right after the last tab, as ChatGPT has it; the panel's own buttons at the far end.
-      .child(h_flex().id("rt-tabs").flex_1().min_w(0).h_full().gap(2).items_center().overflow_x_scroll().children(st.tabs.map(tab))
-        .child(btn("rt-new", "pipeline-board/icons/plus", "New tab", () => ask("new"))))
+    const tabsRow = h_flex().id("rt-bar").w_full().h(44).flex_none().px(8).gap(4).items_center()
+      // The tabs in one pill, + at its end (as ChatGPT has it); the panel's own buttons outside, at the far end.
+      .child(h_flex().id("rt-tabs").flex_1().min_w(0).h(34).p(3).gap(2).items_center().rounded_full().overflow_x_scroll()
+        .bg(NEUTRAL[800]).border(1).border_color(O.border)
+        .children(st.tabs.map(tab))
+        .child(div().id("rt-new").size(26).flex_none().rounded_full().flex().items_center().justify_center().cursor_pointer()
+          .hover((h) => h.bg(O.hover)).tooltip("New tab").on_click((_e, cx) => { ask("new"); cx.notify(); }).child(icon("pipeline-board/icons/plus"))))
       .when(Boolean(canWide), (el) => el.child(btn("rt-wide", "pipeline-board/icons/expand", "Open in the centre", () => ask("wide"))))
       // A document: just reload, and the address bar if you want to browse from it.
       .when(appWeb, (el) => el.child(btn("rt-doc-reload", "pipeline-board/icons/reload", "Reload", () => run("web.reload", { id: activeWeb() })))
