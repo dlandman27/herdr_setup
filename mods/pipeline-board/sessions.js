@@ -970,20 +970,37 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
     .when(!canSend, (el) => el.bg(O.muted).cursor_default())
     .child(div().child(busy ? "Starting…" : "Send"))
     .child(svg("mods/pipeline-board/icons/arrow-up.svg").size(13).text_color(sendInk));
+  // One line: attach, the text, the terminal and Send in a row. Once the text wraps it gets the box's
+  // whole width, the buttons a row of their own under it (it goes back to one row when it's short again:
+  // shorter than when it wrapped, so it doesn't flip back and forth at the edge).
+  if (view.composeTall && (!typed.includes("\n") && typed.length < (view.composeTallAt ?? 0) * 0.8)) view.composeTall = false;
+  const tall = Boolean(view.composeTall) && !elsewhere;
+  const attachBtn = !elsewhere ? iconBtn("ss-attach", "mods/pipeline-board/icons/paperclip.svg", "Attach images (or paste one)", (cx) => pickImages(view, cx)) : null;
+  const termBtn = term ? iconBtn("ss-term", "mods/workspace-chrome/terminal.svg", "Open its terminal",
+    () => view.openCenter({ key: `sess-${id}`, addr: term.address, role: "assistant", who: s.title }, "terminal")) : null;
+  const field = div().id("ss-field").flex_1().min_w(0).min_h(32).flex().items_center()
+    .on_size_change((size, cx) => { if (!view.composeTall && size.height > 40) { view.composeTall = true; view.composeTallAt = typed.length; cx.notify(); } })
+    .child(elsewhere
+      ? div().py(2).px(4).text_size(T.sm).text_color(O.mutedFg).child("Running in another terminal: /exit it there (or Continue here anyway) to chat here.")
+      : Textarea.new(view.sessReply).w_full().text_size(T.base).text_color(O.fg));
+  const composeRow = tall
+    ? v_flex().id("ss-compose").gap(8).p(10)
+      .child(h_flex().w_full().px(4).child(field))
+      .child(h_flex().w_full().gap(8).items_center()
+        .when(Boolean(attachBtn), (el) => el.child(attachBtn)).child(div().flex_1())
+        .when(Boolean(termBtn), (el) => el.child(termBtn)).when(!elsewhere, (el) => el.child(sendBtn)))
+    : h_flex().id("ss-compose").gap(8).items_end().p(10)
+      .when(Boolean(attachBtn), (el) => el.child(attachBtn))
+      // As tall as the buttons, text centred in it, so one line sits level with them.
+      .child(field)
+      // Its terminal, for what the conversation can't show (a permission prompt, a menu).
+      .when(Boolean(termBtn), (el) => el.child(termBtn))
+      .when(!elsewhere, (el) => el.child(sendBtn));
   const card = v_flex().id("ss-compose-card").flex_none().rounded(R.lg)
     .bg(NEUTRAL[900] + "f2")
     .key_context(matches?.length ? "HiveCmdList" : "HiveCompose")
     .children([cmdMenu, tray].filter(Boolean))
-    .child(h_flex().id("ss-compose").gap(8).items_end().p(10)
-      .when(!elsewhere, (el) => el.child(iconBtn("ss-attach", "mods/pipeline-board/icons/paperclip.svg", "Attach images (or paste one)", (cx) => pickImages(view, cx))))
-      // As tall as the buttons, text centred in it, so one line sits level with them (more lines grow up).
-      .child(div().flex_1().min_w(0).min_h(32).flex().items_center().child(elsewhere
-        ? div().py(2).px(4).text_size(T.sm).text_color(O.mutedFg).child("Running in another terminal: /exit it there (or Continue here anyway) to chat here.")
-        : Textarea.new(view.sessReply).w_full().text_size(T.base).text_color(O.fg)))
-      // Its terminal, for what the conversation can't show (a permission prompt, a menu).
-      .when(Boolean(term), (el) => el.child(iconBtn("ss-term", "mods/workspace-chrome/terminal.svg", "Open its terminal",
-        () => view.openCenter({ key: `sess-${id}`, addr: term.address, role: "assistant", who: s.title }, "terminal"))))
-      .when(!elsewhere, (el) => el.child(sendBtn)));
+    .child(composeRow);
   // Escape (no / menu open): stop the session mid-turn, as Esc does in its terminal; the box keeps focus for the next message.
   const interrupt = (cx) => {
     if (!term) return;
