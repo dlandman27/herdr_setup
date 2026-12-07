@@ -4938,7 +4938,9 @@ export default class PipelineBoard extends View {
     // area can't size to what it holds, so the cards' height is measured (colH) and the list set to it.
     const room = Math.max(120, (this.rowH ?? 0) - 16 - 84); // the lists' row, less its padding
     const fit = this.colH?.[key] != null ? Math.min(room, 40 + this.colH[key] + 8) : null;
-    return v_flex().w(COLUMN_W + 16).flex_none().min_h(0).rounded(R.lg).bg(NEUTRAL[950]).shadow_sm()
+    // Solid and lighter than the page (near-black lists disappeared into a dark backdrop); its cards
+    // a step lighter again.
+    return v_flex().w(COLUMN_W + 16).flex_none().min_h(0).rounded(R.lg).bg(NEUTRAL[800]).border(1).border_color(O.cardEdge).shadow_md()
       .when(list.length > 0, (el) => (fit != null ? el.h(fit) : el.h_full()))
       .child(h_flex().h(40).gap(8).items_center().px(14).flex_none()
         .child(div().size(8).rounded_full().bg(color))
@@ -5098,9 +5100,9 @@ export default class PipelineBoard extends View {
         : tool(`pause-${c.id}`, "❚❚", "Pause its bots now", (cx) => pauseTicket(c.id).then(() => this.reload(cx)))))
       .when(Boolean(chat), (el) => el.child(tool(`chat-${c.id}`, "Chat", "Open this bot's chat", () => this.popChat(this.agentOf(c, chat)))));
 
-    return v_flex().id(`card-${c.id}`).relative().flex_none().px(12).pt(10).pb(10).gap(6).rounded(14).bg(NEUTRAL[800])
+    return v_flex().id(`card-${c.id}`).relative().flex_none().px(12).pt(10).pb(10).gap(6).rounded(14).bg(isLight() ? NEUTRAL[900] : NEUTRAL[700])
       .border(1).border_color(c.you ? "#00000000" : O.cardEdge)
-      .cursor_pointer().hover((s) => s.bg(NEUTRAL[700]))
+      .cursor_pointer().hover((s) => s.bg(isLight() ? NEUTRAL[700] : "#4d4d4d"))
       .on_hover((h, cx) => { if (h ? this.cardHover !== c.id : this.cardHover === c.id) { this.cardHover = h ? c.id : null; cx.notify(); } })
       .on_click(() => this.openTicket(c))
       .when(c.you, (el) => el.on_size_change((size, cx) => {
