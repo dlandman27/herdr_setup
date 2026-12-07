@@ -675,7 +675,6 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
   else if (view.wasWorking[id]) view.doneAt[id] = Date.now();
   view.wasWorking[id] = working || blocked;
   const activity = (working || blocked) && !isSub ? activityOf(tail, blocked) : null;
-  const justDone = !working && !blocked && Date.now() - (view.doneAt[id] || 0) < 4000;
   // A question or permission it's waiting on (pipe-hook records it; the board polls every 5 s): a card in
   // the thread whose buttons press the answer in its terminal. Answered, it leaves the list at once.
   const need = isSub ? null : (shared("pipeline.sessNeeds") ?? []).find((n) => n.id === id && n.kind !== "waiting") ?? null;
@@ -969,7 +968,7 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
           lastMine > 0 && since < 36000 ? dur(since) : null)).when(Boolean(runningBox), (e2) => e2.child(runningBox));
       })
       .when(!working && blocked && !isSub && !need, (el) => el.child(activityRow("waiting", activity.color, activity.label, null)))
-      .when(justDone && !isSub && !need, (el) => el.child(activityRow("done", O.ready, "Done", null))))
+    )
       // The message box is part of the conversation: docked at the bottom of its card, under the thread
       // (only the thread scrolls).
       // (Inset like the thread's text, px 10 + the card's 6, so its edges line up with the messages.)
