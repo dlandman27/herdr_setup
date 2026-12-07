@@ -20,6 +20,8 @@ import { MONO, N as NEUTRAL, O, R, SANS, T } from "./look.js";
 import { loadSessions, openSession, titleOf } from "./sessions.js";
 
 const KEY = "pipeline.rightTabs";
+// The panel header's colour: lighter than the page under it.
+const HEAD_BG = "#ffffff12";
 
 // One key per thing, so opening it again focuses its tab instead of adding another.
 export const tabKey = (v) => {
@@ -225,10 +227,8 @@ export const rightTabsMethods = {
     if (web?.url && !this.webAddrTyping && this.webAddr && this.webAddrShown !== web.url) { this.webAddrShown = web.url; this.webAddr.set_value?.(web.url); }
     const appWeb = appMode(act?.view);
     const tabsRow = h_flex().id("rt-bar").w_full().h(44).flex_none().px(8).gap(4).items_center()
-      // The tabs in one pill, + at its end (as ChatGPT has it); the panel's own buttons outside, at the far end.
-      .child(h_flex().id("rt-tabs").flex_1().min_w(0).h(34).p(3).gap(2).items_center().rounded_full().overflow_x_scroll()
-        // A white wash, so it's lighter than the page whatever is behind it.
-        .bg("#ffffff12").border(1).border_color("#ffffff14")
+      // + right after the last tab (as ChatGPT has it); the panel's own buttons at the far end.
+      .child(h_flex().id("rt-tabs").flex_1().min_w(0).h(34).gap(2).items_center().overflow_x_scroll()
         .children(st.tabs.map(tab))
         .child(div().id("rt-new").size(26).flex_none().rounded_full().flex().items_center().justify_center().cursor_pointer()
           .hover((h) => h.bg(O.hover)).tooltip("New tab").on_click((_e, cx) => { ask("new"); cx.notify(); }).child(icon("pipeline-board/icons/plus"))))
@@ -237,7 +237,8 @@ export const rightTabsMethods = {
       .when(appWeb, (el) => el.child(btn("rt-doc-reload", "pipeline-board/icons/reload", "Reload", () => run("web.reload", { id: activeWeb() })))
         .child(btn("rt-doc-addr", "pipeline-board/icons/globe", "Show the address bar", () => ask("addr"))))
       .child(btn("rt-shut", "workspace-chrome/panel-right", "Hide the panel (]) — tabs stay", () => setShared("pipeline.sideOp", { op: "toggle-right", at: Date.now() })));
-    if (act?.view.kind !== "web" || appWeb) return v_flex().size_full().justify_center().font_family(SANS).child(tabsRow);
+    // The whole header in a white wash, so it's lighter than the page under it.
+    if (act?.view.kind !== "web" || appWeb) return v_flex().size_full().justify_center().bg(HEAD_BG).font_family(SANS).child(tabsRow);
     // A web tab: Back, Forward, Reload, the address (Enter goes there; words search), Open in your browser.
     const addr = h_flex().id("rt-addr").flex_1().min_w(0).h(32).px(10).gap(8).items_center().rounded_full().bg(NEUTRAL[800]).border(1).border_color(O.border)
       .child((() => { const f = favicon(web?.url ?? act.view.url, this.renderCx); return f ? image(f).size(14).flex_none().rounded(R.sm) : icon("pipeline-board/icons/globe"); })())
@@ -249,7 +250,7 @@ export const rightTabsMethods = {
       .child(addr)
       .child(btn("rt-browser", "pipeline-board/icons/expand", "Open in your browser", () => exec("open", [web?.url ?? act.view.url])))
       .when(DOC_RE.test(act.view.url ?? ""), (el) => el.child(btn("rt-addr-off", "workspace-chrome/x", "Hide the address bar", () => ask("addr"))));
-    return v_flex().size_full().pt(2).font_family(SANS).child(tabsRow).child(addrRow);
+    return v_flex().size_full().pt(2).bg(HEAD_BG).font_family(SANS).child(tabsRow).child(addrRow);
   },
 
   // Enter in a web tab's address field: an address goes there, anything else is a search.
