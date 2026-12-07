@@ -22,8 +22,8 @@ export const clock24 = () => shared("pipeline.clock24") !== false;
 const DAYS = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const LONG_DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-// The idle island: the day and date in small caps, then the time, its colon breathing once a second
-// (AM/PM small beside it on a 12-hour clock).
+// The idle island: the day and date in small caps, then the time (a still, quieter colon; AM/PM small
+// beside it on a 12-hour clock).
 function clockFace() {
   const d = new Date(), h24 = clock24(), h = d.getHours();
   const hh = h24 ? String(h).padStart(2, "0") : String(h % 12 || 12), mm = String(d.getMinutes()).padStart(2, "0");
@@ -32,7 +32,7 @@ function clockFace() {
     .child(div().w(1).h(12).bg(O.fg + "1f"))
     .child(h_flex().items_center().font_family(MONO).text_size(T.base).font_semibold().text_color(O.fg)
       .child(div().child(hh))
-      .child(div().loop("opacity", { from: 1, to: 0.15, period: 1000, easing: "ease-in-out" }).child(":"))
+      .child(div().text_color(O.mutedFg).child(":"))
       .child(div().child(mm))
       .when(!h24, (el) => el.child(div().ml(4).font_family(SANS).text_size(10).font_semibold().text_color(O.mutedFg).child(h < 12 ? "AM" : "PM"))));
 }
