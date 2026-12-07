@@ -28,10 +28,10 @@ const clock = (ms) => { const s = Math.ceil(ms / 1000); return `${Math.floor(s /
 // A clock face size px: a faint disc, the hour's 12 ticks and a wedge from 12 o'clock clockwise
 // covering frac of the turn (a ring when `ring`: a disc in the middle leaves room for the time).
 function wedge(S, frac) {
-  const c = S / 2, r = c - 1;
-  if (frac >= 0.999) return PathBuilder.fill().move_to(c, c - r).arc_to(r, r, 0, false, true, c, c + r).arc_to(r, r, 0, false, true, c, c - r).close().build();
-  const a = frac * 2 * Math.PI;
-  return PathBuilder.fill().move_to(c, c).line_to(c, c - r).arc_to(r, r, 0, frac > 0.5, true, c + r * Math.sin(a), c - r * Math.cos(a)).close().build();
+  // (A polygon along the arc rather than arc_to: GPUI's arcs drew with glitches.)
+  const c = S / 2, r = c - 1, n = Math.max(2, Math.ceil(frac * 120)), pts = frac >= 0.999 ? [] : [[c, c]];
+  for (let i = 0; i <= n; i++) { const a = (i / n) * frac * 2 * Math.PI; pts.push([c + r * Math.sin(a), c - r * Math.cos(a)]); }
+  return PathBuilder.fill().add_polygon(pts, true).build();
 }
 const TICKS = new Map();
 function ticks(S) {
