@@ -8,8 +8,8 @@
 // running: ends set; paused: left set; idle: neither.
 
 import { div, svg, PathBuilder } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
-import { shared, setShared, props, notify, playSound } from "herdr";
+import { v_flex, h_flex, HoverCard } from "gpui-base";
+import { shared, setShared, props, notify, playSound, run } from "herdr";
 import { O, T, R, MONO, N as NEUTRAL } from "./look.js";
 import { squiggled } from "./squiggle.js";
 
@@ -140,11 +140,16 @@ export const liveMethods = {
     // little clock running down, its time on hover.
     if (rail) {
       if (idle) return null;
-      return div().id("live-rail").size(46).flex_none().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
-        .tooltip(`${what} · ${clock(left)} left · click to ${running ? "pause" : "resume"}`)
+      // Hovering it shows only the timer (its card, beside the rail), not the whole nav: it shuts the
+      // nav's hover panel and cancels one on its way.
+      const icon = div().id("live-rail").size(46).flex_none().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
         .hover((st) => st.bg(O.fg + "12"))
+        .on_hover((h) => { if (h) run("layout.peek_close"); })
         .on_click((_e, cx) => { this.liveToggle(); cx.notify(); })
         .child(div().opacity(running ? 1 : 0.5).child(clockFace(26, Math.max(0, Math.min(1, left / length(f))), tint)));
+      return HoverCard.new("live-rail-card").anchor("left_center").open_delay(120).close_delay(220)
+        .trigger(icon)
+        .content(div().ml(10).w(250).rounded(R.lg).bg(O.card).shadow_lg().child(this.liveArea(false)));
     }
 
     // Idle: one slim row, like a nav row. Its time opens the picker above it.

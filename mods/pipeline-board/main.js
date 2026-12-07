@@ -1440,7 +1440,9 @@ export default class PipelineBoard extends View {
       .child(div().flex_1().min_h(12))
       // The Live area (the focus timer), just above Settings.
       .children([this.liveArea(true)].filter(Boolean))
+      // (Hovering Settings doesn't slide the whole nav out: it shuts it, and cancels one on its way.)
       .child(this.railHover("left", "nav-settings", "Settings", div().id("nav-settings").size(46).relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
+        .on_hover((h) => { if (h) run("layout.peek_close"); })
         .when(scope === "settings", (el) => el.bg(O.fg + "14").child(wavyOutline(46, 46, O.fg + "d9", { r: 9, inset: 1.5, amp: 1.1, period: 10 })))
         .when(scope !== "settings", (el) => el.hover((st) => st.bg(O.fg + "12")))
         .on_click((_e, cx) => { go("settings", "settings"); cx.notify(); })
@@ -1487,7 +1489,8 @@ export default class PipelineBoard extends View {
           // Hovered open, picking something from the list shuts it.
           .when(peek, (el) => el.on_mouse_up("left", (_e, cx) => { this.peekT = cx.timer.after(120, () => run("layout.peek_close")); })))
         // The Live area (the focus timer), at the bottom.
-        .child(div().flex_none().px(4).pb(10).child(this.liveArea()));
+        // (Not in the rail's hover panel: the rail has its own clock.)
+        .when(props()?.part !== "peek", (el) => el.child(div().flex_none().px(4).pb(10).child(this.liveArea())));
     }
     if (props()?.part === "sidebar" && shared("pipeline.navWide") !== false) setShared("pipeline.navWide", false);
     return v_flex().id("nav").size_full().min_w(220).pl(8).pr(4).pt(10).pb(10).gap(2).overflow_y_scrollbar().text_color(O.fg)
