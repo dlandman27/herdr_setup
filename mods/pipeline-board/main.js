@@ -365,8 +365,9 @@ export default class PipelineBoard extends View {
           const c = await nextCommand();
           if (c === "back" && dash()) { showBoard(); this.dashShown = false; cx.notify(); }
           else if (c === "palette" && dash()) openPalette();
-          else if (c === "sidebar") toggleHive();
-          else if (c === "dock") setShared("pipeline.sideOp", { op: "toggle-right", at: Date.now() });
+          // (Only while the board is hidden: shown, the board hears these too, and two toggles undid each other.)
+          else if (c === "sidebar" && dash()) toggleHive();
+          else if (c === "dock" && dash()) setShared("pipeline.sideOp", { op: "toggle-right", at: Date.now() });
           // ctrl-W: close the top bar's current tab, landing on the one to its left.
           else if (c === "close-tab") { closeCurrent(); cx.notify(); }
         }
