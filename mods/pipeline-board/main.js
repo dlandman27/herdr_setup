@@ -1615,24 +1615,35 @@ export default class PipelineBoard extends View {
     exec("python3", ["-c", py]).catch(() => null);
   }
 
-  // Settings' hover menu: Light / Dark / System, then the Settings page.
+  // Settings' hover menu: Light / Dark / System, then the Settings page. Drawn like the rail's other
+  // hover panels (a card, its title over a rule, nav rows; the pick has the nav's squiggle).
   settingsHover(trigger) {
     const now = this.appearanceNow();
-    const row = (k, l) => h_flex().id(`qa-${k}`).h(32).px(10).gap(8).items_center().rounded(R.md).cursor_pointer()
-      .text_size(T.sm).text_color(now === k ? O.fg : O.fg + "cc").hover((st) => st.bg(O.hover).text_color(O.fg))
-      .on_click((_e, cx) => { cx.stop_propagation(); this.setAppearance(k, cx); })
-      .child(div().flex_1().child(l))
-      .when(now === k, (el) => el.child(div().text_color(O.fg).child("✓")));
+    this.qaSz ??= {};
+    const row = (k, l, icon) => {
+      const on = now === k;
+      const r = h_flex().id(`qa-${k}`).h(30).px(10).gap(8).items_center().rounded(R.md).cursor_pointer()
+        .when(on, (el) => el.bg(O.fg + "14")).when(!on, (el) => el.hover((st) => st.bg(O.fg + "0f")))
+        .on_click((_e, cx) => { cx.stop_propagation(); this.setAppearance(k, cx); })
+        .child(svg(icon).size(14).flex_none().text_color(on ? O.fg : O.fg + "99"))
+        .child(div().flex_1().text_size(T.sm).text_color(on ? O.fg : O.fg + "cc").child(l));
+      return on ? squiggled(r, `qa-${k}`, this.qaSz, O.fg + "b3", { r: 8, inset: 1.5, amp: 1.1, period: 10 }) : r;
+    };
     return HoverCard.new("settings-quick").anchor("left_center").open_delay(200).close_delay(200)
       .trigger(trigger)
-      .content(v_flex().id("settings-quick-menu").ml(10).w(180).p(6).gap(2).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg()
-        .child(div().px(10).pt(4).pb(4).child(ui.label("APPEARANCE")))
-        .child(row("light", "Light")).child(row("dark", "Dark")).child(row("system", "System"))
-        .child(div().h(1).mx(4).my(4).bg(O.border))
-        .child(h_flex().id("qa-open").h(32).px(10).items_center().rounded(R.md).cursor_pointer().text_size(T.sm).text_color(O.fg + "cc")
-          .hover((st) => st.bg(O.hover).text_color(O.fg))
+      .content(v_flex().id("settings-quick-menu").ml(8).w(220).pt(10).pb(6).rounded(R.box).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg().text_color(O.fg)
+        .child(div().px(14).pb(8).text_size(T.sm).font_semibold().child("Appearance"))
+        .child(div().flex_none().h(1).mx(8).mb(6).bg(O.border))
+        .child(v_flex().px(6).gap(2)
+          .child(row("light", "Light", "mods/pipeline-board/icons/sun.svg"))
+          .child(row("dark", "Dark", "mods/pipeline-board/icons/moon.svg"))
+          .child(row("system", "System", "mods/workspace-chrome/monitor.svg")))
+        .child(div().flex_none().h(1).mx(8).my(6).bg(O.border))
+        .child(v_flex().px(6).child(h_flex().id("qa-open").h(30).px(10).gap(8).items_center().rounded(R.md).cursor_pointer()
+          .hover((st) => st.bg(O.fg + "0f"))
           .on_click((_e, cx) => { cx.stop_propagation(); this.go("settings", "settings"); cx.notify(); })
-          .child("All settings…")));
+          .child(svg("mods/workspace-chrome/settings.svg").size(14).flex_none().text_color(O.fg + "99"))
+          .child(div().flex_1().text_size(T.sm).text_color(O.fg + "cc").child("All settings")))));
   }
 
   // What the left panel can show (right-click it): the boards, or a page or chat of the current board.
