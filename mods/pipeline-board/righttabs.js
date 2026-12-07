@@ -249,7 +249,8 @@ export const rightTabsMethods = {
       .child(webBtn("rt-reload", "pipeline-board/icons/reload", web?.loading ? "Loading…" : "Reload", "web.reload"))
       .child(addr)
       .child(btn("rt-browser", "pipeline-board/icons/expand", "Open in your browser", () => exec("open", [web?.url ?? act.view.url])))
-      .when(DOC_RE.test(act.view.url ?? ""), (el) => el.child(btn("rt-addr-off", "workspace-chrome/x", "Hide the address bar", () => ask("addr"))));
+      // Any page's address bar can go (the globe in the tab bar brings it back).
+      .child(btn("rt-addr-off", "workspace-chrome/x", "Hide the address bar", () => ask("addr")));
     return v_flex().size_full().pt(2).bg(HEAD_BG).rounded_t(18).font_family(SANS).child(tabsRow).child(addrRow);
   },
 
