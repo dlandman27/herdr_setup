@@ -678,7 +678,10 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
   const activity = (working || blocked) && !isSub ? activityOf(tail, blocked) : null;
   // A question or permission it's waiting on (pipe-hook records it; the board polls every 5 s): a card in
   // the thread whose buttons press the answer in its terminal. Answered, it leaves the list at once.
-  const need = isSub ? null : (shared("pipeline.sessNeeds") ?? []).find((n) => n.id === id && n.kind !== "waiting") ?? null;
+  // (A plain question at the end of a reply gets no card: it's in the thread, and the box below answers it.
+  // Cards are for what the box can't answer: a choice dialog or a permission prompt.)
+  const need = isSub ? null : (shared("pipeline.sessNeeds") ?? []).find((n) => n.id === id && n.kind !== "waiting"
+    && (n.kind === "permission" || n.dialog || (n.questions ?? []).length > 0)) ?? null;
   const needAddr = liveTerm?.address ?? need?.addr ?? null;
   // The card's picks for this question (a new question starts empty).
   view.qPick ??= {};
