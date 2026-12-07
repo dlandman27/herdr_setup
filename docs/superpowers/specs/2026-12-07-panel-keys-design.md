@@ -15,8 +15,8 @@ as before, and the keys do nothing until pressed.
 | ⌘⌥→ | `pipeline-board.zone-right` | left nav → main page → right panel |
 | ⌘⌥↑ / ⌘⌥↓ | `pipeline-board.zone-up` / `zone-down` | through the current area (below) |
 
-They replace Herdr's `pane.go` / `pane.go` up and down on these keys in the Hive layout only (that layout has no terminal panes
-side by side). At the end of the row a press does nothing. A shut area on the way opens first: ⌘⌥→ into
+They replace Herdr's `pane.go` on these four keys in the Hive layout only (that layout has no terminal
+panes side by side). At the end of the row a press does nothing. A shut area on the way opens first: ⌘⌥→ into
 a closed right panel opens it, ⌘⌥← into a hidden nav shows it.
 
 ⌘⌥↑/↓ in each area (they work while typing, since they carry the modifiers):
@@ -70,5 +70,5 @@ When Herdr isn't the front app no outline shows.
 - `herdr-app check` for the mod; the fork's tests (including the guide naming `web.focus`).
 - By hand: from a chat in the right panel, ⌘⌥← twice reaches the nav (outline moves each time), ↓/Enter
   opens a place, ⌘⌥→ twice lands in the chat with the box focused; ⌘⌥↓ in the panel moves to the next
-tab; with a chat filling the main page ⌘⌥↓ opens the next chat. Same with a web tab (the page scrolls
+  tab; with a chat filling the main page ⌘⌥↓ opens the next chat. Same with a web tab (the page scrolls
   with the arrows) and with the right panel shut.
