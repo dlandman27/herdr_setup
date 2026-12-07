@@ -238,7 +238,7 @@ export const rightTabsMethods = {
         .child(btn("rt-doc-addr", "pipeline-board/icons/globe", "Show the address bar", () => ask("addr"))))
       .child(btn("rt-shut", "workspace-chrome/panel-right", "Hide the panel (]) — tabs stay", () => setShared("pipeline.sideOp", { op: "toggle-right", at: Date.now() })));
     // The whole header in a white wash, so it's lighter than the page under it.
-    if (act?.view.kind !== "web" || appWeb) return v_flex().size_full().justify_center().bg(HEAD_BG).font_family(SANS).child(tabsRow);
+    if (act?.view.kind !== "web" || appWeb) return v_flex().size_full().justify_center().bg(HEAD_BG).rounded_t(18).font_family(SANS).child(tabsRow);
     // A web tab: Back, Forward, Reload, the address (Enter goes there; words search), Open in your browser.
     const addr = h_flex().id("rt-addr").flex_1().min_w(0).h(32).px(10).gap(8).items_center().rounded_full().bg(NEUTRAL[800]).border(1).border_color(O.border)
       .child((() => { const f = favicon(web?.url ?? act.view.url, this.renderCx); return f ? image(f).size(14).flex_none().rounded(R.sm) : icon("pipeline-board/icons/globe"); })())
@@ -250,7 +250,7 @@ export const rightTabsMethods = {
       .child(addr)
       .child(btn("rt-browser", "pipeline-board/icons/expand", "Open in your browser", () => exec("open", [web?.url ?? act.view.url])))
       .when(DOC_RE.test(act.view.url ?? ""), (el) => el.child(btn("rt-addr-off", "workspace-chrome/x", "Hide the address bar", () => ask("addr"))));
-    return v_flex().size_full().pt(2).bg(HEAD_BG).font_family(SANS).child(tabsRow).child(addrRow);
+    return v_flex().size_full().pt(2).bg(HEAD_BG).rounded_t(18).font_family(SANS).child(tabsRow).child(addrRow);
   },
 
   // Enter in a web tab's address field: an address goes there, anything else is a search.
