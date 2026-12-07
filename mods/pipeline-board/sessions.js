@@ -35,8 +35,9 @@ const longest = (t) => Math.max(0, ...String(t ?? "").split("\n").map((l) => l.l
 // closing its tab shows the next one, or the list when none is left.
 
 export function openSession(s) {
-  const open = (shared("pipeline.sessOpen") ?? []).filter((x) => x.id !== s.id);
-  setShared("pipeline.sessOpen", [...open, { id: s.id, title: s.title, active: Boolean(s.active) }].slice(-12));
+  // (One already open keeps its place: the tabs can be dragged into an order.)
+  const all = shared("pipeline.sessOpen") ?? [], me = { id: s.id, title: s.title, active: Boolean(s.active) };
+  setShared("pipeline.sessOpen", all.some((x) => x.id === s.id) ? all.map((x) => (x.id === s.id ? me : x)) : [...all, me].slice(-12));
   setShared("pipeline.sessSel", s.id);
 }
 // Archived chats: out of the Chats list (all but its Archived filter) until unarchived. Shared, so saved.
@@ -453,22 +454,87 @@ export function sessionsPage(view, cx, { mode = "both" } = {}) {
     .when(mode === "detail" || !narrow || Boolean(sel), (el) => el.child(v_flex().flex_1().min_w(0).h_full().child(convo)));
 }
 
-// The open sessions as tabs: All, then each open one (× closes it).
+// The open sessions as tabs: All, then each open one (× closes it). The open ones can be dragged into
+// another order (as the right panel's tabs): the tab floats under the pointer, the others slide out of its
+// way, and letting go glides it into its spot and keeps that order.
+const ST_GAP = 4;
 function tabs(view, id) {
   const open = shared("pipeline.sessOpen") ?? [];
-  const tab = (key, label, on, onClick, close, live) => h_flex().id(`st-${key}`).h(32).max_w(220).pl(12).pr(close ? 6 : 12).gap(6).items_center().rounded(R.md).cursor_pointer()
-    .when(on, (el) => el.bg(NEUTRAL[900] + "f2").border(1).border_color(O.cardEdge)).when(!on, (el) => el.text_color(O.ink + "b3").hover((st) => st.bg(O.ink + "14")))
-    .on_click(() => onClick())
+  const movable = open.filter((x) => !pinned().some((p) => p.id === x.id));
+  const wOf = (k) => view.stW?.[k] ?? 140;
+  const xs = (list) => { const at = {}; let x = 0; for (const t of list) { at[t.id] = x; x += wOf(t.id) + ST_GAP; } return at; };
+  const drag = view.stDrag;
+  let shown = movable;
+  if (drag?.moving) {
+    const me = movable.find((t) => t.id === drag.key), others = movable.filter((t) => t.id !== drag.key);
+    const mid = drag.x + wOf(drag.key) / 2;
+    let x = 0, at = others.length;
+    for (let j = 0; j < others.length; j++) { if (mid < x + wOf(others[j].id) / 2) { at = j; break; } x += wOf(others[j].id) + ST_GAP; }
+    shown = me ? [...others.slice(0, at), me, ...others.slice(at)] : movable;
+    drag.order = shown.map((t) => t.id);
+  }
+  const settle = !drag?.moving ? view.stSettle : null;
+  if (settle) shown = settle.order.map((k) => movable.find((t) => t.id === k)).filter(Boolean);
+  const live = drag?.moving ? drag : settle;
+  const shift = {};
+  if (live) { const from = xs(movable), to = xs(shown); for (const t of movable) shift[t.id] = to[t.id] - from[t.id]; }
+  const drop = (cx) => {
+    const d = view.stDrag;
+    view.stDrag = null;
+    if (!d?.moving) return;
+    view.stDragJust = true;
+    view.stDragT = cx.timer.after(60, () => { view.stDragJust = false; });
+    if (!d.order) return cx.notify();
+    let toX = 0;
+    for (const k of d.order) { if (k === d.key) break; toX += wOf(k) + ST_GAP; }
+    view.stSettle = { key: d.key, order: d.order, fromX: d.x, toX, go: false };
+    const save = () => {
+      view.stSettle = null;
+      const now = shared("pipeline.sessOpen") ?? [], mov = d.order.map((k) => now.find((x) => x.id === k)).filter(Boolean);
+      setShared("pipeline.sessOpen", [...mov, ...now.filter((x) => !d.order.includes(x.id))]);
+    };
+    view.stSettleT = [cx.timer.after(16, (cx) => { if (view.stSettle) view.stSettle.go = true; cx.notify(); }),
+      cx.timer.after(220, (cx) => { save(); cx.notify(); })];
+    cx.notify();
+  };
+  const tab = (key, label, on, onClick, close, live, float = false) => h_flex().id(`st-${key}${float ? "-float" : ""}`).h(32).max_w(220).pl(12).pr(close ? 6 : 12).gap(6).items_center().rounded(R.md).cursor_pointer()
+    .when(on, (el) => el.bg(NEUTRAL[900] + "f2").border(1).border_color(O.cardEdge)).when(!on && !float, (el) => el.text_color(O.ink + "b3").hover((st) => st.bg(O.ink + "14")))
+    .on_click(() => { if (!view.stDragJust) onClick(); })
     .when(Boolean(live), (el) => el.child(div().size(6).flex_none().rounded_full().bg(O.ready)))
-    .child(div().min_w(0).truncate().text_size(T.sm).font_medium().text_color(on ? O.fg : O.ink + "cc").child(label))
+    .child(div().min_w(0).truncate().text_size(T.sm).font_medium().text_color(on || float ? O.fg : O.ink + "cc").child(label))
     .when(Boolean(close), (el) => el.child(div().id(`stx-${key}`).size(18).flex_none().rounded_full().flex().items_center().justify_center()
       .text_color(on ? O.mutedFg : O.ink + "99").hover((st) => st.bg(O.hover).text_color(O.fg))
       .on_click((_e, cx) => { cx.stop_propagation(); close(); cx.notify(); })
       .child(svg("mods/workspace-chrome/x.svg").size(10))));
+  // An open one: measured (for the drag), picked up by a press and 5px of movement.
+  const openTab = (x, float = false) => {
+    const held = Boolean(live) && live.key === x.id;
+    if (held && !float) return div().id(`st-gap-${x.id}`).flex_none().w(wOf(x.id)).h(32);
+    let el = tab(x.id, x.title, id === x.id, () => setShared("pipeline.sessSel", x.id), () => closeSession(x.id), x.active, float)
+      .on_mouse_down("left", (e) => { view.stDrag = { key: x.id, x0: e.position.x, left: xs(movable)[x.id] ?? 0, moving: false }; })
+      .on_mouse_up("left", (_e, cx) => drop(cx));
+    if (float) return el.absolute().top(0).left(drag?.moving ? drag.x : settle.go ? settle.toX : settle.fromX)
+      .when(Boolean(settle), (e2) => e2.transition("left", { duration: 180, easing: "ease-out" }))
+      .w(wOf(x.id)).flex_none().bg(NEUTRAL[700]).border(1).border_color("#ffffff26").shadow_lg().hover((h) => h.bg(NEUTRAL[700]));
+    el = el.relative().on_size_change((size, cx) => { if (!held && Math.abs(wOf(x.id) - size.width) > 0.5) { (view.stW ??= {})[x.id] = size.width; cx.notify(); } });
+    return live ? el.left(shift[x.id] ?? 0).transition("left", { duration: 160, easing: "ease-out" }) : el;
+  };
+  const floating = live && movable.find((t) => t.id === live.key);
   return h_flex().id("st-strip").flex_none().gap(4).items_center().overflow_x_scroll()
+    // A drag follows the pointer anywhere on the strip; letting go anywhere on it ends it.
+    .on_mouse_move((e, cx) => {
+      const d = view.stDrag;
+      if (!d || (!d.moving && Math.abs(e.position.x - d.x0) < 5)) return;
+      d.moving = true;
+      d.x = d.left + (e.position.x - d.x0);
+      cx.notify();
+    })
+    .on_mouse_up("left", (_e, cx) => drop(cx))
     .child(tab("all", "All sessions", !id, () => setShared("pipeline.sessSel", null), null, false))
     .children(pinned().map((x) => tab(`p-${x.id}`, `📌 ${x.title}`, id === x.id, () => setShared("pipeline.sessSel", x.id), null, (open.find((o) => o.id === x.id) ?? {}).active)))
-    .children(open.filter((x) => !pinned().some((p) => p.id === x.id)).map((x) => tab(x.id, x.title, id === x.id, () => setShared("pipeline.sessSel", x.id), () => closeSession(x.id), x.active)));
+    .child(h_flex().id("st-open").relative().gap(ST_GAP).items_center()
+      .children(movable.map((x) => openTab(x)))
+      .when(Boolean(floating), (el) => el.child(openTab(floating, true))));
 }
 
 // A session's subagents (desk subagents), loaded once per session and every 10 s while one runs.
