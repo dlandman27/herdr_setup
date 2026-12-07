@@ -1439,7 +1439,7 @@ export default class PipelineBoard extends View {
       // Settings, at the bottom of the rail too.
       .child(div().flex_1().min_h(12))
       // The Live area (the focus timer), just above Settings.
-      .child(this.liveArea(true))
+      .children([this.liveArea(true)].filter(Boolean))
       .child(this.railHover("left", "nav-settings", "Settings", div().id("nav-settings").size(46).relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
         .when(scope === "settings", (el) => el.bg(O.fg + "14").child(wavyOutline(46, 46, O.fg + "d9", { r: 9, inset: 1.5, amp: 1.1, period: 10 })))
         .when(scope !== "settings", (el) => el.hover((st) => st.bg(O.fg + "12")))

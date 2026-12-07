@@ -136,14 +136,15 @@ export const liveMethods = {
       .on_click((_e, cx) => { cx.stop_propagation(); onClick(); cx.notify(); })
       .child(svg(`${ICON}/${icon}.svg`).size(13).text_color(O.fg + "cc"));
 
+    // The collapsed rail: nothing while idle (start it from the open nav); while it runs, only the
+    // little clock running down, its time on hover.
     if (rail) {
-      return div().id("live-rail").size(46).flex_none().relative().rounded(R.md).flex().flex_col().items_center().justify_center().gap(2).cursor_pointer()
-        .tooltip(idle ? `Start focus (${prefs().focus} min)` : `${what} · ${clock(left)} left · click to ${running ? "pause" : "resume"}`)
-        .when(!idle, (el) => el.bg(tint + "1f"))
+      if (idle) return null;
+      return div().id("live-rail").size(46).flex_none().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
+        .tooltip(`${what} · ${clock(left)} left · click to ${running ? "pause" : "resume"}`)
         .hover((st) => st.bg(O.fg + "12"))
         .on_click((_e, cx) => { this.liveToggle(); cx.notify(); })
-        .child(svg(`${ICON}/timer.svg`).size(idle ? 18 : 13).text_color(idle ? O.fg + "b3" : tint))
-        .when(!idle, (el) => el.child(div().font_family(MONO).text_size(10).text_color(running ? O.fg : O.mutedFg).child(clock(left))));
+        .child(div().opacity(running ? 1 : 0.5).child(clockFace(26, Math.max(0, Math.min(1, left / length(f))), tint)));
     }
 
     // Idle: one slim row, like a nav row. Its time opens the picker above it.
