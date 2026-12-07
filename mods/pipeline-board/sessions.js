@@ -1048,7 +1048,7 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
     cx.notify();
   };
   const composer = isSub ? null : ["up", "down", "tab", "escape"].reduce((el, k) => el.on_action(`hive_cmd_${k}`, (_e, cx) => cmdKey(k, cx)),
-    squiggled(card, "compose", view.bubSz, focused ? EMBER + "8c" : TOOLS + "66",
+    squiggled(card, "compose", view.bubSz, focused ? O.fg + "b3" : TOOLS + "66",
       { r: 14, amp: 1, period: 16, width: 1.5 })).on_action("hive_interrupt", (_e, cx) => (runningBox ? background(cx) : interrupt(cx)));
   // What's running (the whole command or task): Esc sends it to the background (or the button); Stop stops the turn.
   const keyBtn = (bid, keys, word, onClick) => h_flex().id(bid).h(22).px(8).gap(5).items_center().rounded(R.md).cursor_pointer()
