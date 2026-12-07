@@ -210,16 +210,25 @@ export const rightTabsMethods = {
       shown = me ? [...others.slice(0, at), me, ...others.slice(at)] : st.tabs;
       drag.order = shown.map((t) => t.key);
     }
+    // While dragging, the row keeps its own order and each tab slides (an animated offset) from its own
+    // spot to its spot in the new order; letting go saves the order (no animation then: nothing moves).
+    const xs = (list) => { const at = {}; let x = 0; for (const t of list) { at[t.key] = x; x += wOf(t.key) + GAP; } return at; };
+    const shift = {};
+    if (drag?.moving) {
+      const from = xs(st.tabs), to = xs(shown);
+      for (const t of st.tabs) shift[t.key] = to[t.key] - from[t.key];
+    }
     // `float`: the dragged tab itself, drawn last (so over the others), solid, where the pointer has it;
     // its place in the row is an empty gap of its width.
     const tab = (t, float = false) => {
       const on = t.key === st.active, v = t.view, i = st.tabs.indexOf(t), held = drag?.moving && drag.key === t.key;
       if (held && !float) return div().id(`rt-gap-${t.key}`).flex_none().w(wOf(t.key)).h_full();
+      const slide = (el) => (drag?.moving && !float ? el.left(shift[t.key] ?? 0).transition("left", { duration: 160, easing: "ease-out" }) : el);
       const face = (v.kind === "chat" || v.kind === "terminal") && v.agent ? this.face?.(v.agent, 16) : null;
       const fav = v.kind === "web" ? favicon(on && webNow()?.url ? webNow().url : v.url, this.renderCx) : null;
       // A segment of the pill: the one you're on a raised pill of its own, the rest muted until hovered.
       // (⌃n is in its tooltip.)
-      return h_flex().id(`rt-${t.key}`).relative().h_full().flex_1().min_w(56).max_w(220).px(12).gap(8).items_center().rounded_full().cursor_pointer()
+      return slide(h_flex().id(`rt-${t.key}`).relative().h_full().flex_1().min_w(56).max_w(220).px(12).gap(8).items_center().rounded_full().cursor_pointer()
         .tooltip(i < 9 ? `${titleOfTab(v)} · ⌃${i + 1}` : titleOfTab(v))
         .when(on, (el) => el.bg("#ffffff1f").border(1).border_color("#ffffff1a").shadow_sm())
         .when(!on, (el) => el.hover((h) => h.bg(O.hover)))
@@ -239,7 +248,7 @@ export const rightTabsMethods = {
         .when(Boolean(t.dot), (el) => el.child(div().size(7).flex_none().rounded_full().bg(O.needs)))
         .when(!held && (on || this.rtHover === t.key), (el) => el.child(div().id(`rt-x-${t.key}`).size(18).flex_none().rounded_full().flex().items_center().justify_center()
           .hover((h) => h.bg(O.hover)).on_click((_e, cx) => { cx.stop_propagation(); ask("close", { key: t.key }); cx.notify(); })
-          .child(svg("mods/workspace-chrome/x.svg").size(11).text_color(O.mutedFg))));
+          .child(svg("mods/workspace-chrome/x.svg").size(11).text_color(O.mutedFg)))));
     };
     const canWide = act && ["chat", "session"].includes(act.view.kind);
     const web = act?.view.kind === "web" ? webNow() : null;
@@ -261,7 +270,7 @@ export const rightTabsMethods = {
       .on_mouse_up("left", (_e, cx) => this.rtDrop(cx))
       // + right after the last tab (as ChatGPT has it); the panel's own buttons at the far end.
       .child(h_flex().id("rt-tabs").relative().flex_1().min_w(0).h(34).gap(2).items_center().overflow_x_scroll()
-        .children(shown.map((t) => tab(t)))
+        .children(st.tabs.map((t) => tab(t)))
         .child(div().id("rt-new").size(26).flex_none().rounded_full().flex().items_center().justify_center().cursor_pointer()
           .hover((h) => h.bg(O.hover)).tooltip("New tab").on_click((_e, cx) => { ask("new"); cx.notify(); }).child(icon("pipeline-board/icons/plus")))
         .when(Boolean(drag?.moving && st.tabs.some((t) => t.key === drag.key)), (el) => el.child(tab(st.tabs.find((t) => t.key === drag.key), true))))
