@@ -11,6 +11,7 @@ import { DESK, HSEND } from "./home.js";
 import { markdown } from "./md.js";
 import { wavyOutline, squiggled, railed, squiggleDots } from "./squiggle.js";
 import { activityOf, activityRow, questionCard } from "./activity.js";
+import { favicon } from "./righttabs.js"; // (a cycle, but only used while drawing)
 
 function ago(iso) {
   if (!iso) return "";
@@ -965,7 +966,7 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
         const word = VERBS[(hashOf(id) + Math.floor(Date.now() / 4000)) % VERBS.length][0];
         // The animation and label follow what it's doing; thinking keeps the squiggly dots and a working word.
         return el.child(activityRow(activity?.kind ?? "thinking", activity?.color ?? MORE, activity?.label ?? `${word}…`,
-          lastMine > 0 && since < 36000 ? dur(since) : null)).when(Boolean(runningBox), (e2) => e2.child(runningBox));
+          lastMine > 0 && since < 36000 ? dur(since) : null, activity?.site ? favicon(`https://${activity.site}`, cx) : null)).when(Boolean(runningBox), (e2) => e2.child(runningBox));
       })
       .when(!working && blocked && !isSub && !need, (el) => el.child(activityRow("waiting", activity.color, activity.label, null)))
     )

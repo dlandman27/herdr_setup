@@ -66,7 +66,7 @@ const webNow = () => { const id = activeWeb(); return id ? shared(`herdr.web.${i
 // A site's icon (from Google's favicon service, saved under the mod: image() only draws local files).
 // Null until it's here, and for local addresses.
 const icons = {};
-function favicon(url, cx) {
+export function favicon(url, cx) {
   const host = hostOf(url).toLowerCase();
   if (!/^https?:/i.test(url ?? "") || /^(localhost|127\.|0\.0\.0\.0|\[)/.test(host) || !/\./.test(host)) return null;
   const file = `fav-${host.replace(/[^\w.-]/g, "_")}.png`;

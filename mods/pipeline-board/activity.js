@@ -1,7 +1,7 @@
 // What a chat's agent is doing right now, and a small squiggle animation for each kind of work (shown
 // under the thread while it works). Every animation is a few fixed shapes moved by looping motion
 // (left, width, opacity, spin), so nothing is redrawn per frame: a render has 50ms in all.
-import { div, svg } from "gpui-kit";
+import { div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { O, T, R, SQ, MONO } from "./look.js";
 import * as ui from "./ui.js";
@@ -16,6 +16,17 @@ const EDITS = new Set(["Edit", "MultiEdit", "Write", "NotebookEdit"]);
 const RUNS = new Set(["Bash", "BashOutput", "KillShell", "Monitor"]);
 const DELEGATES = new Set(["Agent", "Task", "SendMessage", "Workflow"]);
 const ASKS = new Set(["AskUserQuestion", "ExitPlanMode"]);
+
+// An MCP server's site, for its icon beside "Using …" (lower-case name, spaces dropped). Others: <name>.com.
+const SITES = { notion: "notion.so", linear: "linear.app", slack: "slack.com", github: "github.com", figma: "figma.com",
+  gmail: "mail.google.com", googlecalendar: "calendar.google.com", googledrive: "drive.google.com", googledocs: "docs.google.com",
+  googlesheets: "sheets.google.com", googleslides: "slides.google.com", granola: "granola.ai", amplitude: "amplitude.com",
+  datadog: "datadoghq.com", datadog2: "datadoghq.com", sentry: "sentry.io", vercel: "vercel.com", atlassian: "atlassian.com",
+  asana: "asana.com", hubspot: "hubspot.com", intercom: "intercom.com", context7: "context7.com", devinmcp: "devin.ai",
+  canva: "canva.com", box: "box.com", dropbox: "dropbox.com", pagerduty: "pagerduty.com", postman: "postman.com",
+  ramp: "ramp.com", mobbin: "mobbin.com", maze: "maze.co", monday: "monday.com", mondaycom: "monday.com",
+  mongodbatlas: "mongodb.com", claudedocs: "claude.ai", claudedata: "claude.ai", meetings: "claude.ai", blender: "blender.org" };
+const siteOf = (server) => { const k = server.toLowerCase().replace(/[^a-z0-9]/g, ""); return SITES[k] ?? (/^[a-z0-9]+$/.test(k) ? `${k}.com` : null); };
 
 const base = (p) => String(p ?? "").trim().split(/[\\/]/).filter(Boolean).pop() ?? "";
 const clip = (s, n = 48) => { s = String(s ?? "").replace(/\s+/g, " ").trim(); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
@@ -40,7 +51,7 @@ export function activityOf(tail, blocked) {
   if (DELEGATES.has(name)) return { kind: "delegating", label: what ? `Delegating · ${clip(what, 40)}` : "Delegating", color: O.gold, detail: what };
   if (name.startsWith("mcp__")) {
     const server = name.split("__")[1]?.replace(/^claude_ai_/, "").replace(/^plugin_([^_]+)_.*$/, "$1").replace(/_/g, " ") ?? "";
-    return { kind: "reading", label: `Using ${server.charAt(0).toUpperCase() + server.slice(1)}`, color: SQ.more };
+    return { kind: "reading", label: `Using ${server.charAt(0).toUpperCase() + server.slice(1)}`, color: SQ.more, site: siteOf(server) };
   }
   if (name === "TodoWrite") return { kind: "thinking", label: "Planning", color: SQ.more };
   if (name === "Skill") return { kind: "delegating", label: what ? `Using the ${clip(what, 32)} skill` : "Using a skill", color: O.gold };
@@ -92,9 +103,11 @@ export function activityMark(kind, color) {
 }
 
 // The row under the thread: the animation, what it's doing, and how long since your message.
-export function activityRow(act, color, label, since) {
+// `icon`: a local image (an MCP app's icon) shown before the label.
+export function activityRow(act, color, label, since, icon = null) {
   return h_flex().id("tm-working").pl(2).pt(2).gap(8).items_center()
     .child(activityMark(act, color))
+    .when(Boolean(icon), (el) => el.child(image(icon).size(14).flex_none().rounded(R.sm)))
     .child(div().min_w(0).truncate().text_size(T.sm).italic().text_color(color).child(label))
     .when(Boolean(since), (el) => el.child(div().flex_none().text_size(T.xs).text_color(O.passive).child(since)));
 }
