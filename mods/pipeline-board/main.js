@@ -816,17 +816,19 @@ export default class PipelineBoard extends View {
     }
     this.wasLight = light;
     // Side panel headers and menus: an error is written out in full (their strip is too short to show it).
+    let out;
     if (props()?.chatBar || props()?.paneBar || props()?.docked || props()?.panelMenu) {
-      try { return this.renderView(cx); } catch (e) {
+      try { out = this.renderView(cx); } catch (e) {
         return div().size_full().px(12).flex().items_center().text_size(T.xs).text_color(O.failed).child(String(e?.message ?? e).slice(0, 120));
       }
     }
     this.zoneTake();
-    const out = this.renderView(cx);
+    out ??= this.renderView(cx);
     // The nav and the main page hold the remote's focus handle (and the nav its ↑/↓/Enter).
     // A click into an area selects it (the remote's next arrow goes from there).
+    // (The right panel: its tab bar, and what's under it unless that's a web page, which draws itself.)
     const area = props()?.part === "sidebar" ? "nav" : props()?.part === "main" ? "main" : props()?.side === "right" ? "right" : null;
-    const clicked = area && out?.on_mouse_down ? out.on_mouse_down("left", () => this.zoneClick(area)) : out;
+    const clicked = this.zoneGlow(area && out?.on_mouse_down ? out.on_mouse_down("left", () => this.zoneClick(area)) : out, area);
     return this.zoneFocus && clicked?.track_focus ? clicked.track_focus(this.zoneFocus).on_key_down((e, cx) => this.navKeyDown(e, cx)) : clicked;
   }
 

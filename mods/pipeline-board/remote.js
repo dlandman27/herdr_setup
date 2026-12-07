@@ -4,15 +4,14 @@
 // The copy hearing the key (the main board, or the drag strip while the board is hidden) sets shared
 // "pipeline.zone"; each copy, drawing, takes the keyboard when that's newer than what it last took.
 import { run, shared, setShared, props } from "herdr";
+import { div } from "gpui-kit";
 import { editLayout, hiveHidden, toggleHive } from "./main.js";
 import { rightTabs, activeWeb } from "./righttabs.js";
 import { openSession, archived } from "./sessions.js";
 
 const ZONES = ["nav", "main", "right"];
-// The frame each area's outline goes on, and what it has when not outlined.
-const FRAMES = { nav: ["hive-card", null], main: ["work-stack", null], right: ["dock-card", { width: 1, color: "#ffffff0a" }] };
-// A thin gold edge that dims and goes: [ms after the key, colour] (null: back to its own).
-const STEPS = [[0, "#f2b33d8c"], [600, "#f2b33d40"], [1100, null]];
+// How long the outline stays before it fades (over 500 ms).
+const GLOW_MS = 700;
 
 export const zoneNow = () => shared("pipeline.zone")?.zone ?? "main";
 
@@ -46,20 +45,42 @@ export const remoteMethods = {
     this.zoneBorder(now);
   },
 
-  // The area's frame outlined in gold, then dimmed and cleared (STEPS); the next key starts it again.
+  // The area lights up: each copy drawing it lays a thin gold outline over itself (zoneGlow), which fades.
+  // (Not the layout's border: that takes room, so the page moved, and every change rebuilt the views.)
   zoneBorder(zone) {
-    const set = (lit, color) => editLayout((tree) => {
+    setShared("pipeline.zoneLit", { zone, at: Date.now() });
+  },
+
+  // (Once, by the board: the gold borders an older remote put in the layout come out.)
+  zoneCleanup() {
+    if (this.zoneCleaned || props()?.part !== "main") return;
+    this.zoneCleaned = true;
+    editLayout((tree) => {
       const find = (n, id) => (n?.id === id ? n : (n?.children ?? []).map((c) => find(c, id)).find(Boolean) ?? null);
-      for (const [z, [id, own]] of Object.entries(FRAMES)) {
+      let changed = false;
+      for (const id of ["hive-card", "work-stack", "dock-card"]) {
         const n = find(tree, id);
-        if (!n) continue;
-        if (lit === z) { n.border = { width: 1, color }; n.radius ??= 18; }
-        else if (own) n.border = own;
-        else delete n.border;
+        if (!String(n?.border?.color ?? "").startsWith("#f2b33d")) continue;
+        if (id === "dock-card") n.border = { width: 1, color: "#ffffff0a" }; else delete n.border;
+        changed = true;
       }
+      return changed ? undefined : false;
     }).catch(() => null);
-    set(zone, STEPS[0][1]);
-    this.zoneLitT = STEPS.slice(1).map(([ms, color]) => this.renderCx?.timer.after(ms, () => set(color ? zone : null, color)));
+  },
+
+  // This copy's outline, when the lit area is the one it draws: over `el`, taking no room; fades out.
+  zoneGlow(el, area) {
+    const lit = shared("pipeline.zoneLit");
+    if (!lit || lit.zone !== area || !el?.child) return el;
+    const age = Date.now() - lit.at;
+    if (age > GLOW_MS + 600) return el;
+    if (this.glowAt !== lit.at) {
+      this.glowAt = lit.at;
+      this.glowT = [this.renderCx?.timer.after(GLOW_MS, (cx) => cx.notify()), this.renderCx?.timer.after(GLOW_MS + 650, (cx) => cx.notify())];
+    }
+    const on = age < GLOW_MS;
+    return el.relative().child(div().absolute().top(0).left(0).size_full().rounded(18).border(1).border_color("#f2b33d")
+      .opacity(on ? 0.7 : 0).transition("opacity", { duration: 500, easing: "ease-out" }));
   },
 
   // The nav's keyboard row (the sidebar copy): `this.navRows` ([{ id, go }], built by sidebar()), `this.navCur`
@@ -99,6 +120,7 @@ export const remoteMethods = {
 
   // Each copy, drawing: take the keyboard if the zone moved to the area this copy draws.
   zoneTake() {
+    this.zoneCleanup();
     const z = shared("pipeline.zone");
     if (!z || z.at <= (this.zoneAt ?? this.bornAt ?? 0)) return;
     this.zoneAt = z.at;
