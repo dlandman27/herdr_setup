@@ -470,7 +470,7 @@ function emptyChats(view, cx, card, folders, recent) {
   // The folders to pick from, under the box while the chip is open; the pick is the new default.
   const menu = view.cwdMenu && h_flex().id("nc-cwds").w_full().flex_wrap().gap(6)
     .children(picks.map((p, i) => h_flex().id(`nc-cwd-${i}`).h(28).px(10).gap(6).items_center().rounded_full().cursor_pointer()
-      .border(1).border_color(p === cwd ? accent + "99" : O.cardEdge).bg(p === cwd ? accent + "1f" : "transparent").hover((st) => st.bg(O.fg + "14"))
+      .border(1).border_color(p === cwd ? accent + "99" : O.cardEdge).bg(p === cwd ? accent + "1f" : "#00000000").hover((st) => st.bg(O.fg + "14"))
       .on_click((_e, cx) => { setShared("pipeline.chatCwd", p); view.cwdMenu = false; cx.notify(); })
       .child(svg("mods/workspace-chrome/folder.svg").size(12).text_color(p === cwd ? accent : O.mutedFg))
       .child(div().text_size(T.sm).text_color(O.fg).child(folder(p) || "~"))));
