@@ -436,7 +436,10 @@ export default class PipelineBoard extends View {
     // One copy does the pipeline's chores (waking queens, quieting bots, notifications, starting
     // queens) and shares the sidebar's data: the sidebar when the layout has one (always shown, so
     // always started), else this board. The board beside it only reads and draws.
-    this.owner = props()?.part !== "main" && props()?.part !== "pane" && props()?.part !== "island";
+    // Only the sidebar (or a board with no part, in a layout without one): every other copy that
+    // gets here (a panel chat, a drag strip, peek, a new tab, a code tab...) would ring the bell
+    // again from its own localStorage.
+    this.owner = props()?.part === "sidebar" || props()?.part == null;
     // A pane shows one page of one board, set by its props (below); its navigation stays inside it.
     this.bornAt = Date.now();
     // A reload: a shared change redraws every copy (a light copy otherwise waits for its next event).

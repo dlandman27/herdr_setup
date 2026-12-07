@@ -35,8 +35,9 @@ export function activityOf(tail, blocked) {
   }
   if (EDITS.has(name)) return { kind: "editing", label: `Editing ${clip(base(what), 40)}`.trim(), color: SQ.move };
   // (The transcript keeps a command's description, "Install the fix", when it has one: shown as is.)
-  if (RUNS.has(name)) return { kind: "running", label: what ? clip(what, 56) : "Running a command", color: O.ready };
-  if (DELEGATES.has(name)) return { kind: "delegating", label: what ? `Delegating · ${clip(what, 40)}` : "Delegating", color: O.gold };
+  // (`detail`: the whole command or task, shown under the row with ⌃B / Esc.)
+  if (RUNS.has(name)) return { kind: "running", label: what ? clip(what, 56) : "Running a command", color: O.ready, detail: what };
+  if (DELEGATES.has(name)) return { kind: "delegating", label: what ? `Delegating · ${clip(what, 40)}` : "Delegating", color: O.gold, detail: what };
   if (name.startsWith("mcp__")) {
     const server = name.split("__")[1]?.replace(/^claude_ai_/, "").replace(/^plugin_([^_]+)_.*$/, "$1").replace(/_/g, " ") ?? "";
     return { kind: "reading", label: `Using ${server.charAt(0).toUpperCase() + server.slice(1)}`, color: SQ.more };

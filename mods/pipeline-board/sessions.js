@@ -614,7 +614,7 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
       .child(div().id("ss-to-parent").text_color(O.working).cursor_pointer().hover((st) => st.text_color(O.fg))
         .on_click(() => { const p = (view.sessions ?? []).find((x) => x.id === id.split("/")[0]); openSession(p ?? { id: id.split("/")[0], title: "Parent session" }); })
         .child("↑ Parent session"))
-    : subs.length ? v_flex().id("ss-subs").flex_none().px(8).py(6).gap(4).border_b(1).border_color(O.border)
+    : subs.some((x) => x.active) ? v_flex().id("ss-subs").flex_none().px(8).py(6).gap(4).border_b(1).border_color(O.border)
       .child(h_flex().child(squiggled(h_flex().id("ss-subs-h").h(26).px(12).gap(8).items_center().rounded_full().cursor_pointer().bg(NAV + "14")
         .text_size(T.sm).text_color(NAV).hover((st) => st.bg(NAV + "2b"))
         .on_click((_e, cx) => { view.subsOpen = !subOpen; cx.notify(); })
@@ -913,9 +913,24 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
     exec("hc", ["keys", term.address, "esc"]).then(() => { view.trFast = Date.now(); }).catch(() => null);
     cx.notify();
   };
+  // A command or agent running: it goes to the background (Ctrl+B in its terminal; ⌘B is taken here).
+  const background = (cx) => {
+    if (!term) return;
+    exec("hc", ["keys", term.address, "ctrl+b"]).then(() => { view.trFast = Date.now(); }).catch(() => null);
+    cx.notify();
+  };
   const composer = isSub ? null : ["up", "down", "tab", "escape"].reduce((el, k) => el.on_action(`hive_cmd_${k}`, (_e, cx) => cmdKey(k, cx)),
     squiggled(card, "compose", view.bubSz, focused ? EMBER + "8c" : TOOLS + "66",
-      { r: 14, amp: 1, period: 16, width: 1.5 })).on_action("hive_interrupt", (_e, cx) => interrupt(cx));
+      { r: 14, amp: 1, period: 16, width: 1.5 })).on_action("hive_interrupt", (_e, cx) => (runningBox ? background(cx) : interrupt(cx)));
+  // What's running (the whole command or task): Esc sends it to the background (or the button); Stop stops the turn.
+  const keyBtn = (bid, keys, word, onClick) => h_flex().id(bid).h(22).px(8).gap(5).items_center().rounded(R.md).cursor_pointer()
+    .bg(O.muted).text_size(T.xs).text_color(O.mutedFg).hover((st) => st.bg(O.hover).text_color(O.fg))
+    .on_click((_e, cx) => onClick(cx))
+    .child(div().font_family(MONO).text_color(O.fg).child(keys)).child(div().child(word));
+  const runningBox = working && term && activity?.detail && ["running", "delegating"].includes(activity.kind)
+    ? v_flex().id("ss-running").gap(6).ml(52).child(div().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(activity.detail))
+      .child(h_flex().gap(6).child(keyBtn("ss-bg", "Esc", "Background", background)).child(keyBtn("ss-stop", "■", "Stop", interrupt)))
+    : null;
   return v_flex().flex_1().min_h(0).when(!pane && !inbox, (el) => el.px(view.narrow?.() ? 12 : 20).pt(8).pb(16)).when(pane, (el) => el.p(8)).gap(12)
     .when(!pane && !inbox, (el) => el.child(tabs(view, id)))
     // The rounded frame keeps a 6px inset the scrolling content never enters (Herdr clips to
@@ -951,7 +966,7 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
         const word = VERBS[(hashOf(id) + Math.floor(Date.now() / 4000)) % VERBS.length][0];
         // The animation and label follow what it's doing; thinking keeps the squiggly dots and a working word.
         return el.child(activityRow(activity?.kind ?? "thinking", activity?.color ?? MORE, activity?.label ?? `${word}…`,
-          lastMine > 0 && since < 36000 ? dur(since) : null));
+          lastMine > 0 && since < 36000 ? dur(since) : null)).when(Boolean(runningBox), (e2) => e2.child(runningBox));
       })
       .when(!working && blocked && !isSub && !need, (el) => el.child(activityRow("waiting", activity.color, activity.label, null)))
       .when(justDone && !isSub && !need, (el) => el.child(activityRow("done", O.ready, "Done", null))))
