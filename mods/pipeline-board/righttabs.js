@@ -198,19 +198,39 @@ export const rightTabsMethods = {
     const btn = (id, path, tip, onClick) => div().id(id).size(28).flex_none().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
       .hover((h) => h.bg(O.hover)).tooltip(tip).on_click((_e, cx) => { onClick(); cx.notify(); }).child(icon(path));
     // Tabs share the bar: each shrinks (to 56px) rather than running off the end.
+    const drag = this.rtDrag;
+    // Where a dragged tab will land: a bar at this tab's left (or right) edge.
+    const dropAt = (key, after) => (drag?.moving && drag.over === key && drag.after === after && drag.key !== key
+      ? div().absolute().top(6).bottom(6).w(2).rounded_full().bg(O.fg + "cc").when(after, (el) => el.right(-2)).when(!after, (el) => el.left(-2)) : null);
     const tab = (t, i) => {
       const on = t.key === st.active, v = t.view;
       const face = (v.kind === "chat" || v.kind === "terminal") && v.agent ? this.face?.(v.agent, 16) : null;
       const fav = v.kind === "web" ? favicon(on && webNow()?.url ? webNow().url : v.url, this.renderCx) : null;
       // A segment of the pill: the one you're on a raised pill of its own, the rest muted until hovered.
       // (⌃n is in its tooltip.)
-      return h_flex().id(`rt-${i}`).h_full().flex_1().min_w(56).max_w(220).px(12).gap(8).items_center().rounded_full().cursor_pointer()
+      return h_flex().id(`rt-${i}`).relative().h_full().flex_1().min_w(56).max_w(220).px(12).gap(8).items_center().rounded_full().cursor_pointer()
         .tooltip(i < 9 ? `${titleOfTab(v)} · ⌃${i + 1}` : titleOfTab(v))
         .when(on, (el) => el.bg("#ffffff1f").border(1).border_color("#ffffff1a").shadow_sm())
         .when(!on, (el) => el.hover((h) => h.bg(O.hover)))
         // × on the one you're on, and on any you point at.
         .on_hover((over, cx) => { if (over) this.rtHover = t.key; else if (this.rtHover === t.key) this.rtHover = null; cx.notify(); })
-        .on_click((_e, cx) => { ask("select", { key: t.key }); cx.notify(); })
+        // Dragging: a press arms it, 5px of movement picks it up; the tab under the pointer shows a line
+        // where it will land, and letting go there moves it.
+        .on_mouse_down("left", (e) => { this.rtDrag = { key: t.key, x0: e.position.x, moving: false, over: null, after: false }; })
+        .on_mouse_move((e, cx) => {
+          const d = this.rtDrag;
+          if (!d) return;
+          if (!d.moving && Math.abs(e.position.x - d.x0) < 5) return;
+          const after = (e.local_position?.x ?? 0) > (e.bounds?.width ?? 0) / 2;
+          if (d.moving && d.over === t.key && d.after === after) return;
+          d.moving = true; d.over = t.key; d.after = after;
+          cx.notify();
+        })
+        .on_mouse_up("left", (_e, cx) => this.rtDrop(cx))
+        .when(drag?.moving && drag.key === t.key, (el) => el.opacity(0.5))
+        .when(Boolean(dropAt(t.key, false)), (el) => el.child(dropAt(t.key, false)))
+        .when(Boolean(dropAt(t.key, true)), (el) => el.child(dropAt(t.key, true)))
+        .on_click((_e, cx) => { if (this.rtDragJust) return; ask("select", { key: t.key }); cx.notify(); })
         .child(face ? div().size(16).flex_none().rounded_full().overflow_hidden().child(face)
           : fav ? image(fav).size(14).flex_none().rounded(R.sm) : icon(ICON[v.kind] ?? "pipeline-board/icons/chat", on ? O.fg : O.mutedFg))
         .child(div().flex_1().min_w(0).truncate().text_size(T.sm).when(on, (el) => el.font_medium()).text_color(on ? O.fg : O.mutedFg)
@@ -229,6 +249,8 @@ export const rightTabsMethods = {
     if (web?.url && !this.webAddrTyping && this.webAddr && this.webAddrShown !== web.url) { this.webAddrShown = web.url; this.webAddr.set_value?.(web.url); }
     const appWeb = appMode(act?.view);
     const tabsRow = h_flex().id("rt-bar").w_full().h(44).flex_none().px(8).gap(4).items_center()
+      // Let go anywhere on the bar: a drag ends (moved if it was over a tab).
+      .on_mouse_up("left", (_e, cx) => this.rtDrop(cx))
       // + right after the last tab (as ChatGPT has it); the panel's own buttons at the far end.
       .child(h_flex().id("rt-tabs").flex_1().min_w(0).h(34).gap(2).items_center().overflow_x_scroll()
         .children(st.tabs.map(tab))
@@ -253,6 +275,23 @@ export const rightTabsMethods = {
       // Any page's address bar can go (the globe in the tab bar brings it back).
       .child(btn("rt-addr-off", "workspace-chrome/x", "Hide the address bar", () => ask("addr")));
     return v_flex().size_full().pt(2).bg(HEAD_BG).rounded_t(18).border_b(1).border_color(O.border).font_family(SANS).child(tabsRow).child(addrRow);
+  },
+
+  // The end of a tab drag: the dragged tab goes before (or after) the one it was over.
+  rtDrop(cx) {
+    const d = this.rtDrag;
+    this.rtDrag = null;
+    if (!d?.moving) return;
+    // The click that ends a drag isn't a click on the tab it ended over.
+    this.rtDragJust = true;
+    this.rtDragT = cx.timer.after(60, () => { this.rtDragJust = false; });
+    if (d.over && d.over !== d.key) {
+      const st = rightTabs(), moved = st.tabs.find((t) => t.key === d.key);
+      const tabs = st.tabs.filter((t) => t.key !== d.key);
+      const at = tabs.findIndex((t) => t.key === d.over);
+      if (moved && at >= 0) { tabs.splice(at + (d.after ? 1 : 0), 0, moved); setShared(KEY, { ...st, tabs }); }
+    }
+    cx.notify();
   },
 
   // Enter in a web tab's address field: an address goes there, anything else is a search.
