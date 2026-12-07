@@ -28,7 +28,7 @@ import { paletteInit, palettePage } from "./palette.js";
 import { recentList, recentCurrent, remember, reopen, favorites, isFavorite, toggleFavorite, navHist, navGo, closeCurrent } from "./recent.js";
 import { assistantsMethods } from "./assistants.js";
 import { projectsMethods } from "./projects.js";
-import { rightTabsMethods, rightTabs, webBlock, activeWeb } from "./righttabs.js";
+import { rightTabsMethods, rightTabs, webBlock, activeWeb, tabKey } from "./righttabs.js";
 import { needsPageMethods } from "./needs-page.js";
 import { topbarMethods } from "./topbar.js";
 import { allTicketsMethods } from "./alltickets.js";
@@ -5267,21 +5267,21 @@ export default class PipelineBoard extends View {
     const extra = session || showDiff;
     const overview = { part: "overview", ticket: c.id, title: c.title, url: c.url, linearStatus: c.linearStatus, tracked: c.tracked,
       agent: c.agent, hasSession: Boolean(c.agent), hasDiff: Boolean(diff), session, diff: showDiff };
-    // On its own, the ticket opens in the main panel as its page (⌘[ or the mouse's back button
-    // returns); with its session or changes beside it, it's a window.
-    if (!extra) return this.ticketCenter({ id: c.id, title: c.title, url: c.url, linearStatus: c.linearStatus }, overview);
-    // Each pane is rounded too: a pane's own background would paint over the window's corners.
-    const panes = [{ type: "block", radius: 18, size: extra ? { px: 460 } : { weight: 1 }, content: { mod: "pr-review", props: overview } }];
-    if (session) panes.push({ type: "block", radius: 18, size: { weight: 1 }, content: { terminal: c.agent } });
-    if (showDiff) panes.push({ type: "block", radius: 18, size: { weight: 1 }, content: { mod: "pr-review", props: diff } });
-    // Frameless: a rounded card with a shadow; the ticket draws its own cover and ×. Alone it's a
-    // dialog, so the board behind it darkens (Herdr has no blur); with a session or changes beside it
-    // it's a window you can drag and keep open next to the board.
-    openModal({
-      kind: extra ? "window" : "dialog", frame: "none", key: `ticket-${c.id}`, width: extra ? 0.96 : 980, height: extra ? 0.9 : 0.82,
-      layout: { type: "row", radius: 18, border: { width: 1, color: "border" }, shadow: "lg", background: "background", padding: [0, 0],
-        divider: { width: 1, color: "border" }, children: panes },
-    });
+    // The ticket opens in the main panel as its page (⌘[ or the mouse's back button returns); its
+    // session and changes open beside it as right-panel tabs, and hiding one closes its tab.
+    const ticket = { id: c.id, title: c.title, url: c.url, linearStatus: c.linearStatus };
+    const shown = this.ticketCenter(ticket, overview);
+    const who = c.agent ? { addr: c.agent, who: t?.robots?.[Object.entries(t?.agents ?? {}).find(([, a]) => a === c.agent)?.[0]] ?? "Session" } : null;
+    const tabs = [
+      [Boolean(diff), showDiff, { kind: "diff", title: "Changes", props: diff }],
+      [Boolean(who), session, { kind: "terminal", agent: who }],
+    ];
+    for (const [has, want, view] of tabs) {
+      if (!has) continue;
+      if (want) this.openSide("right", view);
+      else if (rightTabs().tabs.some((x) => x.key === tabKey(view))) this.closeTab(tabKey(view));
+    }
+    return shown;
   }
 
   // The tickets that ship together with this one: same captain, all ready to ship.
