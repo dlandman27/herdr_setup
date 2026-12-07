@@ -11,8 +11,8 @@ import { openSession, archived } from "./sessions.js";
 const ZONES = ["nav", "main", "right"];
 // The frame each area's outline goes on, and what it has when not outlined.
 const FRAMES = { nav: ["hive-card", null], main: ["work-stack", null], right: ["dock-card", { width: 1, color: "#ffffff0a" }] };
-const LIT = { width: 2, color: "#f2b33d" };
-const LIT_MS = 4000;
+// A thin gold edge that dims and goes: [ms after the key, colour] (null: back to its own).
+const STEPS = [[0, "#f2b33d8c"], [600, "#f2b33d40"], [1100, null]];
 
 export const zoneNow = () => shared("pipeline.zone")?.zone ?? "main";
 
@@ -46,20 +46,20 @@ export const remoteMethods = {
     this.zoneBorder(now);
   },
 
-  // The area's frame outlined in gold, the others back to their own; cleared LIT_MS after the last key.
+  // The area's frame outlined in gold, then dimmed and cleared (STEPS); the next key starts it again.
   zoneBorder(zone) {
-    const set = (lit) => editLayout((tree) => {
+    const set = (lit, color) => editLayout((tree) => {
       const find = (n, id) => (n?.id === id ? n : (n?.children ?? []).map((c) => find(c, id)).find(Boolean) ?? null);
       for (const [z, [id, own]] of Object.entries(FRAMES)) {
         const n = find(tree, id);
         if (!n) continue;
-        if (lit === z) { n.border = LIT; n.radius ??= 18; }
+        if (lit === z) { n.border = { width: 1, color }; n.radius ??= 18; }
         else if (own) n.border = own;
         else delete n.border;
       }
     }).catch(() => null);
-    set(zone);
-    this.zoneLitT = this.renderCx?.timer.after(LIT_MS, () => set(null));
+    set(zone, STEPS[0][1]);
+    this.zoneLitT = STEPS.slice(1).map(([ms, color]) => this.renderCx?.timer.after(ms, () => set(color ? zone : null, color)));
   },
 
   // The nav's keyboard row (the sidebar copy): `this.navRows` ([{ id, go }], built by sidebar()), `this.navCur`
