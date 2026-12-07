@@ -35,6 +35,7 @@ import { allTicketsMethods } from "./alltickets.js";
 import { panelCtlMethods } from "./panelctl.js";
 import { lookMethods } from "./point.js";
 import { codeTabMethods } from "./codetab.js";
+import { remoteMethods } from "./remote.js";
 import { openLink } from "./links.js";
 
 export const ROOT = `${home()}/.claude/pipeline`;
@@ -87,7 +88,7 @@ const HERDR_CLI = `${home()}/.local/bin/herdr-app`;
 // One edit at a time: each reads the file, changes it and writes it back, so two at once would lose
 // one (the later write carries the earlier tree). Edits queue behind each other.
 let layoutQueue = Promise.resolve();
-const editLayout = (edit) => {
+export const editLayout = (edit) => {
   const run = layoutQueue.then(() => editLayoutNow(edit));
   layoutQueue = run.catch(() => {});
   return run;
@@ -167,8 +168,8 @@ export const linkify = (text) => {
 };
 const SIDEBAR_W = 248;
 // The Hive sidebar collapses all the way (the layout hides its block); ⌘\ or the bottom bar brings it back.
-const hiveHidden = () => Boolean(findNode(herdrLayout(), "hive")?.hidden);
-const toggleHive = () => run("layout.toggle", { id: "hive" });
+export const hiveHidden = () => Boolean(findNode(herdrLayout(), "hive")?.hidden);
+export const toggleHive = () => run("layout.toggle", { id: "hive" });
 // The rail hovered (the layout's "peek" on hive, the fork's Herdr): a copy with part "peek" draws
 // the full nav in a panel beside the rail, over the page.
 const peeking = () => shared("herdr.peek") === "hive";
@@ -368,6 +369,7 @@ export default class PipelineBoard extends View {
           // (Only while the board is hidden: shown, the board hears these too, and two toggles undid each other.)
           else if (c === "sidebar" && dash()) toggleHive();
           else if (c === "dock" && dash()) setShared("pipeline.sideOp", { op: "toggle-right", at: Date.now() });
+          else if (c.startsWith("zone-") && dash()) this.zoneKey(c);
           // ctrl-W: close the top bar's current tab, landing on the one to its left.
           else if (c === "close-tab") { closeCurrent(); cx.notify(); }
         }
@@ -441,6 +443,8 @@ export default class PipelineBoard extends View {
     // gets here (a panel chat, a drag strip, peek, a new tab, a code tab...) would ring the bell
     // again from its own localStorage.
     this.owner = props()?.part === "sidebar" || props()?.part == null;
+    // What takes the keyboard when the remote lands on the nav or the main page (remote.js).
+    if (props()?.part === "sidebar" || props()?.part === "main") this.zoneFocus = cx.focus_handle();
     // A pane shows one page of one board, set by its props (below); its navigation stays inside it.
     this.bornAt = Date.now();
     // A reload: a shared change redraws every copy (a light copy otherwise waits for its next event).
@@ -452,6 +456,8 @@ export default class PipelineBoard extends View {
         const c = await nextCommand();
         if (c === "sidebar") toggleHive();
         else if (c === "dock") setShared("pipeline.sideOp", { op: "toggle-right", at: Date.now() });
+        // ⌘⌥ + arrows (keys.json: pipeline-board.zone-left…): the keyboard remote (remote.js).
+        else if (c.startsWith("zone-")) this.zoneKey(c);
         else if (c === "back") this.back();
         // ⌃1…⌃9 (keys.json: pipeline-board.tab1…): the right panel's tabs.
         else if (/^tab[1-9]$/.test(c)) this.selectTabN(Number(c.slice(3)));
@@ -795,7 +801,10 @@ export default class PipelineBoard extends View {
         return div().size_full().px(12).flex().items_center().text_size(T.xs).text_color(O.failed).child(String(e?.message ?? e).slice(0, 120));
       }
     }
-    return this.renderView(cx);
+    this.zoneTake();
+    const out = this.renderView(cx);
+    // The nav and the main page hold the remote's focus handle (and the nav its ↑/↓/Enter).
+    return this.zoneFocus && out?.track_focus ? out.track_focus(this.zoneFocus).on_key_down((e, cx) => this.navKeyDown(e, cx)) : out;
   }
 
   renderView(cx) {
@@ -1204,6 +1213,14 @@ export default class PipelineBoard extends View {
     const home = Object.fromEntries(PLACES.map(([k], i) => [k, i]));
     const rank = (k) => (saved.indexOf(k) >= 0 ? saved.indexOf(k) : saved.length + home[k]);
     PLACES.sort((a, b) => rank(a[0]) - rank(b[0]));
+    // The rows the remote walks (remote.js), in order; the one it's on is ringed while the nav has the keyboard.
+    const mine = props()?.part === "sidebar";
+    const rows = mine ? PLACES.map(([key, , , , , onClick]) => ({ id: `nav-${key}`, go: onClick, on: place === key })) : null;
+    if (mine) {
+      const nk = shared("pipeline.navKey");
+      if (nk && nk.at > (this.navKeyAt ?? this.bornAt ?? 0)) { this.navKeyAt = nk.at; this.navPend = (this.navPend ?? 0) + nk.d; }
+    }
+    const kb = (id) => mine && this.navCur === id && Boolean(this.zoneFocus?.is_focused());
     // Dragging a place: a press on its heading (or rail icon) arms it; moving 5px picks it up, and the
     // place under the pointer shows a line where it will land; letting go there moves it.
     const drag = this.navDrag;
@@ -1249,6 +1266,7 @@ export default class PipelineBoard extends View {
       }))
       .when(on && Boolean(sz), (el) => el.child(wavyOutline(sz.w, sz.h, tint + "d9", { r: 8, inset: 1.5, amp: 1.1, period: 10 })))
       .when(!on, (el) => el.hover((st) => st.bg(O.fg + "0f")))
+      .when(kb(`nav-${id}`), (el) => el.border(1).border_color(O.fg + "66"))
       .on_click((_e, cx) => { if (this.navDrag?.moving || this.navDragJust) return; onClick(); cx.notify(); })
       .when(Boolean(lead), (el) => el.child(on ? lead.text_color(tint) : lead))
       .child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(on ? O.fg : O.fg + "cc").child(label))
@@ -1448,6 +1466,7 @@ export default class PipelineBoard extends View {
           }))
           .when(sel && Boolean(lsz), (el) => el.child(wavyOutline(lsz.w, lsz.h, tintOf(key) + "d9", { r: 8, inset: 1.5, amp: 1.1, period: 10 })))
           .when(!sel, (el) => el.hover((st) => st.bg(O.fg + "0f")))
+          .when(kb(`nav-${key}`), (el) => el.border(1).border_color(O.fg + "66"))
           // An accordion's heading only opens or shuts it, never goes anywhere: a row inside does.
           .when(true, grab(key))
           .when(drag?.moving && drag.key === key, (el) => el.opacity(0.5))
@@ -1479,6 +1498,7 @@ export default class PipelineBoard extends View {
           .child(div().w(16).flex_none().text_size(T.base).text_color(O.fg + "b3").child("★"))
           .child(div().flex_1().text_size(T.base).font_semibold().text_color(O.fg + "e6").child("Favorites"))
           .child(div().w(12).flex_none().text_size(T.xs).text_color(O.fg + "80").child(open ? "▾" : "▸")))
+          .when(open && Boolean(rows), (el) => { favorites().forEach((f, i) => rows.push({ id: `nav-fav-${i}`, go: () => reopen(f), on: f.key === here })); return el; })
           .when(open, (el) => el.children(favorites().map((f, i) => sub(`fav-${i}`, f.title, f.key === here, () => reopen(f),
             div().id(`favx-${i}`).size(18).flex_none().rounded(R.sm).flex().items_center().justify_center().text_size(T.sm).text_color(O.fg + "66")
               .hover((st) => st.bg(O.fg + "1f").text_color(O.fg)).tooltip("Remove from Favorites")
@@ -1486,6 +1506,10 @@ export default class PipelineBoard extends View {
             ico(f.icon), O.gold))));
       })
       .child(div().flex_1().min_h(16))
+      .when(Boolean(rows), (el) => { rows.push({ id: "nav-settings", go: () => go("settings", "settings"), on: scope === "settings" }); this.navRows = rows;
+        // (A ⌘⌥↑/↓ heard above moves once every row is known.)
+        if (this.navPend) { const d = this.navPend; this.navPend = 0; this.navMove(d); }
+        return el; })
       // Settings, pinned at the bottom: appearance and each place's background.
       .child((this.navTint = O.fg, sub("settings", "Settings", scope === "settings", () => go("settings", "settings"), null,
         svg("mods/workspace-chrome/settings.svg").size(15).flex_none().text_color(O.fg + "cc"))).pl(10));
@@ -5315,4 +5339,4 @@ export default class PipelineBoard extends View {
 }
 
 // Pages and pieces kept in their own files, as methods on the board.
-Object.assign(PipelineBoard.prototype, assistantsMethods, projectsMethods, needsPageMethods, topbarMethods, rightTabsMethods, allTicketsMethods, panelCtlMethods, lookMethods, codeTabMethods);
+Object.assign(PipelineBoard.prototype, assistantsMethods, projectsMethods, needsPageMethods, topbarMethods, rightTabsMethods, allTicketsMethods, panelCtlMethods, lookMethods, codeTabMethods, remoteMethods);
