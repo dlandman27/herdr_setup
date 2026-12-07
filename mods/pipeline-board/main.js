@@ -7,7 +7,7 @@
 // "Review alpha PR" opens a review window: the builder's session beside the PR diff, with the
 // merge (or markets-engine alpha deploy) button. Release comes with the release leads.
 import { View, div, svg, image } from "gpui-kit";
-import { wavyLine, wavyOutline } from "./squiggle.js";
+import { wavyLine, wavyOutline, squiggled } from "./squiggle.js";
 import { O, T, R, SANS, MONO, COLUMN_COLOR, JOB_COLOR, statusColor, N as NEUTRAL, applyMode, themeIsLight, isLight } from "./look.js";
 import { ScrollHandle } from "gpui-base";
 import { v_flex, h_flex, Scrollbar, HoverCard, TextareaState, Textarea, TextView, InputState, Input, Popup, Popover } from "gpui-base";
@@ -3133,26 +3133,41 @@ export default class PipelineBoard extends View {
         .text_size(T.base).font_medium()
         .when(this.appearance === k, (el) => el.bg(O.card).text_color(O.fg).shadow_sm()).when(this.appearance !== k, (el) => el.text_color(O.mutedFg).hover((st) => st.text_color(O.fg)))
         .on_click((_e, cx) => setAppearance(k, cx)).child(l)));
-    // The app's one background, then each project's colour (its card strip, circle and accents).
+    // The app's one background (big preview tiles), then each project's colour (its card strip, circle and accents).
     const projects = this.hiveNames().map((n) => [n, n.split(":")[0]]);
-    const swatchRow = ([key, label]) => h_flex().id(`bgr-${projectSlug(key)}`).gap(14).items_center().py(8).border_t(1).border_color(O.border)
-      .child(div().w(120).flex_none().truncate().text_size(T.base).text_color(O.fg).child(label))
-      .child(h_flex().flex_wrap().gap(6).children(BACKDROPS.map((bd) => {
-        const on = (key === "app" ? this.appBackdrop() : this.backdropOf(key)) === bd;
-        return this.backdropFill(bd, div().id(`bg-${projectSlug(key)}-${bd}`).w(34).h(22).rounded(R.sm).overflow_hidden().cursor_pointer()
-          .border(2).border_color(on ? O.fg : O.cardEdge).tooltip(bd === "none" ? "grey" : bd)
-          .on_click((_e, cx) => { this.setBackdrop(key, bd); cx.notify(); }));
-      })));
-    const card = (title, body) => v_flex().gap(12).p(18).rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge)
-      .child(div().text_size(T.xs).font_semibold().text_color(O.mutedFg).child(title.toUpperCase())).child(body);
-    return v_flex().flex_1().min_h(0).child(this.viewHead("Settings", "Appearance and backgrounds"))
-      .child(div().flex_1().min_h(0).px(this.narrow() ? 12 : 20).pt(8).pb(132).overflow_y_scrollbar()
-        .child(v_flex().w_full().max_w(760).gap(16)
-          .child(card("Appearance", v_flex().gap(8).child(seg)
-            .child(div().text_size(T.sm).text_color(O.mutedFg).child("System follows your Mac's Light or Dark appearance."))))
-          .child(card("Background", v_flex().child(swatchRow(["app", "Everywhere"]))
-            .child(div().text_size(T.sm).text_color(O.mutedFg).pt(4).child("One background behind every place and board."))))
-          .when(projects.length > 0, (el) => el.child(card("Project colours", v_flex().children(projects.map(swatchRow)))))));
+    const tile = (key, bd, w, h) => {
+      const on = (key === "app" ? this.appBackdrop() : this.backdropOf(key)) === bd;
+      const t = this.backdropFill(bd, div().id(`bg-${projectSlug(key)}-${bd}`).w(w).h(h).rounded(R.md).overflow_hidden().cursor_pointer()
+        .border(1).border_color(O.cardEdge).tooltip(bd === "none" ? "grey" : bd)
+        .on_click((_e, cx) => { this.setBackdrop(key, bd); cx.notify(); }));
+      // The picked one: the app's squiggle round it.
+      return on ? squiggled(t, `bgsel-${projectSlug(key)}-${bd}`, (this.setSz ??= {}), O.fg + "d9", { r: 10, amp: 1.1, period: 10 }) : t;
+    };
+    const big = h_flex().w_full().flex_wrap().gap(12).children(BACKDROPS.map((bd) => v_flex().gap(6)
+      .child(tile("app", bd, 132, 84))
+      .child(div().text_size(T.xs).text_color(this.appBackdrop() === bd ? O.fg : O.mutedFg).child(bd === "none" ? "grey" : bd))));
+    const projRow = ([key, label]) => h_flex().id(`bgr-${projectSlug(key)}`).w_full().gap(16).items_center().py(10).border_t(1).border_color(O.border)
+      .child(h_flex().w(220).flex_none().gap(10).items_center()
+        .child(this.backdropFill(this.backdropOf(key), div().size(14).flex_none().rounded_full().overflow_hidden()))
+        .child(div().flex_1().min_w(0).truncate().text_size(T.base).text_color(O.fg).child(label)))
+      .child(h_flex().flex_1().min_w(0).flex_wrap().gap(8).children(BACKDROPS.map((bd) => tile(key, bd, 44, 28))));
+    // One section: its name and what it does on the left, its controls filling the rest.
+    const narrow = this.narrow();
+    const section = (sid, title, about, body) => (narrow ? v_flex().gap(12) : h_flex().gap(32).items_start())
+      .id(`set-${sid}`).w_full().px(24).py(22).border_b(1).border_color(O.border)
+      .child(v_flex().gap(4).when(!narrow, (el) => el.w(260).flex_none())
+        .child(div().text_size(T.md).font_semibold().text_color(O.fg).child(title))
+        .child(div().text_size(T.sm).line_height(1.5).text_color(O.mutedFg).child(about)))
+      .child(div().flex_1().min_w(0).child(body));
+    // A full-size panel, like the chats (no title header: the nav says where you are).
+    return v_flex().flex_1().min_h(0).px(narrow ? 12 : 20).pt(8).pb(16)
+      .child(v_flex().id("settings-frame").flex_1().min_h(0).rounded(R.box).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_hidden()
+        .child(div().id("settings-scroll").flex_1().min_h(0).overflow_y_scrollbar()
+          .child(v_flex().w_full()
+            .child(section("appearance", "Appearance", "System follows your Mac's Light or Dark appearance.", seg))
+            .child(section("background", "Background", "One background behind every place and board.", big))
+            .when(projects.length > 0, (el) => el.child(section("projects", "Project colours",
+              "Each project's colour: its card strip, circle and accents.", v_flex().w_full().children(projects.map(projRow))))))));
   }
 
   // The Board page's views, for the header's view dropdown.
