@@ -2615,8 +2615,10 @@ export default class PipelineBoard extends View {
   // One backdrop for the whole app, whatever place or board you're in: the one picked in Settings (or
   // the board switcher), else Tickets' old one. Places and projects keep their own colours for their
   // circles, thumbnails and accents (backdropOf), but the window's background doesn't change with them.
+  // Light and dark mode each keep their own ("backdrop:app:light" / ":dark"; before that, one for both).
   backdropName() { return this.appBackdrop(); }
-  appBackdrop() {
+  appBackdrop(mode = isLight() ? "light" : "dark") {
+    try { const saved = localStorage.getItem(`backdrop:app:${mode}`); if (saved && BACKDROPS.includes(saved)) return saved; } catch {}
     try { const saved = localStorage.getItem("backdrop:app"); if (saved && BACKDROPS.includes(saved)) return saved; } catch {}
     try { const old = localStorage.getItem("backdrop:board"); if (old && BACKDROPS.includes(old)) return old; } catch {}
     return "volcano";
@@ -3238,17 +3240,25 @@ export default class PipelineBoard extends View {
         .on_click((_e, cx) => setAppearance(k, cx)).child(l)));
     // The app's one background (big preview tiles), then each project's colour (its card strip, circle and accents).
     const projects = this.hiveNames().map((n) => [n, n.split(":")[0]]);
+    // The background has one for each mode: tabs pick which you're setting (the mode you're in to start).
+    const bgMode = this.bgMode ?? (isLight() ? "light" : "dark");
     const tile = (key, bd, w, h) => {
-      const on = (key === "app" ? this.appBackdrop() : this.backdropOf(key)) === bd;
+      const on = (key === "app" ? this.appBackdrop(bgMode) : this.backdropOf(key)) === bd;
       const t = this.backdropFill(bd, div().id(`bg-${projectSlug(key)}-${bd}`).w(w).h(h).rounded(R.md).overflow_hidden().cursor_pointer()
         .border(1).border_color(O.cardEdge).tooltip(bd === "none" ? "grey" : bd)
-        .on_click((_e, cx) => { this.setBackdrop(key, bd); cx.notify(); }));
+        .on_click((_e, cx) => { this.setBackdrop(key, bd, bgMode); cx.notify(); }));
       // The picked one: the app's squiggle round it.
       return on ? squiggled(t, `bgsel-${projectSlug(key)}-${bd}`, (this.setSz ??= {}), O.fg + "d9", { r: 10, amp: 1.1, period: 10 }) : t;
     };
-    const big = h_flex().w_full().flex_wrap().gap(12).children(BACKDROPS.map((bd) => v_flex().gap(6)
+    const modeTabs = h_flex().id("bg-modes").p(4).gap(4).rounded(R.lg).bg(O.fg + "0a")
+      .children([["light", "Light mode"], ["dark", "Dark mode"]].map(([k, l]) => h_flex().id(`bgm-${k}`).h(30).px(12).gap(8).items_center().rounded(R.md).cursor_pointer()
+        .text_size(T.sm).when(bgMode === k, (el) => el.bg(O.card).text_color(O.fg).shadow_sm()).when(bgMode !== k, (el) => el.text_color(O.mutedFg).hover((st) => st.text_color(O.fg)))
+        .on_click((_e, cx) => { this.bgMode = k; cx.notify(); })
+        .child(this.backdropFill(this.appBackdrop(k), div().size(14).flex_none().rounded_full().overflow_hidden().border(1).border_color(O.cardEdge)))
+        .child(l)));
+    const big = v_flex().w_full().gap(16).child(h_flex().child(modeTabs)).child(h_flex().w_full().flex_wrap().gap(12).children(BACKDROPS.map((bd) => v_flex().gap(6)
       .child(tile("app", bd, 132, 84))
-      .child(div().text_size(T.xs).text_color(this.appBackdrop() === bd ? O.fg : O.mutedFg).child(bd === "none" ? "grey" : bd))));
+      .child(div().text_size(T.xs).text_color(this.appBackdrop(bgMode) === bd ? O.fg : O.mutedFg).child(bd === "none" ? "grey" : bd)))));
     const projRow = ([key, label]) => h_flex().id(`bgr-${projectSlug(key)}`).w_full().gap(16).items_center().py(10).border_t(1).border_color(O.border)
       .child(h_flex().w(220).flex_none().gap(10).items_center()
         .child(this.backdropFill(this.backdropOf(key), div().size(14).flex_none().rounded_full().overflow_hidden()))
@@ -3268,7 +3278,7 @@ export default class PipelineBoard extends View {
         .child(div().id("settings-scroll").flex_1().min_h(0).overflow_y_scrollbar()
           .child(v_flex().w_full()
             .child(section("appearance", "Appearance", "System follows your Mac's Light or Dark appearance.", seg))
-            .child(section("background", "Background", "One background behind every place and board.", big))
+            .child(section("background", "Background", "One background behind every place and board, for each mode: pick light mode's and dark mode's.", big))
             .when(projects.length > 0, (el) => el.child(section("projects", "Project colours",
               "Each project's colour: its card strip, circle and accents.", v_flex().w_full().children(projects.map(projRow))))))));
   }
@@ -3402,8 +3412,8 @@ export default class PipelineBoard extends View {
     return SOLIDS[name] ? el.bg(SOLIDS[name]) : el.child(image(`mods/pipeline-board/backdrops/${name}.png`).size_full());
   }
 
-  setBackdrop(board, name) {
-    try { localStorage.setItem(`backdrop:${board}`, name); } catch {}
+  setBackdrop(board, name, mode = isLight() ? "light" : "dark") {
+    try { localStorage.setItem(board === "app" ? `backdrop:app:${mode}` : `backdrop:${board}`, name); } catch {}
   }
 
   // A board's controls, in a row over its lists: how it shows (Kanban, List; Graph on a project), the
