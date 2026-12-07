@@ -1,7 +1,7 @@
 // The Live area: what's happening right now, pinned to the bottom of the nav. For now one activity,
 // a focus timer (Pomodoro): 25 minutes of focus, then a 5-minute break (15 after every fourth).
 // Its state is shared (persisted), so it survives restarts and every copy shows the same clock:
-//   "pipeline.focus" = { phase: "focus" | "break", ends: ms | null, left: ms | null, round: n }
+//   "pipeline.pomodoro" = { phase: "focus" | "break", ends: ms | null, left: ms | null, round: n }
 // running: ends set; paused: left set; idle: neither.
 
 import { div, svg } from "gpui-kit";
@@ -15,8 +15,8 @@ const FOCUS = 25 * MIN, BREAK = 5 * MIN, LONG = 15 * MIN;
 const TOMATO = "#f97362";
 const ICON = "mods/pipeline-board/icons";
 
-const state = () => shared("pipeline.focus") ?? { phase: "focus", ends: null, left: null, round: 0 };
-const save = (f) => setShared("pipeline.focus", f);
+const state = () => shared("pipeline.pomodoro") ?? { phase: "focus", ends: null, left: null, round: 0 };
+const save = (f) => setShared("pipeline.pomodoro", f);
 const length = (f) => f.phase === "focus" ? FOCUS : (f.round > 0 && f.round % 4 === 0 ? LONG : BREAK);
 const leftOf = (f) => f.ends ? Math.max(0, f.ends - Date.now()) : (f.left ?? length(f));
 const clock = (ms) => { const s = Math.ceil(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
@@ -27,7 +27,7 @@ export const liveMethods = {
   liveTick(cx) {
     if (this.liveT || !cx) return;
     this.liveT = cx.timer.every(1000, (cx) => {
-      const f = shared("pipeline.focus");
+      const f = shared("pipeline.pomodoro");
       if (!f?.ends) return;
       if (Date.now() >= f.ends) this.liveDone(f);
       if (this.liveDrawn) cx.notify();
@@ -37,7 +37,7 @@ export const liveMethods = {
   // Time's up. Every copy ticks, so the first to see it moves the clock on (the shared value changes
   // before the next one looks) and rings.
   liveDone(f, quiet = false) {
-    if (!quiet && shared("pipeline.focus")?.ends !== f.ends) return;
+    if (!quiet && shared("pipeline.pomodoro")?.ends !== f.ends) return;
     const ring = (title, body) => { if (quiet) return; playSound("done"); notify({ title, body, level: "info", timeout: 10000 }); };
     if (f.phase === "focus") {
       const round = (f.round ?? 0) + 1, next = { phase: "break", round, ends: null, left: null };
