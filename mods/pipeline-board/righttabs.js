@@ -231,7 +231,7 @@ export const rightTabsMethods = {
       return slide(h_flex().id(`rt-${t.key}`).relative().h_full().flex_1().min_w(56).max_w(220).px(12).gap(8).items_center().rounded_full().cursor_pointer()
         .tooltip(i < 9 ? `${titleOfTab(v)} · ⌃${i + 1}` : titleOfTab(v))
         .when(on, (el) => el.bg("#ffffff1f").border(1).border_color("#ffffff1a").shadow_sm())
-        .when(!on, (el) => el.hover((h) => h.bg(O.hover)))
+        .when(!on && !float, (el) => el.hover((h) => h.bg(O.hover)))
         // × on the one you're on, and on any you point at.
         .on_hover((over, cx) => { if (over) this.rtHover = t.key; else if (this.rtHover === t.key) this.rtHover = null; cx.notify(); })
         .on_size_change((size, cx) => { if (!held && Math.abs(wOf(t.key) - size.width) > 0.5) { (this.rtW ??= {})[t.key] = size.width; cx.notify(); } })
@@ -239,7 +239,9 @@ export const rightTabsMethods = {
         // follows the pointer), letting go keeps the new order.
         .on_mouse_down("left", (e) => { this.rtDrag = { key: t.key, x0: e.position.x, grab: e.local_position?.x ?? 0, moving: false }; })
         .on_mouse_up("left", (_e, cx) => this.rtDrop(cx))
-        .when(float, (el) => el.absolute().top(0).left(drag.x - drag.grab).w(wOf(t.key)).flex_none().bg(NEUTRAL[700]).border(1).border_color("#ffffff26").shadow_lg())
+        .when(float, (el) => el.absolute().top(0).left(drag.x - drag.grab).w(wOf(t.key)).flex_none().bg(NEUTRAL[700]).border(1).border_color("#ffffff26").shadow_lg()
+          // (Always under the pointer: its hover look would swap in the see-through hover colour.)
+          .hover((h) => h.bg(NEUTRAL[700])))
         .on_click((_e, cx) => { if (this.rtDragJust) return; ask("select", { key: t.key }); cx.notify(); })
         .child(face ? div().size(16).flex_none().rounded_full().overflow_hidden().child(face)
           : fav ? image(fav).size(14).flex_none().rounded(R.sm) : icon(ICON[v.kind] ?? "pipeline-board/icons/chat", on ? O.fg : O.mutedFg))
