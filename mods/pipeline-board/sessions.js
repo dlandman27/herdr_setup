@@ -1059,6 +1059,9 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
     ? v_flex().id("ss-running").gap(6).ml(52).child(div().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(activity.detail))
       .child(h_flex().gap(6).child(keyBtn("ss-bg", "Esc", "Background", background)).child(keyBtn("ss-stop", "■", "Stop", interrupt)))
     : null;
+  // A wide window keeps the conversation (and its box) in a centred column at most CHAT_W wide.
+  const CHAT_W = 820;
+  const side = pane ? 10 : Math.max(10, Math.floor(((view.trW ?? 0) - CHAT_W) / 2));
   return v_flex().flex_1().min_h(0).when(!pane && !inbox, (el) => el.px(view.narrow?.() ? 12 : 20).pt(8).pb(16)).when(pane, (el) => el.p(8)).gap(12)
     .when(!pane && !inbox, (el) => el.child(tabs(view, id)))
     // The rounded frame keeps a 6px inset the scrolling content never enters (Herdr clips to
@@ -1070,7 +1073,7 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
       // How far up from the newest message: counted from the wheel (the list reports no position).
       // Past ~400px a "↓ Latest" button shows; it scrolls to the last message.
       .relative()
-      .child(v_flex().id("ss-tr").flex_1().min_h(0).px(10).py(10).gap(12).overflow_y_scrollbar()
+      .child(v_flex().id("ss-tr").flex_1().min_h(0).px(side).py(10).gap(12).overflow_y_scrollbar()
         .on_size_change((size, cx) => { if (Math.abs((view.trW ?? 0) - size.width) > 0.5) { view.trW = size.width; cx.notify(); } })
         .when(Boolean(view.trScroll), (el) => el.track_scroll(view.trScroll))
         .on_scroll_wheel((e, cx) => {
@@ -1102,7 +1105,7 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
       // The message box is part of the conversation: docked at the bottom of its card, under the thread
       // (only the thread scrolls).
       // (Inset like the thread's text, px 10 + the card's 6, so its edges line up with the messages.)
-      .when(Boolean(composer), (el) => el.child(div().flex_none().px(10).pt(8).pb(4).child(composer)))
+      .when(Boolean(composer), (el) => el.child(div().flex_none().px(side).pt(8).pb(4).child(composer)))
       // (↓ Latest floats just above the box.)
       .when((view.trUp ?? 0) > 400 && Boolean(view.trScroll), (el) => el.child(div().absolute().left(0).right(0)
         .bottom(composer ? (view.bubSz.compose?.h ?? 64) + 24 : 14).flex().justify_center()
