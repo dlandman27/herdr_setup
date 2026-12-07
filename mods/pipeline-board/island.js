@@ -8,7 +8,6 @@ import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { agents, shared, setShared } from "herdr";
 import { O, T, R, MONO } from "./look.js";
-import { wavyOutline } from "./squiggle.js";
 import { activityMark } from "./activity.js";
 import { sessionNeeds } from "./needs.js";
 
@@ -74,22 +73,20 @@ export const islandMethods = {
       if (kind === "needs") return this.openNeedsMenu();
       if (kind === "working" || kind === "done") return setShared("pipeline.goScope", { scope: "agents", page: "running", at: Date.now() });
     };
-    // Drawn like the bar's own tabs (not a black pill): a soft box in its colour with the tabs' still
-    // wavy outline while it's saying something; idle, just the time, faint.
-    const tint = !main ? O.fg : main.kind === "needs" ? AMBER : main.kind === "focus" ? TOMATO : main.kind === "done" ? GREEN : O.fg;
-    const loud = Boolean(main) && main.kind !== "idle";
-    const pill = h_flex().id("isl-main").relative().h(28).w(w).flex_none().overflow_hidden().rounded(R.md)
-      .when(loud, (el) => el.bg(tint + (main.kind === "working" ? "0f" : "1f")).child(wavyOutline(w, 28, tint + (main.kind === "working" ? "59" : "d9"), { r: 7, inset: 1.5, amp: 0.8, period: 8 })))
+    // No box: a status line in the bar (its mark and words), a soft box only under the pointer.
+    // Waiting on you reads in amber; idle, just the time, faint.
+    const pill = h_flex().id("isl-main").h(28).w(w).flex_none().overflow_hidden().rounded(R.md).justify_center()
+      .when(Boolean(main) && main.kind !== "idle", (el) => el.hover((st) => st.bg(O.fg + "12")))
       .opacity(main ? 1 : 0)
       .transition("width", { duration: 320, easing: "ease-out" }).transition("opacity", { duration: 220, easing: "ease-out" })
       .when(Boolean(main), (el) => el.when(main.kind !== "idle", (c) => c.cursor_pointer()).px(14).gap(8).items_center()
         .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); go(main.kind); cx.notify(); })
         .child(mark(main.kind))
-        .child(div().flex_1().min_w(0).truncate().text_size(T.sm).font_medium()
+        .child(div().flex_shrink(1).min_w(0).truncate().text_size(T.sm).font_medium()
           .when(main.kind === "idle", (t) => t.font_family(MONO).text_center())
-          .text_color(main.kind === "idle" ? O.mutedFg : O.fg).child(main.text)));
+          .text_color(main.kind === "idle" ? O.mutedFg : main.kind === "needs" ? AMBER : main.kind === "working" ? O.fg + "b3" : O.fg).child(main.text)));
     // The second bubble: agents working while the main spot shows something else.
-    const bubble = side ? div().id("isl-side").size(28).flex_none().rounded(R.md).bg(O.fg + "0f")
+    const bubble = side ? div().id("isl-side").size(28).flex_none().rounded(R.md).hover((st) => st.bg(O.fg + "12"))
       .flex().items_center().justify_center().overflow_hidden().cursor_pointer().tooltip(side.text)
       .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); go("working"); cx.notify(); })
       .child(div().w(20).h(16).overflow_hidden().child(activityMark("delegating", O.mutedFg))) : null;
