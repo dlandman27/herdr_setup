@@ -5,6 +5,7 @@
 // "pipeline.zone"; each copy, drawing, takes the keyboard when that's newer than what it last took.
 import { run, shared, setShared, props } from "herdr";
 import { div } from "gpui-kit";
+import { O } from "./look.js";
 import { editLayout, hiveHidden, toggleHive } from "./main.js";
 import { rightTabs, activeWeb } from "./righttabs.js";
 import { openSession, archived } from "./sessions.js";
@@ -45,7 +46,7 @@ export const remoteMethods = {
     this.zoneBorder(now);
   },
 
-  // The area lights up: each copy drawing it lays a thin gold outline over itself (zoneGlow), which fades.
+  // The area lights up: each copy drawing it lays a thin soft outline over itself (zoneGlow), which fades.
   // (Not the layout's border: that takes room, so the page moved, and every change rebuilt the views.)
   zoneBorder(zone) {
     setShared("pipeline.zoneLit", { zone, at: Date.now() });
@@ -79,8 +80,9 @@ export const remoteMethods = {
       this.glowT = [this.renderCx?.timer.after(GLOW_MS, (cx) => cx.notify()), this.renderCx?.timer.after(GLOW_MS + 650, (cx) => cx.notify())];
     }
     const on = age < GLOW_MS;
-    return el.relative().child(div().absolute().top(0).left(0).size_full().rounded(18).border(1).border_color("#f2b33d")
-      .opacity(on ? 0.7 : 0).transition("opacity", { duration: 500, easing: "ease-out" }));
+    // A soft white edge (the theme's own text colour), not a coloured one.
+    return el.relative().child(div().absolute().top(0).left(0).size_full().rounded(18).border(1).border_color(O.fg)
+      .opacity(on ? 0.35 : 0).transition("opacity", { duration: 500, easing: "ease-out" }));
   },
 
   // The nav's keyboard row (the sidebar copy): `this.navRows` ([{ id, go }], built by sidebar()), `this.navCur`
