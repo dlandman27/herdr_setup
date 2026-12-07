@@ -109,7 +109,7 @@ export const topbarMethods = {
     const chipOf = (e, i, float = false) => {
       const on = e.key === cur, held = Boolean(live) && live.key === e.key;
       if (held && !float) return div().id(`rc-gap-${i}`).flex_none().w(wOf(e.key)).h(28);
-      const tint = this.recentTint(e), sz = this.rcSz, hov = !float && !held && this.rcHover === e.key;
+      const tint = this.recentTint(e), sz = this.rcW?.[e.key] ? { w: this.rcW[e.key], h: 28 } : null, hov = !float && !held && this.rcHover === e.key;
       // The one you're on looks like the nav's selected row: its place's colour as a soft box, a still
       // wavy outline (gentler, for the smaller chip) and a coloured icon. The others just hover.
       let chip = h_flex().id(`rc-${i}${float ? "-float" : ""}`).relative().flex_shrink(1).min_w(0).max_w(200).h(28).pl(10).pr(5).gap(7).items_center().rounded(R.md).cursor_pointer()
@@ -119,8 +119,6 @@ export const topbarMethods = {
           if (float) return;
           let changed = false;
           if (!held && Math.abs(wOf(e.key) - size.width) > 0.5) { (this.rcW ??= {})[e.key] = size.width; changed = true; }
-          const o = this.rcSz;
-          if (on && (!o || Math.abs(o.w - size.width) > 0.5 || Math.abs(o.h - size.height) > 0.5)) { this.rcSz = { w: size.width, h: size.height }; changed = true; }
           if (changed) cx.notify();
         })
         .when(on && Boolean(sz) && !float, (el) => el.child(wavyOutline(sz.w, sz.h, tint + "d9", { r: 7, inset: 1.5, amp: 0.8, period: 8 })))
