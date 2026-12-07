@@ -3,7 +3,8 @@
 // keyboard (a chat's message box, a web page, the nav's rows). Mixed into PipelineBoard by main.js.
 // The copy hearing the key (the main board, or the drag strip while the board is hidden) sets shared
 // "pipeline.zone"; each copy, drawing, takes the keyboard when that's newer than what it last took.
-import { run, shared, setShared, props } from "herdr";
+import { run, shared, setShared, props, home } from "herdr";
+import { readFile } from "fs/promises";
 import { div } from "gpui-kit";
 import { O } from "./look.js";
 import { editLayout, hiveHidden, toggleHive } from "./main.js";
@@ -13,6 +14,14 @@ import { openSession, archived } from "./sessions.js";
 const ZONES = ["nav", "main", "right"];
 // How long the outline stays before it fades (over 500 ms).
 const GLOW_MS = 1000;
+// Each area's frame in the layout (for its shadow).
+const FRAMES = { nav: "hive-card", main: "work-stack", right: "dock-card" };
+// Whether this Herdr has layout.style (its herdr.d.ts, rewritten on every start, names it).
+let styleOk = null;
+const canStyle = () => {
+  if (styleOk === null) { styleOk = false; readFile(`${home()}/.config/herdr-app/herdr.d.ts`, "utf8").then((t) => { styleOk = /layout\.style/.test(String(t)); }).catch(() => {}); }
+  return styleOk;
+};
 
 export const zoneNow = () => shared("pipeline.zone")?.zone ?? "main";
 
@@ -50,6 +59,12 @@ export const remoteMethods = {
   // (Not the layout's border: that takes room, so the page moved, and every change rebuilt the views.)
   zoneBorder(zone) {
     setShared("pipeline.zoneLit", { zone, at: Date.now() });
+    // And a shadow round it from Herdr (layout.style: drawn in the gap, so it lifts the area without
+    // taking room or dimming the others), gone with the edge.
+    if (!canStyle()) return;
+    const style = (id, shadow) => { try { run("layout.style", shadow ? { id, shadow } : { id }); } catch {} };
+    for (const [z, id] of Object.entries(FRAMES)) style(id, z === zone ? "2xl" : null);
+    this.zoneShadowT = this.renderCx?.timer.after(GLOW_MS + 500, () => style(FRAMES[zone], null));
   },
 
   // (Once, by the board: the gold borders an older remote put in the layout come out.)
@@ -121,22 +136,27 @@ export const remoteMethods = {
   },
 
   // Each copy, drawing: take the keyboard if the zone moved to the area this copy draws.
-  zoneTake() {
+  zoneTake(cx) {
     this.zoneCleanup();
     const z = shared("pipeline.zone");
     if (!z || z.at <= (this.zoneAt ?? this.bornAt ?? 0)) return;
     this.zoneAt = z.at;
     if (z.quiet) return;
-    // Drawn again once the keyboard has moved (the nav's ring follows it).
-    this.zoneRedraw = this.renderCx?.timer.after(30, (cx) => cx.notify());
-    const part = props()?.part;
-    if (z.zone === "right") {
-      if (part === "session" && props()?.side === "right") this.sessReply?.focus?.();
-      // A web tab: the panel's header copy (always drawn) hands the page the keyboard.
-      else if (props()?.tabsBar && activeWeb()) { try { run("web.focus", { id: activeWeb() }); } catch {} }
-    } else if (z.zone === "main" && part === "main") {
-      if (this.currentView?.() === "bots" && shared("pipeline.sessSel") && this.sessReply?.focus) this.sessReply.focus();
-      else this.zoneFocus?.focus();
-    } else if (z.zone === "nav" && part === "sidebar") { this.zoneFocus?.focus(); this.navCur = null; this.navMove(0); }
+    // Moving the keyboard isn't allowed while drawing (it threw, and the view showed "could not be
+    // rendered"): it's done just after, from a timer, which then draws again (the nav's ring follows).
+    this.zoneTakeT = cx.timer.after(0, (cx) => {
+      const part = props()?.part;
+      try {
+        if (z.zone === "right") {
+          if (part === "session" && props()?.side === "right") this.sessReply?.focus?.();
+          // A web tab: the panel's header copy (always drawn) hands the page the keyboard.
+          else if (props()?.tabsBar && activeWeb()) run("web.focus", { id: activeWeb() });
+        } else if (z.zone === "main" && part === "main") {
+          if (this.currentView?.() === "bots" && shared("pipeline.sessSel") && this.sessReply?.focus) this.sessReply.focus();
+          else this.zoneFocus?.focus();
+        } else if (z.zone === "nav" && part === "sidebar") { this.zoneFocus?.focus(); this.navCur = null; this.navMove(0); }
+      } catch (e) { console.log(`[remote] ${e?.message ?? e}`); }
+      cx.notify();
+    });
   },
 };

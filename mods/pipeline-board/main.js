@@ -822,7 +822,7 @@ export default class PipelineBoard extends View {
         return div().size_full().px(12).flex().items_center().text_size(T.xs).text_color(O.failed).child(String(e?.message ?? e).slice(0, 120));
       }
     }
-    this.zoneTake();
+    this.zoneTake(cx);
     out ??= this.renderView(cx);
     // The nav and the main page hold the remote's focus handle (and the nav its ↑/↓/Enter).
     // A click into an area selects it (the remote's next arrow goes from there).
