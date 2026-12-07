@@ -128,11 +128,9 @@ export const remoteMethods = {
     if (zone && zoneNow() !== zone) setShared("pipeline.zone", { zone, at: Date.now(), quiet: true });
   },
 
-  // A click into an area: it's the selected one now, lit for a moment when that's a change.
+  // A click into an area: it's the selected one now (no outline: that's only for the keys).
   zoneClick(zone) {
-    if (zoneNow() === zone) return;
-    setShared("pipeline.zone", { zone, at: Date.now(), quiet: true });
-    this.zoneBorder(zone);
+    if (zoneNow() !== zone) setShared("pipeline.zone", { zone, at: Date.now(), quiet: true });
   },
 
   // Each copy, drawing: take the keyboard if the zone moved to the area this copy draws.

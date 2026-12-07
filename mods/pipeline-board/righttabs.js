@@ -17,6 +17,7 @@ const canWeb = () => {
   return webOk;
 };
 import { MONO, N as NEUTRAL, O, R, SANS, T } from "./look.js";
+import { wavyLine } from "./squiggle.js";
 import { loadSessions, openSession, titleOf } from "./sessions.js";
 
 const KEY = "pipeline.rightTabs";
@@ -195,27 +196,29 @@ export const rightTabsMethods = {
     const icon = (path, color = O.mutedFg) => svg(`mods/${path}.svg`).size(14).flex_none().text_color(color);
     const btn = (id, path, tip, onClick) => div().id(id).size(28).flex_none().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
       .hover((h) => h.bg(O.hover)).tooltip(tip).on_click((_e, cx) => { onClick(); cx.notify(); }).child(icon(path));
-    // Tabs share the bar, as Chrome's do: each shrinks (to 56px) rather than running off the end, and
-    // the ⌃n badges show only while there's room for them.
-    const roomy = st.tabs.length <= Math.max(2, Math.floor(((shared("pipeline.width.right") ?? 420) - 120) / 150));
+    // Tabs share the bar: each shrinks (to 56px) rather than running off the end.
     const tab = (t, i) => {
       const on = t.key === st.active, v = t.view;
       const face = (v.kind === "chat" || v.kind === "terminal") && v.agent ? this.face?.(v.agent, 16) : null;
       const fav = v.kind === "web" ? favicon(on && webNow()?.url ? webNow().url : v.url, this.renderCx) : null;
-      return h_flex().id(`rt-${i}`).h(32).flex_1().min_w(56).max_w(220).px(10).gap(8).items_center().rounded(R.md).cursor_pointer()
-        .when(on, (el) => el.bg(O.muted).border(1).border_color(O.border))
+      // A nav item: flat in the bar, the one you're on in bright text over a wavy underline (the app's
+      // selection mark); the rest muted until hovered. (⌃n is in its tooltip.)
+      const w = this.rtSz?.[t.key];
+      return h_flex().id(`rt-${i}`).relative().h_full().flex_1().min_w(56).max_w(220).px(12).gap(8).items_center().cursor_pointer()
+        .tooltip(i < 9 ? `${titleOfTab(v)} · ⌃${i + 1}` : titleOfTab(v))
+        .on_size_change((size, cx) => { if (Math.abs((this.rtSz?.[t.key] ?? 0) - size.width) > 0.5) { (this.rtSz ??= {})[t.key] = size.width; cx.notify(); } })
         .when(!on, (el) => el.hover((h) => h.bg(O.hover)))
         .on_click((_e, cx) => { ask("select", { key: t.key }); cx.notify(); })
         .child(face ? div().size(16).flex_none().rounded_full().overflow_hidden().child(face)
           : fav ? image(fav).size(14).flex_none().rounded(R.sm) : icon(ICON[v.kind] ?? "pipeline-board/icons/chat", on ? O.fg : O.mutedFg))
-        .child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(on ? O.fg : O.mutedFg)
+        .child(div().flex_1().min_w(0).truncate().text_size(T.sm).when(on, (el) => el.font_medium()).text_color(on ? O.fg : O.mutedFg)
           .child(on && v.kind === "web" && webNow()?.title ? webNow().title : titleOfTab(v)))
         .when(Boolean(t.dot), (el) => el.child(div().size(7).flex_none().rounded_full().bg(O.needs)))
-        .when(i < 9 && roomy, (el) => el.child(div().flex_none().px(5).h(18).rounded(R.sm).bg(O.fg + "0f").flex().items_center()
-          .text_size(T.xs).font_family(MONO).text_color(O.passive).child(`⌃${i + 1}`)))
         .when(on, (el) => el.child(div().id(`rt-x-${i}`).size(18).flex_none().rounded(R.sm).flex().items_center().justify_center()
           .hover((h) => h.bg(O.hover)).on_click((_e, cx) => { cx.stop_propagation(); ask("close", { key: t.key }); cx.notify(); })
-          .child(svg("mods/workspace-chrome/x.svg").size(11).text_color(O.mutedFg))));
+          .child(svg("mods/workspace-chrome/x.svg").size(11).text_color(O.mutedFg))))
+        .when(on && w > 24, (el) => el.child(div().absolute().left(8).bottom(-5).w(w - 16).h(12)
+          .child(wavyLine(w - 16, O.fg + "d9", { vertical: false, amp: 1.4, period: 10 }) ?? div())));
     };
     const canWide = act && ["chat", "session"].includes(act.view.kind);
     const web = act?.view.kind === "web" ? webNow() : null;
@@ -225,9 +228,9 @@ export const rightTabsMethods = {
     // The address you're on shows in the field until you start typing in it.
     if (web?.url && !this.webAddrTyping && this.webAddr && this.webAddrShown !== web.url) { this.webAddrShown = web.url; this.webAddr.set_value?.(web.url); }
     const appWeb = appMode(act?.view);
-    const tabsRow = h_flex().id("rt-bar").w_full().h(44).flex_none().px(8).gap(4).items_center()
+    const tabsRow = h_flex().id("rt-bar").w_full().h(44).flex_none().px(8).gap(4).items_center().border_b(1).border_color(O.border)
       // + right after the last tab, as ChatGPT has it; the panel's own buttons at the far end.
-      .child(h_flex().id("rt-tabs").flex_1().min_w(0).gap(4).items_center().overflow_x_scroll().children(st.tabs.map(tab))
+      .child(h_flex().id("rt-tabs").flex_1().min_w(0).h_full().gap(2).items_center().overflow_x_scroll().children(st.tabs.map(tab))
         .child(btn("rt-new", "pipeline-board/icons/plus", "New tab", () => ask("new"))))
       .when(Boolean(canWide), (el) => el.child(btn("rt-wide", "pipeline-board/icons/expand", "Open in the centre", () => ask("wide"))))
       // A document: just reload, and the address bar if you want to browse from it.
