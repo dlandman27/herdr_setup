@@ -1469,7 +1469,8 @@ export default class PipelineBoard extends View {
       // The Live area (the focus timer), just above Settings.
       .children([this.liveArea(true)].filter(Boolean))
       // (Hovering Settings doesn't slide the whole nav out: it shuts it, and cancels one on its way.)
-      .child(this.railHover("left", "nav-settings", "Settings", div().id("nav-settings").size(46).relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
+      // Hovering Settings: a small menu to switch Light / Dark / System (and open Settings).
+      .child(this.settingsHover(div().id("nav-settings").size(46).relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
         .on_hover((h) => { if (h) run("layout.peek_close"); })
         .when(scope === "settings", (el) => el.bg(O.fg + "14").child(wavyOutline(46, 46, O.fg + "d9", { r: 9, inset: 1.5, amp: 1.1, period: 10 })))
         .when(scope !== "settings", (el) => el.hover((st) => st.bg(O.fg + "12")))
@@ -1589,8 +1590,49 @@ export default class PipelineBoard extends View {
         if (this.navPend) { const d = this.navPend; this.navPend = 0; this.navMove(d); }
         return el; })
       // Settings, pinned at the bottom: appearance and each place's background.
-      .child((this.navTint = O.fg, sub("settings", "Settings", scope === "settings", () => go("settings", "settings"), null,
-        svg("mods/workspace-chrome/settings.svg").size(15).flex_none().text_color(O.fg + "cc"))).pl(10));
+      .child(this.settingsHover((this.navTint = O.fg, sub("settings", "Settings", scope === "settings", () => go("settings", "settings"), null,
+        svg("mods/workspace-chrome/settings.svg").size(15).flex_none().text_color(O.fg + "cc"))).pl(10)));
+  }
+
+  // Light, dark or System (Herdr's settings.json "appearance"). Shared, so every copy (the nav's quick
+  // menu, the Settings page) shows the same pick.
+  appearanceNow() {
+    if (shared("pipeline.appearance")) return shared("pipeline.appearance");
+    if (this.appearance === undefined && this.renderCx) {
+      this.appearance = null;
+      this.renderCx.spawn(async (cx) => {
+        try { this.appearance = JSON.parse(await fs.readFile(`${home()}/.config/herdr-app/settings.json`, "utf8")).appearance ?? "system"; } catch { this.appearance = "system"; }
+        cx.notify();
+      });
+    }
+    return this.appearance;
+  }
+  setAppearance(mode, cx) {
+    this.appearance = mode;
+    setShared("pipeline.appearance", mode);
+    cx?.notify();
+    const py = `import json,os;p=os.path.expanduser("~/.config/herdr-app/settings.json");d=json.load(open(p));d["appearance"]=${JSON.stringify(mode)};t=p+".tmp";json.dump(d,open(t,"w"),indent=2);os.replace(t,p)`;
+    exec("python3", ["-c", py]).catch(() => null);
+  }
+
+  // Settings' hover menu: Light / Dark / System, then the Settings page.
+  settingsHover(trigger) {
+    const now = this.appearanceNow();
+    const row = (k, l) => h_flex().id(`qa-${k}`).h(32).px(10).gap(8).items_center().rounded(R.md).cursor_pointer()
+      .text_size(T.sm).text_color(now === k ? O.fg : O.fg + "cc").hover((st) => st.bg(O.hover).text_color(O.fg))
+      .on_click((_e, cx) => { cx.stop_propagation(); this.setAppearance(k, cx); })
+      .child(div().flex_1().child(l))
+      .when(now === k, (el) => el.child(div().text_color(O.fg).child("✓")));
+    return HoverCard.new("settings-quick").anchor("left_center").open_delay(200).close_delay(200)
+      .trigger(trigger)
+      .content(v_flex().id("settings-quick-menu").ml(10).w(180).p(6).gap(2).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg()
+        .child(div().px(10).pt(4).pb(4).child(ui.label("APPEARANCE")))
+        .child(row("light", "Light")).child(row("dark", "Dark")).child(row("system", "System"))
+        .child(div().h(1).mx(4).my(4).bg(O.border))
+        .child(h_flex().id("qa-open").h(32).px(10).items_center().rounded(R.md).cursor_pointer().text_size(T.sm).text_color(O.fg + "cc")
+          .hover((st) => st.bg(O.hover).text_color(O.fg))
+          .on_click((_e, cx) => { cx.stop_propagation(); this.go("settings", "settings"); cx.notify(); })
+          .child("All settings…")));
   }
 
   // What the left panel can show (right-click it): the boards, or a page or chat of the current board.
@@ -3220,23 +3262,12 @@ export default class PipelineBoard extends View {
   // Settings: Appearance (System follows macOS; Light; Dark: Herdr's own setting, which the board
   // follows) and each place's background.
   settingsView() {
-    if (this.appearance === undefined && this.renderCx) {
-      this.appearance = null;
-      this.renderCx.spawn(async (cx) => {
-        try { this.appearance = JSON.parse(await fs.readFile(`${home()}/.config/herdr-app/settings.json`, "utf8")).appearance ?? "system"; } catch { this.appearance = "system"; }
-        cx.notify();
-      });
-    }
-    const setAppearance = (mode, cx) => {
-      this.appearance = mode;
-      cx.notify();
-      const py = `import json,os;p=os.path.expanduser("~/.config/herdr-app/settings.json");d=json.load(open(p));d["appearance"]=${JSON.stringify(mode)};t=p+".tmp";json.dump(d,open(t,"w"),indent=2);os.replace(t,p)`;
-      exec("python3", ["-c", py]).catch(() => null);
-    };
+    const ap = this.appearanceNow();
+    const setAppearance = (mode, cx) => this.setAppearance(mode, cx);
     const seg = h_flex().gap(4).p(4).rounded(R.lg).bg(NEUTRAL[800]).self_start()
       .children([["system", "System"], ["light", "Light"], ["dark", "Dark"]].map(([k, l]) => h_flex().id(`ap-${k}`).h(32).px(14).items_center().rounded(R.md).cursor_pointer()
         .text_size(T.base).font_medium()
-        .when(this.appearance === k, (el) => el.bg(O.card).text_color(O.fg).shadow_sm()).when(this.appearance !== k, (el) => el.text_color(O.mutedFg).hover((st) => st.text_color(O.fg)))
+        .when(ap === k, (el) => el.bg(O.card).text_color(O.fg).shadow_sm()).when(ap !== k, (el) => el.text_color(O.mutedFg).hover((st) => st.text_color(O.fg)))
         .on_click((_e, cx) => setAppearance(k, cx)).child(l)));
     // The app's one background (big preview tiles), then each project's colour (its card strip, circle and accents).
     // Backgrounds are dropdowns: a button with the pick's swatch and name; open, its menu (inline, under
