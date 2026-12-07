@@ -3239,7 +3239,6 @@ export default class PipelineBoard extends View {
         .when(this.appearance === k, (el) => el.bg(O.card).text_color(O.fg).shadow_sm()).when(this.appearance !== k, (el) => el.text_color(O.mutedFg).hover((st) => st.text_color(O.fg)))
         .on_click((_e, cx) => setAppearance(k, cx)).child(l)));
     // The app's one background (big preview tiles), then each project's colour (its card strip, circle and accents).
-    const projects = this.hiveNames().map((n) => [n, n.split(":")[0]]);
     // Backgrounds are dropdowns: a button with the pick's swatch and name; open, its menu (inline, under
     // it) has every backdrop in groups as small swatches. Light and dark mode each have one.
     const GROUPS = [["Dark", Object.keys(NEUTRALS)], ["Light", Object.keys(LIGHTS)], ["Gradients", GRADIENTS],
@@ -3253,23 +3252,20 @@ export default class PipelineBoard extends View {
         .child(this.backdropFill(current, div().w(28).h(20).flex_none().rounded(R.sm).overflow_hidden().border(1).border_color(O.cardEdge)))
         .child(div().text_size(T.sm).text_color(O.fg).child(nameOf(current)))
         .child(svg("mods/workspace-chrome/chevron-down.svg").size(12).text_color(O.mutedFg));
-      const menu = v_flex().id(`bgm-${id}`).w(360).p(10).gap(10).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg()
+      const menu = v_flex().id(`bgm-${id}`).mt(6).w(360).p(10).gap(10).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg()
+        .on_mouse_down_out((_e, cx) => { if (this.bgOpen === id) { this.bgOpen = null; cx.notify(); } })
         .children(GROUPS.map(([g, list]) => v_flex().gap(6)
           .child(div().text_size(T.xs).font_semibold().text_color(O.mutedFg).child(g))
           .child(h_flex().flex_wrap().gap(6).children(list.map((bd) => this.backdropFill(bd, div().id(`bgo-${id}-${bd}`).w(36).h(24).rounded(R.sm).overflow_hidden().cursor_pointer()
             .border(current === bd ? 2 : 1).border_color(current === bd ? O.fg : O.cardEdge).tooltip(nameOf(bd))
             .on_click((_e, cx) => { pick(bd); this.bgOpen = null; cx.notify(); })))))));
-      return v_flex().gap(6).items_start().child(btn).when(open, (el) => el.child(menu));
+      // (A popup: it floats over the page under the button.)
+      return Popup.new(`bgpop-${id}`, btn).anchor("top_left").when(open, (el) => el.content(menu));
     };
     const modeRow = (k, label) => h_flex().gap(12).items_start()
       .child(div().w(90).flex_none().h(32).flex().items_center().text_size(T.sm).text_color(O.mutedFg).child(label))
       .child(picker(`app-${k}`, this.appBackdrop(k), (bd) => this.setBackdrop("app", bd, k)));
     const big = v_flex().w_full().gap(8).child(modeRow("light", "Light mode")).child(modeRow("dark", "Dark mode"));
-    const projRow = ([key, label]) => h_flex().id(`bgr-${projectSlug(key)}`).w_full().gap(12).items_start().py(8).border_t(1).border_color(O.border)
-      .child(h_flex().w(200).flex_none().h(32).gap(10).items_center()
-        .child(this.backdropFill(this.backdropOf(key), div().size(14).flex_none().rounded_full().overflow_hidden()))
-        .child(div().flex_1().min_w(0).truncate().text_size(T.base).text_color(O.fg).child(label)))
-      .child(picker(`p-${projectSlug(key)}`, this.backdropOf(key), (bd) => this.setBackdrop(key, bd)));
     // One section: its name and what it does on the left, its controls filling the rest.
     const narrow = this.narrow();
     const section = (sid, title, about, body) => (narrow ? v_flex().gap(10) : h_flex().gap(20).items_start())
@@ -3284,9 +3280,7 @@ export default class PipelineBoard extends View {
         .child(div().id("settings-scroll").flex_1().min_h(0).overflow_y_scrollbar()
           .child(v_flex().w_full()
             .child(section("appearance", "Appearance", "System follows your Mac's Light or Dark appearance.", seg))
-            .child(section("background", "Background", "One background behind every place and board, one for each mode.", big))
-            .when(projects.length > 0, (el) => el.child(section("projects", "Project colours",
-              "Each project's colour: its card strip, circle and accents.", v_flex().w_full().children(projects.map(projRow))))))));
+            .child(section("background", "Background", "One background behind every place and board, one for each mode.", big)))));
   }
 
   // The Board page's views, for the header's view dropdown.
