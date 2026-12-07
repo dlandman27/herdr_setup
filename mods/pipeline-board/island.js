@@ -48,6 +48,8 @@ export const islandMethods = {
       main = { kind: "needs", text: one ? short(`${sess[0].title ?? "Claude"}${q ? `: ${q}` : " needs you"}`, 52) : `${waiting} need${waiting === 1 ? "s" : ""} you` };
     } else if (ev) main = { kind: ev.kind, text: short(ev.text, 52), at: ev.at };
     const work = working.length ? { kind: "working", text: working.length === 1 ? short(`${working[0].title || working[0].tab_name || "Agent"} · working`, 44) : `${working.length} agents working` } : null;
+    // Nothing going on: the island stays, quiet, with the time.
+    if (!main && !work) { const d = new Date(); return { main: { kind: "idle", text: `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}` }, side: null }; }
     if (!main) return { main: work, side: null };
     return { main, side: work };
   },
@@ -60,12 +62,13 @@ export const islandMethods = {
       const s = JSON.stringify(this.islandState());
       if (s !== this.islLast) { this.islLast = s; cx.notify(); }
     });
-    const mark = (kind) => kind === "needs" ? activityMark("waiting", AMBER)
+    const mark = (kind) => kind === "idle" ? div().size(6).flex_none().rounded_full().bg(GREEN + "b3")
+      : kind === "needs" ? activityMark("waiting", AMBER)
       : kind === "working" ? activityMark("delegating", "#9ca3af")
       : kind === "focus" ? svg("mods/pipeline-board/icons/timer.svg").size(14).flex_none().text_color(TOMATO)
       : svg("mods/pipeline-board/icons/check.svg").size(14).flex_none().text_color(GREEN);
-    const markW = (kind) => (kind === "needs" || kind === "working" ? 44 : 14);
-    const w = main ? Math.min(460, 28 + markW(main.kind) + 8 + textW(main.text)) : 0;
+    const markW = (kind) => (kind === "needs" || kind === "working" ? 44 : kind === "idle" ? 6 : 14);
+    const w = !main ? 0 : main.kind === "idle" ? 96 : Math.min(460, 28 + markW(main.kind) + 8 + textW(main.text));
     this.islW = w + (side ? 34 : 0);
     const go = (kind) => {
       if (kind === "needs") return this.openNeedsMenu();
@@ -75,11 +78,12 @@ export const islandMethods = {
       .border(1).border_color(main?.kind === "needs" ? AMBER + "80" : "#ffffff14")
       .opacity(main ? 1 : 0)
       .transition("width", { duration: 320, easing: "ease-out" }).transition("opacity", { duration: 220, easing: "ease-out" })
-      .when(Boolean(main), (el) => el.cursor_pointer().px(14).gap(8).items_center()
+      .when(Boolean(main), (el) => el.when(main.kind !== "idle", (c) => c.cursor_pointer()).px(14).gap(8).items_center()
         .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); go(main.kind); cx.notify(); })
         .child(mark(main.kind))
         .child(div().flex_1().min_w(0).truncate().text_size(T.sm).font_medium()
-          .text_color(main.kind === "needs" ? AMBER : "#f4f4f5").child(main.text)));
+          .when(main.kind === "idle", (t) => t.font_family(MONO).text_center())
+          .text_color(main.kind === "needs" ? AMBER : main.kind === "idle" ? "#a1a1aa" : "#f4f4f5").child(main.text)));
     // The second bubble: agents working while the main spot shows something else.
     const bubble = side ? div().id("isl-side").size(28).flex_none().rounded_full().bg(BLACK).border(1).border_color("#ffffff14")
       .flex().items_center().justify_center().overflow_hidden().cursor_pointer().tooltip(side.text)

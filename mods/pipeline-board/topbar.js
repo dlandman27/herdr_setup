@@ -81,7 +81,9 @@ export const topbarMethods = {
     this.rcSettle = { key: d.key, order: d.order, fromX: d.x, toX, go: false };
     const save = () => {
       this.rcSettle = null;
-      const now = recentList(), list = d.order.map((k) => now.find((x) => x.key === k)).filter(Boolean);
+      // (A drag stays within its side of the island: its slice of the list is reordered in place.)
+      const now = recentList(), from = d.from ?? 0, mid = d.order.map((k) => now.find((x) => x.key === k)).filter(Boolean);
+      const list = [...now.slice(0, from), ...mid, ...now.slice(from + mid.length)];
       if (list.length === now.length) setShared("pipeline.recent", list);
     };
     this.rcSettleT = [cx.timer.after(16, (cx) => { if (this.rcSettle) this.rcSettle.go = true; cx.notify(); }),
@@ -89,8 +91,11 @@ export const topbarMethods = {
     cx.notify();
   },
 
-  recentChips() {
-    const list = recentList(), cur = recentCurrent(), d = this.rcDrag, wOf = (k) => this.rcWidth(k);
+  // The tabs from..to of the list (the top bar puts some each side of the dynamic island).
+  recentChips(from = 0, to = Infinity) {
+    const list = recentList().slice(from, to), cur = recentCurrent(), wOf = (k) => this.rcWidth(k);
+    const mine = (k) => list.some((e) => e.key === k);
+    const d = this.rcDrag && mine(this.rcDrag.key) ? this.rcDrag : null;
     const xs = (l) => { const at = {}; let x = 0; for (const e of l) { at[e.key] = x; x += wOf(e.key) + RC_GAP; } return at; };
     let shown = list;
     if (d?.moving) {
@@ -101,12 +106,13 @@ export const topbarMethods = {
       shown = me ? [...others.slice(0, at), me, ...others.slice(at)] : list;
       d.order = shown.map((e) => e.key);
     }
-    const settle = !d?.moving ? this.rcSettle : null;
+    const settle = !d?.moving && this.rcSettle && mine(this.rcSettle.key) ? this.rcSettle : null;
     if (settle) shown = settle.order.map((k) => list.find((e) => e.key === k)).filter(Boolean);
     const live = d?.moving ? d : settle;
     const shift = {};
     if (live) { const from = xs(list), to = xs(shown); for (const e of list) shift[e.key] = to[e.key] - from[e.key]; }
-    const chipOf = (e, i, float = false) => {
+    const chipOf = (e, j, float = false) => {
+      const i = j + from;
       const on = e.key === cur, held = Boolean(live) && live.key === e.key;
       if (held && !float) return div().id(`rc-gap-${i}`).flex_none().w(wOf(e.key)).h(28);
       const tint = this.recentTint(e), sz = this.rcW?.[e.key] ? { w: this.rcW[e.key], h: 28 } : null, hov = !float && !held && this.rcHover === e.key;
@@ -127,7 +133,7 @@ export const topbarMethods = {
         // × only on the one you point at.
         .on_hover((over, cx) => { if (float) return; if (over) this.rcHover = e.key; else if (this.rcHover === e.key) this.rcHover = null; cx.notify(); })
         // Pressing doesn't drag the window: it may start a chip drag; a click (no drag) reopens it.
-        .on_mouse_down("left", (ev, cx) => { cx.stop_propagation(); this.rcDrag = { key: e.key, x0: ev.position.x, left: xs(list)[e.key] ?? 0, moving: false }; })
+        .on_mouse_down("left", (ev, cx) => { cx.stop_propagation(); this.rcDrag = { from, key: e.key, x0: ev.position.x, left: xs(list)[e.key] ?? 0, moving: false }; })
         .on_mouse_up("left", (_e, cx) => this.endChipDrag(cx))
         .on_click((_e, cx) => { if (this.rcDragJust || this.rcDrag?.moving) return; if (!on) reopen(e); cx.notify(); })
         .child(svg(`mods/${e.icon}.svg`).size(14).flex_none().text_color(on ? tint : O.fg + "99"))
@@ -154,7 +160,7 @@ export const topbarMethods = {
       return live ? chip.left(shift[e.key] ?? 0).transition("left", { duration: 160, easing: "ease-out" }) : chip;
     };
     const fi = live ? list.findIndex((e) => e.key === live.key) : -1;
-    return h_flex().id("rc-row").relative().flex_shrink(1).min_w(0).h(28).gap(RC_GAP).items_center()
+    return h_flex().id(`rc-row-${from}`).relative().flex_shrink(1).min_w(0).h(28).gap(RC_GAP).items_center()
       .children(list.map((e, i) => chipOf(e, i)))
       .when(fi >= 0, (el) => el.child(chipOf(list[fi], fi, true)));
   },

@@ -910,9 +910,13 @@ export default class PipelineBoard extends View {
       // The top bar is split round the dynamic island in its middle: the tabs stop short of it.
       .when(props()?.where === "title", (el) => el.relative()
         .on_size_change((size, cx) => { if (Math.abs((this.topW ?? 0) - size.width) > 0.5) { this.topW = size.width; cx.notify(); } })
+        // Half the tabs (the first, rounded up) to its left, the rest just right of it.
         .child(h_flex().id("top-tabs").flex_shrink(1).min_w(0).overflow_hidden()
           .max_w(this.topW ? Math.max(120, this.topW / 2 - (this.islW ?? 0) / 2 - 16 - (this.dashShown ? 290 : 200)) : 4000)
-          .child(this.recentChips())))
+          .child(this.recentChips(0, Math.ceil(recentList().length / 2))))
+        .when(Boolean(this.topW) && recentList().length > 1, (e2) => e2.child(h_flex().id("top-tabs-r").absolute().top(0).bottom(0).items_center().overflow_hidden()
+          .left(this.topW / 2 + (this.islW ?? 0) / 2 + 12).max_w(Math.max(60, this.topW / 2 - (this.islW ?? 0) / 2 - 12 - 52))
+          .child(this.recentChips(Math.ceil(recentList().length / 2))))))
       // The right panel's button, at the bar's right end (its unread count on it): shut it, or open it again.
       .when(props()?.where === "title", (el) => {
         const docked = dockOpen(), unseen = shared("pipeline.showsUnseen") ?? 0;
