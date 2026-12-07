@@ -879,8 +879,8 @@ export default class PipelineBoard extends View {
   }
 
   // The top bar: three pills over the window's backdrop. Left: the window buttons, the nav toggle,
-  // back/forward and the first half of the tabs. Middle: the dynamic island. Right: the rest of the
-  // tabs, the weather and the right panel's button. The sides fill the width; the middle is its own
+  // back/forward and the tabs that fit. Middle: the dynamic island. Right: any tabs that didn't fit,
+  // the weather and the right panel's button. The sides fill the width; the middle is its own
   // container, centred, as wide as the island.
   topBar() {
     // (The bar's own layout block drops its card colour once: the pills are the cards now.)
@@ -890,7 +890,10 @@ export default class PipelineBoard extends View {
     }
     const W = this.topW ?? 0, mid = (this.islW ?? 0) + 20, GAP = 6;
     const side = W ? Math.max(160, W / 2 - mid / 2 - GAP) : 4000;
-    const n = recentList().length, half = Math.ceil(n / 2);
+    // The tabs run left to right: as many as fit in the left pill, the rest carry on in the right one.
+    const tabs = recentList(), n = tabs.length;
+    let room = side - 88 - 3 * 32 - 14 - (this.dashShown ? 96 : 0), half = 0;
+    for (const e of tabs) { const w = this.rcWidth(e.key) + 4; if (w > room) break; room -= w; half++; }
     const pill = (id) => h_flex().id(id).h_full().min_w(0).items_center().gap(4).transition("width", { duration: 320, easing: "ease-out" }).rounded(18).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_hidden();
     const tool = (id, icon, tip, on, act, extra = null) => this.topItem(id, act, div().id(id).relative().size(28).flex_none().rounded(R.md).flex().items_center().justify_center()
       .when(on, (el) => el.cursor_pointer().hover((st) => st.bg(O.fg + "12")).tooltip(tip))
