@@ -1,0 +1,90 @@
+// The dynamic island: one pill in the middle of the top bar that shows what's live and changes shape
+// with it. In order: something waiting on you (stays until it's dealt with), something that just
+// happened (an agent finished, a focus ended: a few seconds, then it goes), agents working (while
+// they are). Nothing going on: nothing there. The focus timer itself stays in the nav.
+// "Just happened" moments from elsewhere arrive in shared "pipeline.islandEvent" = { kind, text, at }.
+
+import { div, svg } from "gpui-kit";
+import { h_flex } from "gpui-base";
+import { agents, shared, setShared } from "herdr";
+import { O, T, MONO } from "./look.js";
+import { activityMark } from "./activity.js";
+import { sessionNeeds } from "./needs.js";
+
+const SHOW_MS = 8000;
+const BLACK = "#0b0b0c";
+const AMBER = "#f5a524", GREEN = "#4ade80", TOMATO = "#f97362";
+const short = (s, n) => { s = String(s ?? "").replace(/\s+/g, " ").trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
+// Roughly how wide a label is at T.sm (the pill eases between widths, so it needs a number).
+const textW = (s) => Math.ceil(String(s).length * 6.9);
+
+export const islandEvent = (kind, text) => setShared("pipeline.islandEvent", { kind, text, at: Date.now() });
+
+export const islandMethods = {
+  // Agents that went from working to done/idle since the last look: a "finished" moment each.
+  islandWatch() {
+    const now = agents();
+    const prev = this.islPrev ?? null;
+    this.islPrev = Object.fromEntries(now.map((a) => [a.address, a.status]));
+    if (!prev) return;
+    for (const a of now) {
+      if (prev[a.address] === "working" && (a.status === "done" || a.status === "idle")) {
+        this.islLocal = { kind: "done", text: `${short(a.title || a.tab_name || "Agent", 34)} finished`, at: Date.now() };
+      }
+    }
+  },
+
+  // What the island shows now: { main, side } (side: a second little bubble, agents working while
+  // something else has the main spot).
+  islandState() {
+    this.islandWatch();
+    const sess = sessionNeeds(), board = (shared("pipeline.side") ?? {}).needCount ?? 0, waiting = sess.length + board;
+    const working = agents().filter((a) => a.status === "working");
+    const ev = [shared("pipeline.islandEvent"), this.islLocal].filter((e) => e && Date.now() - e.at < SHOW_MS).sort((a, b) => b.at - a.at)[0] ?? null;
+    let main = null;
+    if (waiting > 0) {
+      const one = waiting === 1 && sess[0];
+      const q = one ? (sess[0].questions?.[0]?.question ?? sess[0].question ?? "") : "";
+      main = { kind: "needs", text: one ? short(`${sess[0].title ?? "Claude"}${q ? `: ${q}` : " needs you"}`, 52) : `${waiting} need${waiting === 1 ? "s" : ""} you` };
+    } else if (ev) main = { kind: ev.kind, text: short(ev.text, 52), at: ev.at };
+    const work = working.length ? { kind: "working", text: working.length === 1 ? short(`${working[0].title || working[0].tab_name || "Agent"} · working`, 44) : `${working.length} agents working` } : null;
+    if (!main) return { main: work, side: null };
+    return { main, side: work };
+  },
+
+  dynIsland() {
+    const { main, side } = this.islandState();
+    // Redraw when a moment's time is up (and every couple of seconds while anything shows, so a
+    // finished agent's moment appears without waiting for something else to redraw the bar).
+    if (!this.islT && this.renderCx) this.islT = this.renderCx.timer.every(2000, (cx) => {
+      const s = JSON.stringify(this.islandState());
+      if (s !== this.islLast) { this.islLast = s; cx.notify(); }
+    });
+    const mark = (kind) => kind === "needs" ? activityMark("waiting", AMBER)
+      : kind === "working" ? activityMark("delegating", "#9ca3af")
+      : kind === "focus" ? svg("mods/pipeline-board/icons/timer.svg").size(14).flex_none().text_color(TOMATO)
+      : svg("mods/pipeline-board/icons/check.svg").size(14).flex_none().text_color(GREEN);
+    const markW = (kind) => (kind === "needs" || kind === "working" ? 44 : 14);
+    const w = main ? Math.min(460, 28 + markW(main.kind) + 8 + textW(main.text)) : 0;
+    this.islW = w + (side ? 34 : 0);
+    const go = (kind) => {
+      if (kind === "needs") return this.openNeedsMenu();
+      if (kind === "working" || kind === "done") return setShared("pipeline.goScope", { scope: "agents", page: "running", at: Date.now() });
+    };
+    const pill = h_flex().id("isl-main").h(28).w(w).flex_none().overflow_hidden().rounded_full().bg(BLACK)
+      .border(1).border_color(main?.kind === "needs" ? AMBER + "80" : "#ffffff14")
+      .opacity(main ? 1 : 0)
+      .transition("width", { duration: 320, easing: "ease-out" }).transition("opacity", { duration: 220, easing: "ease-out" })
+      .when(Boolean(main), (el) => el.cursor_pointer().px(14).gap(8).items_center()
+        .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); go(main.kind); cx.notify(); })
+        .child(mark(main.kind))
+        .child(div().flex_1().min_w(0).truncate().text_size(T.sm).font_medium()
+          .text_color(main.kind === "needs" ? AMBER : "#f4f4f5").child(main.text)));
+    // The second bubble: agents working while the main spot shows something else.
+    const bubble = side ? div().id("isl-side").size(28).flex_none().rounded_full().bg(BLACK).border(1).border_color("#ffffff14")
+      .flex().items_center().justify_center().overflow_hidden().cursor_pointer().tooltip(side.text)
+      .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); go("working"); cx.notify(); })
+      .child(div().w(20).h(16).overflow_hidden().child(activityMark("delegating", "#9ca3af"))) : null;
+    return h_flex().id("isl").gap(6).items_center().child(pill).when(Boolean(bubble), (el) => el.child(bubble));
+  },
+};

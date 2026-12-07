@@ -75,9 +75,11 @@ export const liveMethods = {
       next.len = length(next);
       save({ ...next, ends: Date.now() + next.len });
       ring("Focus done", `Take ${length(next) / MIN} minutes.`);
+      if (!quiet) islandEvent("focus", `Focus done · take ${length(next) / MIN}`);
     } else {
       save({ phase: "focus", round: f.round ?? 0, ends: null, left: null });
       ring("Break's over", "Start the next focus when you're ready.");
+      if (!quiet) islandEvent("focus", "Break's over");
     }
   },
 

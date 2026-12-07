@@ -37,6 +37,7 @@ import { lookMethods } from "./point.js";
 import { codeTabMethods } from "./codetab.js";
 import { remoteMethods } from "./remote.js";
 import { liveMethods } from "./live.js";
+import { islandMethods } from "./island.js";
 import { weatherMethods, weatherHex, weatherTint, weatherIsLight } from "./weather.js";
 import { openLink } from "./links.js";
 
@@ -905,21 +906,19 @@ export default class PipelineBoard extends View {
         .hover((st) => st.bg("#00000080")).tooltip("Back to the board (⌘[)")
         .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); showBoard(); this.dashShown = false; cx.notify(); })
         .child("← Board")))
-      .when(props()?.where === "work" || props()?.where === "title", (el) => el.child(this.recentChips()))
+      .when(props()?.where === "work", (el) => el.child(this.recentChips()))
+      // The top bar is split round the dynamic island in its middle: the tabs stop short of it.
+      .when(props()?.where === "title", (el) => el.relative()
+        .on_size_change((size, cx) => { if (Math.abs((this.topW ?? 0) - size.width) > 0.5) { this.topW = size.width; cx.notify(); } })
+        .child(h_flex().id("top-tabs").flex_shrink(1).min_w(0).overflow_hidden()
+          .max_w(this.topW ? Math.max(120, this.topW / 2 - (this.islW ?? 0) / 2 - 16 - (this.dashShown ? 290 : 200)) : 4000)
+          .child(this.recentChips())))
       // The right panel's button, at the bar's right end (its unread count on it): shut it, or open it again.
       .when(props()?.where === "title", (el) => {
         const docked = dockOpen(), unseen = shared("pipeline.showsUnseen") ?? 0;
-        // Waiting on you: a red pill (only while something is), glowing for a few seconds when something new arrives.
-        const waiting = ((shared("pipeline.side") ?? {}).needCount ?? 0) + sessionNeeds().length;
-        const ping = shared("pipeline.needPing"), glow = Boolean(ping && Date.now() - ping.at < 6000);
-        const pill = waiting > 0 ? h_flex().id("top-needs").h(26).px(10).gap(6).flex_none().items_center().rounded_full().cursor_pointer()
-          .bg(O.needs + (glow ? "" : "26")).border(1).border_color(O.needs + (glow ? "" : "66"))
-          .hover((st) => st.bg(O.needs + "40")).tooltip(glow ? ping.title : "What needs you")
-          .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.openNeedsMenu(); cx.notify(); })
-          .child(div().size(7).rounded_full().bg(glow ? "#ffffff" : O.needs))
-          .child(div().text_size(T.sm).font_semibold().text_color(glow ? "#ffffff" : O.needs).child(`${waiting} need${waiting === 1 ? "s" : ""} you`)) : null;
-        const needsGo = () => this.openNeedsMenu();
-        return el.child(div().flex_1().min_w(8)).when(Boolean(pill), (e2) => e2.child(this.topItem("top-needs", needsGo, pill)).child(div().w(6).flex_none())).child(this.topItem("top-dock", () => run("layout.toggle", { id: "dock" }), div().id("top-dock").relative().size(28).flex_none().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
+        // (Waiting on you, agents working, what just happened: the dynamic island, centred over the bar.)
+        el = el.child(div().absolute().top(0).bottom(0).left(0).right(0).flex().items_center().justify_center().child(this.dynIsland()));
+        return el.child(div().flex_1().min_w(8)).child(this.topItem("top-dock", () => run("layout.toggle", { id: "dock" }), div().id("top-dock").relative().size(28).flex_none().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
           .hover((st) => st.bg(O.fg + "12")).tooltip(docked ? "Close the right panel (])" : "Open the right panel (])")
           .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); run("layout.toggle", { id: "dock" }); cx.notify(); })
           .child(svg("mods/workspace-chrome/panel-right.svg").size(16).text_color(docked ? O.fg : O.fg + "b3"))
@@ -5487,4 +5486,4 @@ export default class PipelineBoard extends View {
 }
 
 // Pages and pieces kept in their own files, as methods on the board.
-Object.assign(PipelineBoard.prototype, assistantsMethods, projectsMethods, needsPageMethods, topbarMethods, rightTabsMethods, allTicketsMethods, panelCtlMethods, lookMethods, codeTabMethods, remoteMethods, liveMethods, weatherMethods);
+Object.assign(PipelineBoard.prototype, assistantsMethods, projectsMethods, needsPageMethods, topbarMethods, rightTabsMethods, allTicketsMethods, panelCtlMethods, lookMethods, codeTabMethods, remoteMethods, liveMethods, islandMethods, weatherMethods);
