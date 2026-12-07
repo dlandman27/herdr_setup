@@ -99,6 +99,9 @@ export const remoteMethods = {
 
   // This copy's outline, when the lit area is the one it draws: over `el`, taking no room; fades out.
   zoneGlow(el, area) {
+    // While moving (the keys hold an area, not a box), that area keeps a softer outline.
+    const z = shared("pipeline.zone");
+    if (z && z.zone === area && !z.quiet && !z.into && el?.child) return el.relative().child(div().absolute().top(0).left(0).size_full().rounded(18).border(2).border_color(O.fg).opacity(0.5));
     const lit = shared("pipeline.zoneLit");
     if (!lit || lit.zone !== area || !el?.child) return el;
     const age = Date.now() - lit.at;
@@ -123,10 +126,31 @@ export const remoteMethods = {
     else i = Math.max(0, Math.min(rows.length - 1, i + d));
     this.navCur = rows[i].id;
   },
+  // Moving with plain keys: whichever area holds the keyboard (its plain handle, not a box) hears them.
+  // ←/→ between the nav, the page and the right panel, ↑ up to the top bar; Enter goes in (a chat's box,
+  // a web page); the nav and the top bar step through their own rows first.
+  zoneKeyDown(e, cx, area) {
+    if (area === "top") return this.topKeyDown(e, cx);
+    if (area === "nav") {
+      if (e.key === "right" && this.zoneFocus?.is_focused()) { this.zoneKey("zone-right"); cx.stop_propagation(); return cx.notify(); }
+      return this.navKeyDown(e, cx);
+    }
+    if (!this.zoneFocus?.is_focused()) return;
+    if (e.key === "left") this.zoneKey("zone-left");
+    else if (e.key === "right") this.zoneKey("zone-right");
+    else if (e.key === "up") this.zoneKey("zone-up");
+    else if (e.key === "enter") setShared("pipeline.zone", { zone: area, at: Date.now(), into: true });
+    else return;
+    cx.stop_propagation();
+    cx.notify();
+  },
+
   // Plain ↑/↓, Enter and Esc while the nav has the keyboard.
   navKeyDown(e, cx) {
     if (props()?.part !== "sidebar" || !this.zoneFocus?.is_focused()) return;
-    if (e.key === "up" || e.key === "down") this.navMove(e.key === "up" ? -1 : 1);
+    // (↑ on the first row goes up to the top bar.)
+    if (e.key === "up" && (this.navRows ?? []).findIndex((r) => r.id === this.navCur) <= 0) this.zoneKey("zone-up");
+    else if (e.key === "up" || e.key === "down") this.navMove(e.key === "up" ? -1 : 1);
     else if (e.key === "enter") (this.navRows ?? []).find((r) => r.id === this.navCur)?.go();
     else if (e.key === "escape") setShared("pipeline.zone", { zone: "main", at: Date.now() });
     else return;
@@ -194,12 +218,15 @@ export const remoteMethods = {
     this.zoneTakeT = cx.timer.after(0, (cx) => {
       const part = props()?.part;
       try {
+        // Landing on an area (moving): its copy holds a plain handle, so ←/→/↑ keep moving and Enter goes in.
+        // Going in (z.into): a chat's message box, or a web page, takes the keyboard (typing again).
         if (z.zone === "right") {
-          if (part === "session" && props()?.side === "right") this.sessReply?.focus?.();
+          if (!z.into) { if (props()?.tabsBar) this.zoneFocus?.focus(); }
+          else if (part === "session" && props()?.side === "right") this.sessReply?.focus?.();
           // A web tab: the panel's header copy (always drawn) hands the page the keyboard.
           else if (props()?.tabsBar && activeWeb()) run("web.focus", { id: activeWeb() });
         } else if (z.zone === "main" && part === "main") {
-          if (this.currentView?.() === "bots" && shared("pipeline.sessSel") && this.sessReply?.focus) this.sessReply.focus();
+          if (z.into && this.currentView?.() === "bots" && shared("pipeline.sessSel") && this.sessReply?.focus) this.sessReply.focus();
           else this.zoneFocus?.focus();
         } else if (z.zone === "top" && part === "drag" && props()?.where === "title") {
           this.zoneFocus?.focus();

@@ -79,3 +79,10 @@ When Herdr isn't the front app no outline shows.
 On the top bar ←/→ (or ⌘⌥←/→) step a ring through its tools and tabs (sidebar toggle, back,
 forward, each tab, Needs you, the right panel's button); Enter presses the ringed one and goes back
 down. ⌘⌥↓ in an area still steps to its next row, tab or chat; ⌘⌥↑ no longer steps back.
+
+## Moving with plain keys (added)
+
+Two modes. Typing: a message box, terminal or web page has the keyboard and gets the arrows. Moving:
+an area itself has it (after ⌘⌥ + an arrow, or a click on it outside a box): plain ←/→ move between
+the nav, the page and the right panel, ↑ goes to the top bar (from the nav's first row too), Enter goes
+in (a chat's box, a web page). The area moved to keeps a soft outline while moving.

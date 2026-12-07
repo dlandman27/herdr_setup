@@ -347,6 +347,8 @@ export default class PipelineBoard extends View {
     // The top bar's remote handle (⌘⌥↑ takes it), before the drag strips return early below.
     if (props()?.part === "drag" && props()?.where === "title") this.zoneFocus = cx.focus_handle();
     // A session beside the page (the right panel): its reply box, before the copies that return early.
+    // A chat in the right panel: a plain handle too, so a click on it (not its box) lets the arrows move.
+    if (props()?.part === "session" && props()?.side === "right") this.zoneFocus = cx.focus_handle();
     if (props()?.part === "session") { this.sessReply = wrapBox("Message this session (Enter to send)…", 1, 8, (cx) => this.sessSend?.(cx), (cx) => this.sessPaste?.(cx), (on, cx) => { this.sessFocus = on; if (on) this.zoneHere(); cx.notify(); }); this.trScroll = ScrollHandle.new(); cx.bind_keys(CMD_KEYS); }
     // A bot's side panel (beside its chat tab): its ticket, crew and history, from the ledger.
     if (props()?.agentPanel) {
@@ -397,6 +399,8 @@ export default class PipelineBoard extends View {
       this.queenStarted = new Set();
       // The right panel's tab bar draws a web tab's address field.
       if (props()?.tabsBar) {
+        // The right panel's plain handle for moving with the keys (remote.js).
+        this.zoneFocus = cx.focus_handle();
         this.webAddr = InputState.new({ placeholder: "Search or enter an address" });
         this.webAddr.on("submit", (_e, cx) => this.webGo(cx));
         this.webAddr.on("focus", () => { this.webAddrTyping = true; });
@@ -833,7 +837,7 @@ export default class PipelineBoard extends View {
     const top = props()?.part === "drag" && props()?.where === "title";
     const area = props()?.part === "sidebar" ? "nav" : props()?.part === "main" ? "main" : props()?.side === "right" ? "right" : top ? "top" : null;
     const clicked = this.zoneGlow(area && !top && out?.on_mouse_down ? out.on_mouse_down("left", () => this.zoneClick(area)) : out, area);
-    return this.zoneFocus && clicked?.track_focus ? clicked.track_focus(this.zoneFocus).on_key_down((e, cx) => (top ? this.topKeyDown(e, cx) : this.navKeyDown(e, cx))) : clicked;
+    return this.zoneFocus && clicked?.track_focus ? clicked.track_focus(this.zoneFocus).on_key_down((e, cx) => this.zoneKeyDown(e, cx, area)) : clicked;
   }
 
   renderView(cx) {
