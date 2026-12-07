@@ -1,9 +1,9 @@
 // The Needs you page: bots' and queens' questions as items with their answers, All clear when
 // nothing waits. (Other Claude sessions' needs are needs.js.) Mixed into PipelineBoard by main.js.
 import { div, image, svg } from "gpui-kit";
-import { JOB_COLOR, MONO, N as NEUTRAL, O, R, T } from "./look.js";
+import { JOB_COLOR, MONO, N as NEUTRAL, O, R, SANS, T } from "./look.js";
 import { Textarea, h_flex, v_flex } from "gpui-base";
-import { exec, setShared, shared } from "herdr";
+import { closeOverlay, exec, openOverlay, setShared, shared } from "herdr";
 import { projectSlug } from "./hive.js";
 import * as ui from "./ui.js";
 import { sessionNeedItem, sessionNeeds } from "./needs.js";
@@ -71,6 +71,31 @@ export const needsPageMethods = {
         .when(!this.listInNav?.(), (el) => el.child(bar))
         .child((narrow ? v_flex().overflow_y_scrollbar() : h_flex()).id("needs-body").flex_1().min_h(0).w_full()
           .child(narrow ? side : list).child(narrow ? list : side)));
+  },
+
+  // Needs you as a dropdown under the top bar's pill: what's waiting, each with its answers. Opened by
+  // the copy that's asked (a pane copy, so it loads the tickets and plans itself).
+  openNeedsMenu() {
+    const n = ((shared("pipeline.side") ?? {}).needCount ?? 0) + sessionNeeds().length;
+    if (this.needsMenuId != null) closeOverlay(this.needsMenuId);
+    this.needsMenuId = openOverlay({ mod: "pipeline-board", kind: "popup", frame: "none", width: 460, height: Math.min(560, 64 + Math.max(1, n) * 150),
+      props: { part: "pane", scope: "needs", page: "needs", needsMenu: true } });
+  },
+
+  needsMenu(t, mine, hiveNeeds) {
+    const sess = sessionNeeds(), n = mine.length + hiveNeeds.length + sess.length;
+    return v_flex().id("needs-menu").size_full().min_h(0).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg().overflow_hidden()
+      .font_family(SANS).text_size(T.base).text_color(O.fg)
+      .child(h_flex().flex_none().h(44).px(14).gap(8).items_center().border_b(1).border_color(O.border)
+        .child(div().size(7).rounded_full().bg(n ? O.needs : O.passive))
+        .child(div().flex_1().font_semibold().child("Needs you"))
+        .when(n > 0, (el) => el.child(div().text_size(T.sm).text_color(O.mutedFg).child(String(n)))))
+      .child(n ? v_flex().id("needs-menu-list").flex_1().min_h(0).p(10).gap(10).overflow_y_scrollbar()
+          .when(mine.length + hiveNeeds.length > 0, (el) => el.child(this.needsStrip(t, mine, hiveNeeds)))
+          .children(sess.map((x) => sessionNeedItem(this, x)))
+        : v_flex().flex_1().items_center().justify_center().gap(4).p(20)
+          .child(div().font_semibold().child("All clear"))
+          .child(div().text_size(T.sm).text_color(O.mutedFg).child("Nothing needs you right now.")));
   },
 
   needReplyEl() { return Textarea.new(this.needReply).w_full().text_size(T.base); },

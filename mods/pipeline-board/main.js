@@ -877,11 +877,11 @@ export default class PipelineBoard extends View {
         const ping = shared("pipeline.needPing"), glow = Boolean(ping && Date.now() - ping.at < 6000);
         const pill = waiting > 0 ? h_flex().id("top-needs").h(26).px(10).gap(6).flex_none().items_center().rounded_full().cursor_pointer()
           .bg(O.needs + (glow ? "" : "26")).border(1).border_color(O.needs + (glow ? "" : "66"))
-          .hover((st) => st.bg(O.needs + "40")).tooltip(glow ? ping.title : "Open Needs you")
-          .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); setShared("pipeline.goScope", { scope: "needs", page: "needs", at: Date.now() }); cx.notify(); })
+          .hover((st) => st.bg(O.needs + "40")).tooltip(glow ? ping.title : "What needs you")
+          .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.openNeedsMenu(); cx.notify(); })
           .child(div().size(7).rounded_full().bg(glow ? "#ffffff" : O.needs))
           .child(div().text_size(T.sm).font_semibold().text_color(glow ? "#ffffff" : O.needs).child(`${waiting} need${waiting === 1 ? "s" : ""} you`)) : null;
-        const needsGo = () => setShared("pipeline.goScope", { scope: "needs", page: "needs", at: Date.now() });
+        const needsGo = () => this.openNeedsMenu();
         return el.child(div().flex_1().min_w(8)).when(Boolean(pill), (e2) => e2.child(this.topItem("top-needs", needsGo, pill)).child(div().w(6).flex_none())).child(this.topItem("top-dock", () => run("layout.toggle", { id: "dock" }), div().id("top-dock").relative().size(28).flex_none().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
           .hover((st) => st.bg(O.fg + "12")).tooltip(docked ? "Close the right panel (])" : "Open the right panel (])")
           .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); run("layout.toggle", { id: "dock" }); cx.notify(); })
@@ -1075,6 +1075,7 @@ export default class PipelineBoard extends View {
     // The bottom bar on its own (under an agent's session in the centre).
     if (props()?.part === "island") return div().id("island-root").size_full().relative().font_family(SANS).text_size(T.base).text_color(O.fg)
       .child(this.island(cards, mine.length + hiveNeeds.length, side));
+    if (props()?.needsMenu) return this.needsMenu(t, mine, hiveNeeds);
     // A side panel's page: just that page, on the panel's card.
     if (props()?.part === "pane" && (this.paneW ?? 999) < 170) return v_flex().id("pane-root").relative().size_full().min_h(0).rounded(18).bg(NEUTRAL[900])
       .on_size_change((size, cx) => { if (Math.abs((this.paneW ?? 0) - size.width) > 0.5) { this.paneW = size.width; cx.notify(); } })
@@ -1233,7 +1234,7 @@ export default class PipelineBoard extends View {
     // Needs you counts the bots' ✋s (every board) and any Claude session waiting on Dylan.
     const sessNeeds = sessionNeeds().length;
     const PLACES = [
-      ["needs", "Needs you", "pr-review/icons/status-review", (sd.needCount ?? 0) + sessNeeds, true, () => go("needs", "needs")],
+      // (Needs you isn't a place: the top bar's pill opens what's waiting as a dropdown.)
       ["tickets", "My issues", "pipeline-board/icons/ticket", sd.needCount ?? 0, (sd.needCount ?? 0) > 0, () => go("all", "board")],
       ["prs", "Reviews", "pr-review/icons/pr", prs.length, false, () => go("prs", "review")],
       ["projects", "Projects", "pr-review/icons/project", names.length, false, () => go("projects", "projects")],
@@ -1769,9 +1770,10 @@ export default class PipelineBoard extends View {
   go(scope, page) {
     // Home: Dylan's own inbox (desk), outside the boards.
     // (The old Inbox: anything still asking for it lands on Needs you.)
-    if (scope === "home") return this.go("needs", "needs");
-    // Needs you: everything waiting on Dylan, every board's bots and any Claude session.
-    if (scope === "needs") { this.islandMenu = null; return this.pickTab("needs"); }
+    if (scope === "home") return this.go("all", "board");
+    // Needs you: a dropdown from the top bar (no longer a page), and the page a past run was on
+    // gives way to the board.
+    if (scope === "needs") { this.islandMenu = null; this.openNeedsMenu(); return this.tab === "needs" ? this.go("all", "board") : undefined; }
     if (scope === "settings") { this.islandMenu = null; return this.pickTab("settings"); }
     // Projects: the list of projects (pick one to open its pages).
     if (scope === "projects") { this.islandMenu = null; return this.pickTab("projects"); }
