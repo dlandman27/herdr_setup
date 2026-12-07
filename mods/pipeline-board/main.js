@@ -878,59 +878,73 @@ export default class PipelineBoard extends View {
     return this.zoneFocus && clicked?.track_focus ? clicked.track_focus(this.zoneFocus).on_key_down((e, cx) => this.zoneKeyDown(e, cx, area)) : clicked;
   }
 
+  // The top bar: three pills over the window's backdrop. Left: the window buttons, the nav toggle,
+  // back/forward and the first half of the tabs. Middle: the dynamic island. Right: the rest of the
+  // tabs, the weather and the right panel's button. Each hugs what's in it; the middle stays centred.
+  topBar() {
+    // (The bar's own layout block drops its card colour once: the pills are the cards now.)
+    if (!this.topBgDone) {
+      this.topBgDone = true;
+      editLayout((tree) => { const n = findNode(tree, "titlebar"); if (!n || n.background === undefined) return false; delete n.background; }).catch(() => null);
+    }
+    const W = this.topW ?? 0, mid = (this.islW ?? 0) + 20, GAP = 6;
+    const side = W ? Math.max(160, W / 2 - mid / 2 - GAP) : 4000;
+    const n = recentList().length, half = Math.ceil(n / 2);
+    const pill = (id) => h_flex().id(id).h_full().min_w(0).items_center().gap(4).rounded(18).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_hidden();
+    const tool = (id, icon, tip, on, act, extra = null) => this.topItem(id, act, div().id(id).relative().size(28).flex_none().rounded(R.md).flex().items_center().justify_center()
+      .when(on, (el) => el.cursor_pointer().hover((st) => st.bg(O.fg + "12")).tooltip(tip))
+      .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); if (on) { act(); cx.notify(); } })
+      .child(svg(`mods/workspace-chrome/${icon}.svg`).size(16).text_color(on ? O.fg + "b3" : O.fg + "40"))
+      .when(Boolean(extra), (el) => el.child(extra)));
+    const h = navHist();
+    const left = pill("top-left").flex_none().max_w(side).pl(88).pr(6)
+      .child(tool("top-nav-toggle", "panel-left", this.navShut ? "Show the sidebar (⌘\\)" : "Hide the sidebar (⌘\\)", true, () => { toggleHive(); this.navShut = !this.navShut; }))
+      .children([[-1, "chevron-left", "Back"], [1, "chevron-right", "Forward"]].map(([step, ic, tip]) => {
+        const can = Boolean(h.list[h.i + step]);
+        return tool(`top-nav-${step < 0 ? "back" : "fwd"}`, ic, can ? `${tip}: ${h.list[h.i + step].title}` : tip, can, () => navGo(step));
+      }))
+      .when(Boolean(this.dashShown), (el) => el.child(h_flex().id("drag-back").flex_none().h(22).px(10).gap(6).items_center().rounded_full().cursor_pointer()
+        .bg(O.fg + "14").text_size(T.sm).font_medium().text_color(O.fg)
+        .hover((st) => st.bg(O.fg + "24")).tooltip("Back to the board (⌘[)")
+        .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); showBoard(); this.dashShown = false; cx.notify(); })
+        .child("← Board")))
+      .when(half > 0, (el) => el.child(div().w(1).h(16).mx(4).flex_none().bg(O.fg + "1f"))
+        .child(h_flex().id("top-tabs").flex_shrink(1).min_w(0).overflow_hidden().child(this.recentChips(0, half))));
+    const middle = pill("top-mid").flex_none().px(10).justify_center().child(this.dynIsland());
+    const docked = dockOpen(), unseen = shared("pipeline.showsUnseen") ?? 0, wx = this.weatherChip();
+    const right = pill("top-right").flex_none().max_w(side).pl(6).pr(6)
+      .when(n > half, (el) => el.child(h_flex().id("top-tabs-r").flex_shrink(1).min_w(0).overflow_hidden().child(this.recentChips(half)))
+        .child(div().w(1).h(16).mx(4).flex_none().bg(O.fg + "1f")))
+      .when(Boolean(wx), (el) => el.child(wx))
+      .child(tool("top-dock", "panel-right", docked ? "Close the right panel (])" : "Open the right panel (])", true, () => run("layout.toggle", { id: "dock" }),
+        unseen > 0 ? div().absolute().top(1).right(1).min_w(14).h(14).px(3).rounded_full().bg(O.needs).flex().items_center().justify_center()
+          .text_size(9).font_semibold().text_color("#ffffff").child(String(unseen)) : null));
+    return div().id("top-bar").size_full().relative().font_family(SANS)
+      .on_size_change((size, cx) => { if (Math.abs((this.topW ?? 0) - size.width) > 0.5) { this.topW = size.width; cx.notify(); } })
+      .on_mouse_move((e, cx) => this.chipDragMove(e, cx))
+      .on_mouse_up("left", (_e, cx) => this.endChipDrag(cx)).on_hover((hv, cx) => { if (!hv && this.rcDrag) { this.rcDrag = null; cx.notify(); } })
+      .child(div().absolute().top(0).bottom(0).left(0).flex().child(left))
+      .child(div().absolute().top(0).bottom(0).left(0).right(0).flex().justify_center().child(middle))
+      .child(div().absolute().top(0).bottom(0).right(0).flex().justify_end().child(right));
+  }
+
   renderView(cx) {
     if (props()?.palette) return palettePage(this);
     // The work side's strip clears the window buttons only when the nav is shut (they're over the nav otherwise).
     if (props()?.part === "drag" && props()?.where === "title") this.topStart();
+    if (props()?.part === "drag" && props()?.where === "title") return this.topBar();
     if (props()?.part === "drag") return h_flex().size_full().items_center().gap(4).min_w(0).overflow_hidden()
       .on_mouse_move((e, cx) => this.chipDragMove(e, cx))
       .on_mouse_up("left", (_e, cx) => this.endChipDrag(cx)).on_hover((h, cx) => { if (!h && this.rcDrag) { this.rcDrag = null; cx.notify(); } })
       // The top bar (where: "title") has the window buttons inside it: its chips start past them.
       .pl(props()?.where === "hive" ? 76 : props()?.where === "work" && !this.navShut ? 12 : props()?.where === "gap" ? 0 : 88).pr(8)
-      // The top bar's first tool, just past the window buttons: open or collapse the nav (⌘\).
-      .when(props()?.where === "title", (el) => el.child(this.topItem("top-nav-toggle", () => { toggleHive(); this.navShut = !this.navShut; }, div().id("top-nav-toggle").size(28).flex_none().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
-        .hover((st) => st.bg(O.fg + "12")).tooltip(this.navShut ? "Show the sidebar (⌘\\)" : "Hide the sidebar (⌘\\)")
-        .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); toggleHive(); this.navShut = !this.navShut; cx.notify(); })
-        .child(svg("mods/workspace-chrome/panel-left.svg").size(16).text_color(O.fg + "b3"))))
-        // Back and forward through where you've been (dimmed when there's nowhere to go).
-        .children([[-1, "chevron-left", "Back"], [1, "chevron-right", "Forward"]].map(([step, ic, tip]) => {
-          const h = navHist(), can = Boolean(h.list[h.i + step]);
-          return this.topItem(`top-nav-${step < 0 ? "back" : "fwd"}`, () => { if (can) navGo(step); }, div().id(`top-nav-${step < 0 ? "back" : "fwd"}`).size(28).flex_none().rounded(R.md).flex().items_center().justify_center()
-            .when(can, (el) => el.cursor_pointer().hover((st) => st.bg(O.fg + "12")).tooltip(`${tip}: ${h.list[h.i + step].title}`))
-            .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); if (can) { navGo(step); cx.notify(); } })
-            .child(svg(`mods/workspace-chrome/${ic}.svg`).size(16).text_color(can ? O.fg + "b3" : O.fg + "40")));
-        }))
-        .child(div().w(1).h(16).mx(4).flex_none().bg(O.fg + "1f")))
       .when(Boolean(this.dashShown), (el) => el.child(h_flex().id("drag-back").flex_none().h(22).px(10).gap(6).items_center().rounded_full().cursor_pointer()
         .bg("#0000004d").border(1).border_color("#ffffff26").text_size(T.sm).font_medium().text_color(O.fg)
         .hover((st) => st.bg("#00000080")).tooltip("Back to the board (⌘[)")
         .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); showBoard(); this.dashShown = false; cx.notify(); })
         .child("← Board")))
-      .when(props()?.where === "work", (el) => el.child(this.recentChips()))
-      // The top bar is split round the dynamic island in its middle: the tabs stop short of it.
-      .when(props()?.where === "title", (el) => el.relative()
-        .on_size_change((size, cx) => { if (Math.abs((this.topW ?? 0) - size.width) > 0.5) { this.topW = size.width; cx.notify(); } })
-        // Half the tabs (the first, rounded up) to its left, the rest just right of it.
-        .child(h_flex().id("top-tabs").flex_shrink(1).min_w(0).overflow_hidden()
-          .max_w(this.topW ? Math.max(120, this.topW / 2 - (this.islW ?? 0) / 2 - 16 - (this.dashShown ? 290 : 200)) : 4000)
-          .child(this.recentChips(0, Math.ceil(recentList().length / 2))))
-        .when(Boolean(this.topW) && recentList().length > 1, (e2) => e2.child(h_flex().id("top-tabs-r").absolute().top(0).bottom(0).items_center().overflow_hidden()
-          .left(this.topW / 2 + (this.islW ?? 0) / 2 + 12).max_w(Math.max(60, this.topW / 2 - (this.islW ?? 0) / 2 - 12 - 52))
-          .child(this.recentChips(Math.ceil(recentList().length / 2))))))
-      // The right panel's button, at the bar's right end (its unread count on it): shut it, or open it again.
-      .when(props()?.where === "title", (el) => {
-        const docked = dockOpen(), unseen = shared("pipeline.showsUnseen") ?? 0;
-        // (Waiting on you, agents working, what just happened: the dynamic island, centred over the bar.)
-        el = el.child(div().absolute().top(0).bottom(0).left(0).right(0).flex().items_center().justify_center().child(this.dynIsland()));
-        // The weather where you are, just before the right panel's button.
-        const wx = this.weatherChip();
-        return el.child(div().flex_1().min_w(8)).when(Boolean(wx), (e2) => e2.child(wx).child(div().w(4).flex_none())).child(this.topItem("top-dock", () => run("layout.toggle", { id: "dock" }), div().id("top-dock").relative().size(28).flex_none().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
-          .hover((st) => st.bg(O.fg + "12")).tooltip(docked ? "Close the right panel (])" : "Open the right panel (])")
-          .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); run("layout.toggle", { id: "dock" }); cx.notify(); })
-          .child(svg("mods/workspace-chrome/panel-right.svg").size(16).text_color(docked ? O.fg : O.fg + "b3"))
-          .when(unseen > 0, (e2) => e2.child(div().absolute().top(1).right(1).min_w(14).h(14).px(3).rounded_full().bg(O.needs).flex().items_center().justify_center()
-            .text_size(9).font_semibold().text_color("#ffffff").child(String(unseen))))));
-      });
+      .when(props()?.where === "work", (el) => el.child(this.recentChips()));
+
     this.renderCx = cx;
     if (!props()?.part || props().part === "main") this.liveTick(cx);
     const t = theme();
