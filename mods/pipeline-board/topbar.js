@@ -2,11 +2,13 @@
 // click, close and drag. Mixed into PipelineBoard by main.js.
 import { div, svg } from "gpui-kit";
 import { wavyOutline } from "./squiggle.js";
-import { O, R, T } from "./look.js";
+import { O, R, T, N as NEUTRAL } from "./look.js";
 import { h_flex } from "gpui-base";
-import { layout as herdrLayout, shared } from "herdr";
-import { closeCurrent, forget, moveRecent, navRecord, recentCurrent, recentList, remember, reopen } from "./recent.js";
+import { layout as herdrLayout, shared, setShared } from "herdr";
+import { closeCurrent, forget, navRecord, recentCurrent, recentList, remember, reopen } from "./recent.js";
 import { BACKDROP_TINT, PROJECT_PAGES, STACK, findNode } from "./main.js";
+
+const RC_GAP = 4;
 
 export const topbarMethods = {
   // Recent (the top bar): what's on screen right now, as a recent entry. A chat in the centre, a chat on
@@ -54,47 +56,79 @@ export const topbarMethods = {
   },
 
   // The chips: newest first; the one you're on is lit. A click reopens it; × (on hover) drops it.
-  // Dragging a chip: press, move 5px, and a line shows where it lands; let go to drop it there.
+  // Dragging one (as the right panel's tabs): press and move 5px, the chip floats under the pointer and the
+  // others slide out of its way; letting go glides it into its spot and keeps that order.
+  rcWidth(k) { return this.rcW?.[k] ?? 140; },
+
+  // The drag follows the pointer anywhere on the bar (main.js puts this on the strip).
+  chipDragMove(ev, cx) {
+    const d = this.rcDrag;
+    if (!d || (!d.moving && Math.abs(ev.position.x - d.x0) < 5)) return;
+    d.moving = true;
+    d.x = d.left + (ev.position.x - d.x0);
+    cx.notify();
+  },
+
   endChipDrag(cx) {
     const d = this.rcDrag;
     this.rcDrag = null;
     if (!d?.moving) return;
     this.rcDragJust = true;
     this.rcDragT = cx.timer.after(60, () => { this.rcDragJust = false; });
-    if (d.over && d.over !== d.key) moveRecent(d.key, d.over, d.after);
+    if (!d.order) return cx.notify();
+    let toX = 0;
+    for (const k of d.order) { if (k === d.key) break; toX += this.rcWidth(k) + RC_GAP; }
+    this.rcSettle = { key: d.key, order: d.order, fromX: d.x, toX, go: false };
+    const save = () => {
+      this.rcSettle = null;
+      const now = recentList(), list = d.order.map((k) => now.find((x) => x.key === k)).filter(Boolean);
+      if (list.length === now.length) setShared("pipeline.recent", list);
+    };
+    this.rcSettleT = [cx.timer.after(16, (cx) => { if (this.rcSettle) this.rcSettle.go = true; cx.notify(); }),
+      cx.timer.after(220, (cx) => { save(); cx.notify(); })];
     cx.notify();
   },
 
   recentChips() {
-    const list = recentList(), cur = recentCurrent(), d = this.rcDrag;
-    const line = (key, after) => (d?.moving && d.over === key && d.after === after && d.key !== key
-      ? div().w(2).h(20).flex_none().rounded_full().bg(O.fg + "cc") : null);
-    return list.flatMap((e, i) => {
-      const on = e.key === cur;
+    const list = recentList(), cur = recentCurrent(), d = this.rcDrag, wOf = (k) => this.rcWidth(k);
+    const xs = (l) => { const at = {}; let x = 0; for (const e of l) { at[e.key] = x; x += wOf(e.key) + RC_GAP; } return at; };
+    let shown = list;
+    if (d?.moving) {
+      const me = list.find((e) => e.key === d.key), others = list.filter((e) => e.key !== d.key);
+      const mid = d.x + wOf(d.key) / 2;
+      let x = 0, at = others.length;
+      for (let j = 0; j < others.length; j++) { if (mid < x + wOf(others[j].key) / 2) { at = j; break; } x += wOf(others[j].key) + RC_GAP; }
+      shown = me ? [...others.slice(0, at), me, ...others.slice(at)] : list;
+      d.order = shown.map((e) => e.key);
+    }
+    const settle = !d?.moving ? this.rcSettle : null;
+    if (settle) shown = settle.order.map((k) => list.find((e) => e.key === k)).filter(Boolean);
+    const live = d?.moving ? d : settle;
+    const shift = {};
+    if (live) { const from = xs(list), to = xs(shown); for (const e of list) shift[e.key] = to[e.key] - from[e.key]; }
+    const chipOf = (e, i, float = false) => {
+      const on = e.key === cur, held = Boolean(live) && live.key === e.key;
+      if (held && !float) return div().id(`rc-gap-${i}`).flex_none().w(wOf(e.key)).h(28);
       const tint = this.recentTint(e), sz = this.rcSz;
       // The one you're on looks like the nav's selected row: its place's colour as a soft box, a still
       // wavy outline (gentler, for the smaller chip) and a coloured icon. The others just hover.
-      const chip = h_flex().id(`rc-${i}`).relative().flex_shrink(1).min_w(0).max_w(200).h(28).pl(10).pr(5).gap(7).items_center().rounded(R.md).cursor_pointer()
-        .text_size(T.sm).text_color(on ? O.fg : O.fg + "a6")
-        .when(on, (el) => el.bg(tint + "1f").on_size_change((size, cx) => {
+      let chip = h_flex().id(`rc-${i}${float ? "-float" : ""}`).relative().flex_shrink(1).min_w(0).max_w(200).h(28).pl(10).pr(5).gap(7).items_center().rounded(R.md).cursor_pointer()
+        .text_size(T.sm).text_color(on || float ? O.fg : O.fg + "a6")
+        .when(on, (el) => el.bg(tint + "1f"))
+        .on_size_change((size, cx) => {
+          if (float) return;
+          let changed = false;
+          if (!held && Math.abs(wOf(e.key) - size.width) > 0.5) { (this.rcW ??= {})[e.key] = size.width; changed = true; }
           const o = this.rcSz;
-          if (!o || Math.abs(o.w - size.width) > 0.5 || Math.abs(o.h - size.height) > 0.5) { this.rcSz = { w: size.width, h: size.height }; cx.notify(); }
-        }))
-        .when(on && Boolean(sz), (el) => el.child(wavyOutline(sz.w, sz.h, tint + "d9", { r: 7, inset: 1.5, amp: 0.8, period: 8 })))
-        .when(!on, (el) => el.hover((st) => st.bg(O.fg + "12").text_color(O.fg)))
-        .tooltip(e.title)
-        .when(d?.moving && d.key === e.key, (el) => el.opacity(0.4))
-        // Pressing doesn't drag the window: it may start a chip drag; a click (no drag) reopens it.
-        .on_mouse_down("left", (ev, cx) => { cx.stop_propagation(); this.rcDrag = { key: e.key, x0: ev.position.x, moving: false, over: null, after: false }; })
-        .on_mouse_move((ev, cx) => {
-          const dr = this.rcDrag;
-          if (!dr) return;
-          if (!dr.moving && Math.abs(ev.position.x - dr.x0) < 5) return;
-          const after = (ev.local_position?.x ?? 0) > (ev.bounds?.width ?? 0) / 2;
-          if (dr.moving && dr.over === e.key && dr.after === after) return;
-          dr.moving = true; dr.over = e.key; dr.after = after;
-          cx.notify();
+          if (on && (!o || Math.abs(o.w - size.width) > 0.5 || Math.abs(o.h - size.height) > 0.5)) { this.rcSz = { w: size.width, h: size.height }; changed = true; }
+          if (changed) cx.notify();
         })
+        .when(on && Boolean(sz) && !float, (el) => el.child(wavyOutline(sz.w, sz.h, tint + "d9", { r: 7, inset: 1.5, amp: 0.8, period: 8 })))
+        .when(!on && !float, (el) => el.hover((st) => st.bg(O.fg + "12").text_color(O.fg)))
+        .tooltip(e.title)
+        // Pressing doesn't drag the window: it may start a chip drag; a click (no drag) reopens it.
+        .on_mouse_down("left", (ev, cx) => { cx.stop_propagation(); this.rcDrag = { key: e.key, x0: ev.position.x, left: xs(list)[e.key] ?? 0, moving: false }; })
+        .on_mouse_up("left", (_e, cx) => this.endChipDrag(cx))
         .on_click((_e, cx) => { if (this.rcDragJust || this.rcDrag?.moving) return; if (!on) reopen(e); cx.notify(); })
         .child(svg(`mods/${e.icon}.svg`).size(14).flex_none().text_color(on ? tint : O.fg + "99"))
         .child(div().flex_1().min_w(0).truncate().child(e.title))
@@ -109,7 +143,15 @@ export const topbarMethods = {
           .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); forget(e.key); cx.notify(); })
           .on_click((_e, cx) => cx.stop_propagation())
           .child("×")));
-      return [line(e.key, false), chip, line(e.key, true)].filter(Boolean);
-    });
+      // The dragged chip itself: solid, lifted, drawn last (over the others) where the pointer has it.
+      if (float) return chip.absolute().top(0).left(d?.moving ? d.x : settle.go ? settle.toX : settle.fromX)
+        .when(Boolean(settle), (el) => el.transition("left", { duration: 180, easing: "ease-out" }))
+        .w(wOf(e.key)).flex_none().bg(NEUTRAL[700]).border(1).border_color("#ffffff26").shadow_lg().hover((st) => st.bg(NEUTRAL[700]));
+      return live ? chip.left(shift[e.key] ?? 0).transition("left", { duration: 160, easing: "ease-out" }) : chip;
+    };
+    const fi = live ? list.findIndex((e) => e.key === live.key) : -1;
+    return h_flex().id("rc-row").relative().flex_shrink(1).min_w(0).h(28).gap(RC_GAP).items_center()
+      .children(list.map((e, i) => chipOf(e, i)))
+      .when(fi >= 0, (el) => el.child(chipOf(list[fi], fi, true)));
   },
 };
