@@ -109,7 +109,7 @@ export const topbarMethods = {
     const chipOf = (e, i, float = false) => {
       const on = e.key === cur, held = Boolean(live) && live.key === e.key;
       if (held && !float) return div().id(`rc-gap-${i}`).flex_none().w(wOf(e.key)).h(28);
-      const tint = this.recentTint(e), sz = this.rcSz;
+      const tint = this.recentTint(e), sz = this.rcSz, hov = !float && !held && this.rcHover === e.key;
       // The one you're on looks like the nav's selected row: its place's colour as a soft box, a still
       // wavy outline (gentler, for the smaller chip) and a coloured icon. The others just hover.
       let chip = h_flex().id(`rc-${i}${float ? "-float" : ""}`).relative().flex_shrink(1).min_w(0).max_w(200).h(28).pl(10).pr(5).gap(7).items_center().rounded(R.md).cursor_pointer()
@@ -126,6 +126,8 @@ export const topbarMethods = {
         .when(on && Boolean(sz) && !float, (el) => el.child(wavyOutline(sz.w, sz.h, tint + "d9", { r: 7, inset: 1.5, amp: 0.8, period: 8 })))
         .when(!on && !float, (el) => el.hover((st) => st.bg(O.fg + "12").text_color(O.fg)))
         .tooltip(e.title)
+        // × only on the one you point at.
+        .on_hover((over, cx) => { if (float) return; if (over) this.rcHover = e.key; else if (this.rcHover === e.key) this.rcHover = null; cx.notify(); })
         // Pressing doesn't drag the window: it may start a chip drag; a click (no drag) reopens it.
         .on_mouse_down("left", (ev, cx) => { cx.stop_propagation(); this.rcDrag = { key: e.key, x0: ev.position.x, left: xs(list)[e.key] ?? 0, moving: false }; })
         .on_mouse_up("left", (_e, cx) => this.endChipDrag(cx))
@@ -133,12 +135,12 @@ export const topbarMethods = {
         .child(svg(`mods/${e.icon}.svg`).size(14).flex_none().text_color(on ? tint : O.fg + "99"))
         .child(div().flex_1().min_w(0).truncate().child(e.title))
         // The tab you're on closes too (as ctrl-W: you land on the one to its left).
-        .when(on, (el) => el.child(div().id("rc-close").size(18).flex_none().rounded(R.sm).flex().items_center().justify_center()
+        .when(on && hov, (el) => el.child(div().id("rc-close").size(18).flex_none().rounded(R.sm).flex().items_center().justify_center()
           .text_color(O.fg + "80").hover((st) => st.bg(O.fg + "1f").text_color(O.fg)).tooltip("Close tab (ctrl-W)")
           .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); closeCurrent(); cx.notify(); })
           .on_click((_e, cx) => cx.stop_propagation())
           .child("×")))
-        .when(!on, (el) => el.child(div().id(`rcx-${i}`).size(18).flex_none().rounded(R.sm).flex().items_center().justify_center()
+        .when(!on && hov, (el) => el.child(div().id(`rcx-${i}`).size(18).flex_none().rounded(R.sm).flex().items_center().justify_center()
           .text_color(O.fg + "80").hover((st) => st.bg(O.fg + "1f").text_color(O.fg))
           .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); forget(e.key); cx.notify(); })
           .on_click((_e, cx) => cx.stop_propagation())
@@ -147,6 +149,10 @@ export const topbarMethods = {
       if (float) return chip.absolute().top(0).left(d?.moving ? d.x : settle.go ? settle.toX : settle.fromX)
         .when(Boolean(settle), (el) => el.transition("left", { duration: 180, easing: "ease-out" }))
         .w(wOf(e.key)).flex_none().bg(NEUTRAL[700]).border(1).border_color("#ffffff26").shadow_lg().hover((st) => st.bg(NEUTRAL[700]));
+      // (Its × keeps its room while hidden, so pointing at a tab doesn't shift the others.)
+      if (!hov) chip = chip.child(div().size(18).flex_none());
+      // (The keyboard remote can step onto it: Enter opens it.)
+      chip = this.topItem?.(`rc-${e.key}`, () => { if (!on) reopen(e); }, chip) ?? chip;
       return live ? chip.left(shift[e.key] ?? 0).transition("left", { duration: 160, easing: "ease-out" }) : chip;
     };
     const fi = live ? list.findIndex((e) => e.key === live.key) : -1;

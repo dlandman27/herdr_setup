@@ -6,7 +6,7 @@
 import { run, shared, setShared, props, home } from "herdr";
 import { readFile } from "fs/promises";
 import { div } from "gpui-kit";
-import { O } from "./look.js";
+import { O, R } from "./look.js";
 import { editLayout, hiveHidden, toggleHive } from "./main.js";
 import { rightTabs, activeWeb } from "./righttabs.js";
 import { openSession, archived } from "./sessions.js";
@@ -28,6 +28,18 @@ export const zoneNow = () => shared("pipeline.zone")?.zone ?? "main";
 export const remoteMethods = {
   zoneKey(c) {
     const at = Date.now(), now = zoneNow();
+    // The top bar: ⌘⌥↑ goes up to it from anywhere, ⌘⌥↓ (or Esc) back down to where you were;
+    // while on it, ⌘⌥←/→ step through its tools and tabs (as plain ←/→ do) and Enter presses one.
+    if (c === "zone-up") {
+      if (now !== "top") setShared("pipeline.zonePrev", now);
+      setShared("pipeline.zone", { zone: "top", at });
+      return this.zoneBorder("top");
+    }
+    if (now === "top") {
+      if (c === "zone-down") return this.topLeave();
+      setShared("pipeline.topKey", { d: c === "zone-left" ? -1 : 1, at });
+      return this.zoneBorder("top");
+    }
     if (c === "zone-left" || c === "zone-right") {
       const zone = ZONES[Math.max(0, Math.min(ZONES.length - 1, ZONES.indexOf(now) + (c === "zone-left" ? -1 : 1)))];
       if (zone === "nav" && hiveHidden()) toggleHive();
@@ -37,7 +49,8 @@ export const remoteMethods = {
       setShared("pipeline.zone", { zone, at });
       return this.zoneBorder(zone);
     }
-    const d = c === "zone-up" ? -1 : 1;
+    // ⌘⌥↓ in an area: the next row (nav), tab (right panel) or chat (main).
+    const d = 1;
     if (now === "nav") setShared("pipeline.navKey", { d, at });
     else if (now === "right") {
       const st = rightTabs(), n = st.tabs.length;
@@ -121,6 +134,42 @@ export const remoteMethods = {
     cx.notify();
   },
 
+  // The top bar's keyboard row (its copy): `this.topRows` ([{ id, go }], in the order drawn), `this.topCur`.
+  // topStart begins a drawing (and applies ⌘⌥←/→ heard by another copy); topItem registers one and rings it.
+  topStart() {
+    this.topRows = this.topNext ?? this.topRows ?? [];
+    this.topNext = [];
+    const k = shared("pipeline.topKey");
+    if (k && k.at > (this.topKeyAt ?? this.bornAt ?? 0)) { this.topKeyAt = k.at; this.topMove(k.d); }
+  },
+  topItem(id, go, el) {
+    if (props()?.where !== "title") return el;
+    (this.topNext ??= []).push({ id, go });
+    if (!(this.topCur === id && this.zoneFocus?.is_focused())) return el;
+    // A ring drawn over it (taking no room).
+    return el.relative().child(div().absolute().top(0).left(0).size_full().rounded(R.md).border(1.5).border_color(O.fg + "b3"));
+  },
+  topMove(d) {
+    const rows = this.topRows ?? [];
+    if (!rows.length) return;
+    const i = rows.findIndex((r) => r.id === this.topCur);
+    this.topCur = rows[i < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, i + d))].id;
+  },
+  topLeave() {
+    setShared("pipeline.zone", { zone: shared("pipeline.zonePrev") ?? "main", at: Date.now() });
+  },
+  // Plain ←/→, Enter and Esc while the top bar has the keyboard. Enter presses it and goes back down
+  // (to where it opened, or where you were).
+  topKeyDown(e, cx) {
+    if (!this.zoneFocus?.is_focused()) return;
+    if (e.key === "left" || e.key === "right") this.topMove(e.key === "left" ? -1 : 1);
+    else if (e.key === "enter" || e.key === "space") { (this.topRows ?? []).find((r) => r.id === this.topCur)?.go(); this.topLeave(); }
+    else if (e.key === "escape" || e.key === "down") this.topLeave();
+    else return;
+    cx.stop_propagation();
+    cx.notify();
+  },
+
   // Clicking into a chat's box counts as being in that area (quietly: nothing lights up or moves).
   zoneHere() {
     const part = props()?.part;
@@ -152,6 +201,10 @@ export const remoteMethods = {
         } else if (z.zone === "main" && part === "main") {
           if (this.currentView?.() === "bots" && shared("pipeline.sessSel") && this.sessReply?.focus) this.sessReply.focus();
           else this.zoneFocus?.focus();
+        } else if (z.zone === "top" && part === "drag" && props()?.where === "title") {
+          this.zoneFocus?.focus();
+          // (Starts on the tab you're on, else the first tool.)
+          this.topCur = (this.topRows ?? []).find((r) => r.id === `rc-${shared("pipeline.recentCur")}`)?.id ?? this.topRows?.[0]?.id ?? null;
         } else if (z.zone === "nav" && part === "sidebar") { this.zoneFocus?.focus(); this.navCur = null; this.navMove(0); }
       } catch (e) { console.log(`[remote] ${e?.message ?? e}`); }
       cx.notify();

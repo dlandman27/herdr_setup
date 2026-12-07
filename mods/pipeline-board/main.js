@@ -454,7 +454,7 @@ export default class PipelineBoard extends View {
     // again from its own localStorage.
     this.owner = props()?.part === "sidebar" || props()?.part == null;
     // What takes the keyboard when the remote lands on the nav or the main page (remote.js).
-    if (props()?.part === "sidebar" || props()?.part === "main") this.zoneFocus = cx.focus_handle();
+    if (props()?.part === "sidebar" || props()?.part === "main" || (props()?.part === "drag" && props()?.where === "title")) this.zoneFocus = cx.focus_handle();
     // A pane shows one page of one board, set by its props (below); its navigation stays inside it.
     this.bornAt = Date.now();
     // A reload: a shared change redraws every copy (a light copy otherwise waits for its next event).
@@ -827,31 +827,34 @@ export default class PipelineBoard extends View {
     // The nav and the main page hold the remote's focus handle (and the nav its ↑/↓/Enter).
     // A click into an area selects it (the remote's next arrow goes from there).
     // (The right panel: its tab bar, and what's under it unless that's a web page, which draws itself.)
-    const area = props()?.part === "sidebar" ? "nav" : props()?.part === "main" ? "main" : props()?.side === "right" ? "right" : null;
-    const clicked = this.zoneGlow(area && out?.on_mouse_down ? out.on_mouse_down("left", () => this.zoneClick(area)) : out, area);
-    return this.zoneFocus && clicked?.track_focus ? clicked.track_focus(this.zoneFocus).on_key_down((e, cx) => this.navKeyDown(e, cx)) : clicked;
+    // (The top bar: its tools and tabs, ←/→ through them, Enter to press one; not selected by a click.)
+    const top = props()?.part === "drag" && props()?.where === "title";
+    const area = props()?.part === "sidebar" ? "nav" : props()?.part === "main" ? "main" : props()?.side === "right" ? "right" : top ? "top" : null;
+    const clicked = this.zoneGlow(area && !top && out?.on_mouse_down ? out.on_mouse_down("left", () => this.zoneClick(area)) : out, area);
+    return this.zoneFocus && clicked?.track_focus ? clicked.track_focus(this.zoneFocus).on_key_down((e, cx) => (top ? this.topKeyDown(e, cx) : this.navKeyDown(e, cx))) : clicked;
   }
 
   renderView(cx) {
     if (props()?.palette) return palettePage(this);
     // The work side's strip clears the window buttons only when the nav is shut (they're over the nav otherwise).
+    if (props()?.part === "drag" && props()?.where === "title") this.topStart();
     if (props()?.part === "drag") return h_flex().size_full().items_center().gap(4).min_w(0).overflow_hidden()
       .on_mouse_move((e, cx) => this.chipDragMove(e, cx))
       .on_mouse_up("left", (_e, cx) => this.endChipDrag(cx)).on_hover((h, cx) => { if (!h && this.rcDrag) { this.rcDrag = null; cx.notify(); } })
       // The top bar (where: "title") has the window buttons inside it: its chips start past them.
       .pl(props()?.where === "hive" ? 76 : props()?.where === "work" && !this.navShut ? 12 : props()?.where === "gap" ? 0 : 88).pr(8)
       // The top bar's first tool, just past the window buttons: open or collapse the nav (⌘\).
-      .when(props()?.where === "title", (el) => el.child(div().id("top-nav-toggle").size(28).flex_none().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
+      .when(props()?.where === "title", (el) => el.child(this.topItem("top-nav-toggle", () => { toggleHive(); this.navShut = !this.navShut; }, div().id("top-nav-toggle").size(28).flex_none().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
         .hover((st) => st.bg(O.fg + "12")).tooltip(this.navShut ? "Show the sidebar (⌘\\)" : "Hide the sidebar (⌘\\)")
         .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); toggleHive(); this.navShut = !this.navShut; cx.notify(); })
-        .child(svg("mods/workspace-chrome/panel-left.svg").size(16).text_color(O.fg + "b3")))
+        .child(svg("mods/workspace-chrome/panel-left.svg").size(16).text_color(O.fg + "b3"))))
         // Back and forward through where you've been (dimmed when there's nowhere to go).
         .children([[-1, "chevron-left", "Back"], [1, "chevron-right", "Forward"]].map(([step, ic, tip]) => {
           const h = navHist(), can = Boolean(h.list[h.i + step]);
-          return div().id(`top-nav-${step < 0 ? "back" : "fwd"}`).size(28).flex_none().rounded(R.md).flex().items_center().justify_center()
+          return this.topItem(`top-nav-${step < 0 ? "back" : "fwd"}`, () => { if (can) navGo(step); }, div().id(`top-nav-${step < 0 ? "back" : "fwd"}`).size(28).flex_none().rounded(R.md).flex().items_center().justify_center()
             .when(can, (el) => el.cursor_pointer().hover((st) => st.bg(O.fg + "12")).tooltip(`${tip}: ${h.list[h.i + step].title}`))
             .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); if (can) { navGo(step); cx.notify(); } })
-            .child(svg(`mods/workspace-chrome/${ic}.svg`).size(16).text_color(can ? O.fg + "b3" : O.fg + "40"));
+            .child(svg(`mods/workspace-chrome/${ic}.svg`).size(16).text_color(can ? O.fg + "b3" : O.fg + "40")));
         }))
         .child(div().w(1).h(16).mx(4).flex_none().bg(O.fg + "1f")))
       .when(Boolean(this.dashShown), (el) => el.child(h_flex().id("drag-back").flex_none().h(22).px(10).gap(6).items_center().rounded_full().cursor_pointer()
@@ -872,12 +875,13 @@ export default class PipelineBoard extends View {
           .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); setShared("pipeline.goScope", { scope: "needs", page: "needs", at: Date.now() }); cx.notify(); })
           .child(div().size(7).rounded_full().bg(glow ? "#ffffff" : O.needs))
           .child(div().text_size(T.sm).font_semibold().text_color(glow ? "#ffffff" : O.needs).child(`${waiting} need${waiting === 1 ? "s" : ""} you`)) : null;
-        return el.child(div().flex_1().min_w(8)).when(Boolean(pill), (e2) => e2.child(pill).child(div().w(6).flex_none())).child(div().id("top-dock").relative().size(28).flex_none().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
+        const needsGo = () => setShared("pipeline.goScope", { scope: "needs", page: "needs", at: Date.now() });
+        return el.child(div().flex_1().min_w(8)).when(Boolean(pill), (e2) => e2.child(this.topItem("top-needs", needsGo, pill)).child(div().w(6).flex_none())).child(this.topItem("top-dock", () => run("layout.toggle", { id: "dock" }), div().id("top-dock").relative().size(28).flex_none().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
           .hover((st) => st.bg(O.fg + "12")).tooltip(docked ? "Close the right panel (])" : "Open the right panel (])")
           .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); run("layout.toggle", { id: "dock" }); cx.notify(); })
           .child(svg("mods/workspace-chrome/panel-right.svg").size(16).text_color(docked ? O.fg : O.fg + "b3"))
           .when(unseen > 0, (e2) => e2.child(div().absolute().top(1).right(1).min_w(14).h(14).px(3).rounded_full().bg(O.needs).flex().items_center().justify_center()
-            .text_size(9).font_semibold().text_color("#ffffff").child(String(unseen)))));
+            .text_size(9).font_semibold().text_color("#ffffff").child(String(unseen))))));
       });
     this.renderCx = cx;
     const t = theme();

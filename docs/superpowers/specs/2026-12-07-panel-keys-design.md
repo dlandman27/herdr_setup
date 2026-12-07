@@ -72,3 +72,10 @@ When Herdr isn't the front app no outline shows.
   opens a place, ⌘⌥→ twice lands in the chat with the box focused; ⌘⌥↓ in the panel moves to the next
   tab; with a chat filling the main page ⌘⌥↓ opens the next chat. Same with a web tab (the page scrolls
   with the arrows) and with the right panel shut.
+
+## The top bar (added)
+
+⌘⌥↑ from any area goes up to the top bar; ⌘⌥↓ or Esc goes back down to the area you came from.
+On the top bar ←/→ (or ⌘⌥←/→) step a ring through its tools and tabs (sidebar toggle, back,
+forward, each tab, Needs you, the right panel's button); Enter presses the ringed one and goes back
+down. ⌘⌥↓ in an area still steps to its next row, tab or chat; ⌘⌥↑ no longer steps back.
