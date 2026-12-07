@@ -198,45 +198,44 @@ export const rightTabsMethods = {
     const btn = (id, path, tip, onClick) => div().id(id).size(28).flex_none().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
       .hover((h) => h.bg(O.hover)).tooltip(tip).on_click((_e, cx) => { onClick(); cx.notify(); }).child(icon(path));
     // Tabs share the bar: each shrinks (to 56px) rather than running off the end.
-    const drag = this.rtDrag;
-    // Where a dragged tab will land: a bar at this tab's left (or right) edge.
-    const dropAt = (key, after) => (drag?.moving && drag.over === key && drag.after === after && drag.key !== key
-      ? div().absolute().top(6).bottom(6).w(2).rounded_full().bg(O.fg + "cc").when(after, (el) => el.right(-2)).when(!after, (el) => el.left(-2)) : null);
-    const tab = (t, i) => {
-      const on = t.key === st.active, v = t.view;
+    // A tab being dragged floats under the pointer, and the others close up round where it would land
+    // (that order is what letting go keeps). Widths are each tab's last measured one.
+    const drag = this.rtDrag, GAP = 2, wOf = (k) => this.rtW?.[k] ?? 120;
+    let shown = st.tabs, lift = 0;
+    if (drag?.moving) {
+      const me = st.tabs.find((t) => t.key === drag.key), others = st.tabs.filter((t) => t.key !== drag.key);
+      const left = drag.x - drag.grab, mid = left + wOf(drag.key) / 2;
+      let x = 0, at = others.length;
+      for (let j = 0; j < others.length; j++) { if (mid < x + wOf(others[j].key) / 2) { at = j; break; } x += wOf(others[j].key) + GAP; }
+      shown = me ? [...others.slice(0, at), me, ...others.slice(at)] : st.tabs;
+      lift = left - others.slice(0, at).reduce((a, t) => a + wOf(t.key) + GAP, 0);
+      drag.order = shown.map((t) => t.key);
+    }
+    const tab = (t) => {
+      const on = t.key === st.active, v = t.view, i = st.tabs.indexOf(t), held = drag?.moving && drag.key === t.key;
       const face = (v.kind === "chat" || v.kind === "terminal") && v.agent ? this.face?.(v.agent, 16) : null;
       const fav = v.kind === "web" ? favicon(on && webNow()?.url ? webNow().url : v.url, this.renderCx) : null;
       // A segment of the pill: the one you're on a raised pill of its own, the rest muted until hovered.
       // (⌃n is in its tooltip.)
-      return h_flex().id(`rt-${i}`).relative().h_full().flex_1().min_w(56).max_w(220).px(12).gap(8).items_center().rounded_full().cursor_pointer()
+      return h_flex().id(`rt-${t.key}`).relative().h_full().flex_1().min_w(56).max_w(220).px(12).gap(8).items_center().rounded_full().cursor_pointer()
         .tooltip(i < 9 ? `${titleOfTab(v)} · ⌃${i + 1}` : titleOfTab(v))
         .when(on, (el) => el.bg("#ffffff1f").border(1).border_color("#ffffff1a").shadow_sm())
         .when(!on, (el) => el.hover((h) => h.bg(O.hover)))
         // × on the one you're on, and on any you point at.
         .on_hover((over, cx) => { if (over) this.rtHover = t.key; else if (this.rtHover === t.key) this.rtHover = null; cx.notify(); })
-        // Dragging: a press arms it, 5px of movement picks it up; the tab under the pointer shows a line
-        // where it will land, and letting go there moves it.
-        .on_mouse_down("left", (e) => { this.rtDrag = { key: t.key, x0: e.position.x, moving: false, over: null, after: false }; })
-        .on_mouse_move((e, cx) => {
-          const d = this.rtDrag;
-          if (!d) return;
-          if (!d.moving && Math.abs(e.position.x - d.x0) < 5) return;
-          const after = (e.local_position?.x ?? 0) > (e.bounds?.width ?? 0) / 2;
-          if (d.moving && d.over === t.key && d.after === after) return;
-          d.moving = true; d.over = t.key; d.after = after;
-          cx.notify();
-        })
+        .on_size_change((size, cx) => { if (!held && Math.abs(wOf(t.key) - size.width) > 0.5) { (this.rtW ??= {})[t.key] = size.width; cx.notify(); } })
+        // Dragging: a press arms it (where on the tab it was taken), 5px of movement picks it up (the bar
+        // follows the pointer), letting go keeps the new order.
+        .on_mouse_down("left", (e) => { this.rtDrag = { key: t.key, x0: e.position.x, grab: e.local_position?.x ?? 0, moving: false }; })
         .on_mouse_up("left", (_e, cx) => this.rtDrop(cx))
-        .when(drag?.moving && drag.key === t.key, (el) => el.opacity(0.5))
-        .when(Boolean(dropAt(t.key, false)), (el) => el.child(dropAt(t.key, false)))
-        .when(Boolean(dropAt(t.key, true)), (el) => el.child(dropAt(t.key, true)))
+        .when(held, (el) => el.left(lift).bg("#ffffff2e").border(1).border_color("#ffffff26").shadow_lg())
         .on_click((_e, cx) => { if (this.rtDragJust) return; ask("select", { key: t.key }); cx.notify(); })
         .child(face ? div().size(16).flex_none().rounded_full().overflow_hidden().child(face)
           : fav ? image(fav).size(14).flex_none().rounded(R.sm) : icon(ICON[v.kind] ?? "pipeline-board/icons/chat", on ? O.fg : O.mutedFg))
         .child(div().flex_1().min_w(0).truncate().text_size(T.sm).when(on, (el) => el.font_medium()).text_color(on ? O.fg : O.mutedFg)
           .child(on && v.kind === "web" && webNow()?.title ? webNow().title : titleOfTab(v)))
         .when(Boolean(t.dot), (el) => el.child(div().size(7).flex_none().rounded_full().bg(O.needs)))
-        .when(on || this.rtHover === t.key, (el) => el.child(div().id(`rt-x-${i}`).size(18).flex_none().rounded_full().flex().items_center().justify_center()
+        .when(!held && (on || this.rtHover === t.key), (el) => el.child(div().id(`rt-x-${t.key}`).size(18).flex_none().rounded_full().flex().items_center().justify_center()
           .hover((h) => h.bg(O.hover)).on_click((_e, cx) => { cx.stop_propagation(); ask("close", { key: t.key }); cx.notify(); })
           .child(svg("mods/workspace-chrome/x.svg").size(11).text_color(O.mutedFg))));
     };
@@ -249,11 +248,18 @@ export const rightTabsMethods = {
     if (web?.url && !this.webAddrTyping && this.webAddr && this.webAddrShown !== web.url) { this.webAddrShown = web.url; this.webAddr.set_value?.(web.url); }
     const appWeb = appMode(act?.view);
     const tabsRow = h_flex().id("rt-bar").w_full().h(44).flex_none().px(8).gap(4).items_center()
-      // Let go anywhere on the bar: a drag ends (moved if it was over a tab).
+      // A drag follows the pointer anywhere on the bar; letting go anywhere on it ends it.
+      .on_mouse_move((e, cx) => {
+        const d = this.rtDrag;
+        if (!d || (!d.moving && Math.abs(e.position.x - d.x0) < 5)) return;
+        d.moving = true;
+        d.x = (e.local_position?.x ?? 0) - 8; // (the bar's padding: x in the strip of tabs)
+        cx.notify();
+      })
       .on_mouse_up("left", (_e, cx) => this.rtDrop(cx))
       // + right after the last tab (as ChatGPT has it); the panel's own buttons at the far end.
       .child(h_flex().id("rt-tabs").flex_1().min_w(0).h(34).gap(2).items_center().overflow_x_scroll()
-        .children(st.tabs.map(tab))
+        .children(shown.map(tab))
         .child(div().id("rt-new").size(26).flex_none().rounded_full().flex().items_center().justify_center().cursor_pointer()
           .hover((h) => h.bg(O.hover)).tooltip("New tab").on_click((_e, cx) => { ask("new"); cx.notify(); }).child(icon("pipeline-board/icons/plus"))))
       .when(Boolean(canWide), (el) => el.child(btn("rt-wide", "pipeline-board/icons/expand", "Open in the centre", () => ask("wide"))))
@@ -277,7 +283,7 @@ export const rightTabsMethods = {
     return v_flex().size_full().pt(2).bg(HEAD_BG).rounded_t(18).border_b(1).border_color(O.border).font_family(SANS).child(tabsRow).child(addrRow);
   },
 
-  // The end of a tab drag: the dragged tab goes before (or after) the one it was over.
+  // The end of a tab drag: the order it showed while dragging is kept.
   rtDrop(cx) {
     const d = this.rtDrag;
     this.rtDrag = null;
@@ -285,11 +291,10 @@ export const rightTabsMethods = {
     // The click that ends a drag isn't a click on the tab it ended over.
     this.rtDragJust = true;
     this.rtDragT = cx.timer.after(60, () => { this.rtDragJust = false; });
-    if (d.over && d.over !== d.key) {
-      const st = rightTabs(), moved = st.tabs.find((t) => t.key === d.key);
-      const tabs = st.tabs.filter((t) => t.key !== d.key);
-      const at = tabs.findIndex((t) => t.key === d.over);
-      if (moved && at >= 0) { tabs.splice(at + (d.after ? 1 : 0), 0, moved); setShared(KEY, { ...st, tabs }); }
+    const st = rightTabs();
+    if (d.order) {
+      const tabs = d.order.map((k) => st.tabs.find((t) => t.key === k)).filter(Boolean);
+      if (tabs.length === st.tabs.length) setShared(KEY, { ...st, tabs });
     }
     cx.notify();
   },
