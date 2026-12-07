@@ -60,15 +60,20 @@ const GRADIENTS = ["volcano", "ocean", "dusk", "forest", "sunset", "aurora", "mi
 // Neutrals and muted tones first (the everyday ones), then the bright colours.
 const NEUTRALS = { black: "#0a0a0b", charcoal: "#161618", graphite: "#232326", iron: "#2e2e33", none: NEUTRAL[700], zinc: "#52525b",
   stone: "#3a3633", espresso: "#2b231f", navy: "#151c2c", ink: "#1b2230", moss: "#2a3127", sage: "#3b463d" };
-export const SOLIDS = { ...NEUTRALS, maroon: "#5c1a1a", lime: "#3f6212", grass: "#166534", slate: "#334155", blue: "#1d4ed8", teal: "#0f766e", green: "#15803d", purple: "#6d28d9", pink: "#be185d", red: "#b91c1c", orange: "#c2410c" };
+// Light ones, for light mode (text straight on them turns dark: O.ink follows the backdrop).
+const LIGHTS = { paper: "#f4f3ef", cloud: "#eceef1", linen: "#efe7dc", sand: "#e8dcc4", mist: "#dfe7ee", powder: "#dbe8f7",
+  mint: "#dcefe3", pistachio: "#e3ecd6", butter: "#f7f0d2", peach: "#f8e3d3", blush: "#f5e1e1", lilac: "#e9e3f5" };
+export const SOLIDS = { ...NEUTRALS, ...LIGHTS, maroon: "#5c1a1a", lime: "#3f6212", grass: "#166534", slate: "#334155", blue: "#1d4ed8", teal: "#0f766e", green: "#15803d", purple: "#6d28d9", pink: "#be185d", red: "#b91c1c", orange: "#c2410c" };
 // Each backdrop's colour as a line on the dark panels (a selection's wavy outline): a gradient's
 // bright end, a solid's lighter shade.
 export const BACKDROP_TINT = { volcano: "#e0703f", ocean: "#38a3e0", dusk: "#c75592", forest: "#6fbf73", sunset: "#f08a4b", aurora: "#a78bfa",
   midnight: "#6b7fd7", rose: "#e87a9a", lagoon: "#34d3c4", ember: "#f59e0b", plum: "#c084fc", sky: "#7dd3fc",
   black: "#a1a1aa", charcoal: "#a1a1aa", graphite: "#b4b4bb", iron: "#c4c4cb", zinc: "#d4d4d8", stone: "#c8beb6", espresso: "#c9a68c",
   navy: "#8fa3c8", ink: "#9db0cc", moss: "#9fb58f", sage: "#b3c4b0",
+  paper: "#8a847c", cloud: "#64748b", linen: "#a8896a", sand: "#a1834f", mist: "#5b7a96", powder: "#3b82f6",
+  mint: "#3f9a62", pistachio: "#6b8f3a", butter: "#c9a227", peach: "#e07a3f", blush: "#d0617a", lilac: "#8b6fd6",
   maroon: "#9c3b3b", lime: "#a3e635", grass: "#22c55e", none: "#d4d4d4", slate: "#94a3b8", blue: "#60a5fa", teal: "#2dd4bf", green: "#4ade80", purple: "#a78bfa", pink: "#f472b6", red: "#f87171", orange: "#fb923c" };
-const BACKDROPS = [...Object.keys(NEUTRALS), ...GRADIENTS, ...Object.keys(SOLIDS).filter((k) => !NEUTRALS[k])]; // a board column (and its cards): room for three-line titles
+const BACKDROPS = [...Object.keys(NEUTRALS), ...Object.keys(LIGHTS), ...GRADIENTS, ...Object.keys(SOLIDS).filter((k) => !NEUTRALS[k] && !LIGHTS[k])]; // a board column (and its cards): room for three-line titles
 // A modal's entrance: drawn transparent and a little low, then (once it's on screen) faded in as it
 // rises. GPUI animates the change; shown flips one frame after the modal opens.
 const fadeUp = (el, shown) => el.relative().opacity(shown ? 1 : 0).top(shown ? 0 : 18)
@@ -816,6 +821,8 @@ export default class PipelineBoard extends View {
     const fwd = props()?.part === "main" ? shared("pipeline.cmdFwd") : null;
     if (fwd && fwd.at > (this.fwdAt ?? this.bornAt ?? 0)) { this.fwdAt = fwd.at; if (Date.now() - fwd.at < 3000) this.boardCmd(fwd.c); }
     const light = applyMode(themeIsLight(theme()));
+    // Text straight on the backdrop: dark on a light one, else white.
+    O.ink = LIGHTS[this.appBackdrop()] ? "#1c1917" : "#ffffff";
     // Light ⇄ dark: a layer in the old mode's colour covers this view and fades out, so the switch
     // cross-fades (GPUI animates opacity, not colours).
     if (this.wasLight !== undefined && this.wasLight !== light) {
