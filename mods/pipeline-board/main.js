@@ -36,6 +36,7 @@ import { panelCtlMethods } from "./panelctl.js";
 import { lookMethods } from "./point.js";
 import { codeTabMethods } from "./codetab.js";
 import { remoteMethods } from "./remote.js";
+import { liveMethods } from "./live.js";
 import { openLink } from "./links.js";
 
 export const ROOT = `${home()}/.claude/pipeline`;
@@ -892,6 +893,7 @@ export default class PipelineBoard extends View {
             .text_size(9).font_semibold().text_color("#ffffff").child(String(unseen))))));
       });
     this.renderCx = cx;
+    if (!props()?.part || props().part === "main") this.liveTick(cx);
     const t = theme();
     const sv = shared("pipeline.view");
     // The panel the rail opens beside itself when hovered: the full nav, solid, over the page.
@@ -1436,6 +1438,8 @@ export default class PipelineBoard extends View {
             .child(`and ${inside[key]().length - 12} more: open the panel`)))), dropLine(key, true)].filter(Boolean)))
       // Settings, at the bottom of the rail too.
       .child(div().flex_1().min_h(12))
+      // The Live area (the focus timer), just above Settings.
+      .child(this.liveArea(true))
       .child(this.railHover("left", "nav-settings", "Settings", div().id("nav-settings").size(46).relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
         .when(scope === "settings", (el) => el.bg(O.fg + "14").child(wavyOutline(46, 46, O.fg + "d9", { r: 9, inset: 1.5, amp: 1.1, period: 10 })))
         .when(scope !== "settings", (el) => el.hover((st) => st.bg(O.fg + "12")))
@@ -1481,7 +1485,9 @@ export default class PipelineBoard extends View {
         .child((listed ? v_flex().id("nav-pane").flex_1().min_h(0).child(body)
           : v_flex().id("nav-pane").flex_1().min_h(0).px(4).pb(8).overflow_y_scrollbar().child(body))
           // Hovered open, picking something from the list shuts it.
-          .when(peek, (el) => el.on_mouse_up("left", (_e, cx) => { this.peekT = cx.timer.after(120, () => run("layout.peek_close")); })));
+          .when(peek, (el) => el.on_mouse_up("left", (_e, cx) => { this.peekT = cx.timer.after(120, () => run("layout.peek_close")); })))
+        // The Live area (the focus timer), at the bottom.
+        .child(div().flex_none().px(4).pb(10).child(this.liveArea()));
     }
     if (props()?.part === "sidebar" && shared("pipeline.navWide") !== false) setShared("pipeline.navWide", false);
     return v_flex().id("nav").size_full().min_w(220).pl(8).pr(4).pt(10).pb(10).gap(2).overflow_y_scrollbar().text_color(O.fg)
@@ -1545,6 +1551,8 @@ export default class PipelineBoard extends View {
             ico(f.icon), O.gold))));
       })
       .child(div().flex_1().min_h(16))
+      // The Live area (the focus timer), above Settings.
+      .child(this.liveArea()).child(div().flex_none().h(4))
       .when(Boolean(rows), (el) => { rows.push({ id: "nav-settings", go: () => go("settings", "settings"), on: scope === "settings" }); this.navRows = rows;
         // (A ⌘⌥↑/↓ heard above moves once every row is known.)
         if (this.navPend) { const d = this.navPend; this.navPend = 0; this.navMove(d); }
@@ -5383,4 +5391,4 @@ export default class PipelineBoard extends View {
 }
 
 // Pages and pieces kept in their own files, as methods on the board.
-Object.assign(PipelineBoard.prototype, assistantsMethods, projectsMethods, needsPageMethods, topbarMethods, rightTabsMethods, allTicketsMethods, panelCtlMethods, lookMethods, codeTabMethods, remoteMethods);
+Object.assign(PipelineBoard.prototype, assistantsMethods, projectsMethods, needsPageMethods, topbarMethods, rightTabsMethods, allTicketsMethods, panelCtlMethods, lookMethods, codeTabMethods, remoteMethods, liveMethods);
