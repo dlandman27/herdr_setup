@@ -239,7 +239,7 @@ function continueSession(view, s, cx, prompt = null) {
 
 // New chat: a fresh Claude Code session in a Herdr terminal (named like a continued one, so this page
 // talks to it), started in `cwd` with an id we pick, and opened as a tab straight away.
-function newChat(view, cx, cwd) {
+function newChat(view, cx, cwd, prompt = "") {
   view.newMenu = false;
   view.sessBusy = "new";
   view.sessError = null;
@@ -248,7 +248,7 @@ function newChat(view, cx, cwd) {
     const id = ((await exec("uuidgen", []).catch(() => null))?.stdout ?? "").trim().toLowerCase();
     if (!id) { view.sessBusy = null; view.sessError = "couldn't make a session id"; cx.notify(); return; }
     const shell = ["zsh", "-lic", 'exec "$@"', "zsh"];
-    const r = await exec("hc", ["run", "--bg", "--json", "--outlive-parent", "--name", `claude-${id.slice(0, 8)}`, "--cwd", cwd, ...shell, "claude", ...chatRules(view), "--session-id", id]).catch((e) => ({ code: 1, stderr: String(e) }));
+    const r = await exec("hc", ["run", "--bg", "--json", "--outlive-parent", "--name", `claude-${id.slice(0, 8)}`, "--cwd", cwd, ...shell, "claude", ...chatRules(view), "--session-id", id, ...(prompt ? [prompt] : [])]).catch((e) => ({ code: 1, stderr: String(e) }));
     view.sessBusy = null;
     let addr = null;
     try { addr = JSON.parse(r.stdout).address; } catch {}
@@ -256,7 +256,7 @@ function newChat(view, cx, cwd) {
     (view.newChats ??= new Set()).add(id);
     view.trFast = Date.now();
     view.sessAt = 0;
-    openSession({ id, title: `New chat · ${folder(cwd)}`, active: true });
+    openSession({ id, title: prompt ? prompt.replace(/\s+/g, " ").slice(0, 48) : `New chat · ${folder(cwd)}`, active: true });
     cx.notify();
   });
 }
@@ -428,30 +428,64 @@ export function sessionsPage(view, cx, { mode = "both" } = {}) {
           onClick: (cx) => { view.chatEarlier = earlierCap + 40; cx.notify(); } })))));
 
   const convo = sel ? transcriptPage(view, cx, sel, { inbox: true })
-    // No chat open: start a new one (in one of your recent folders), or pick up a recent one.
-    : card().id("ss-empty").flex_1().h_full().overflow_y_scrollbar().child(v_flex().w_full().max_w(620).mx_auto().px(24).pt(40).pb(24).gap(22)
-      .child(h_flex().gap(12).items_center()
-        .child(div().size(44).flex_none().rounded_full().bg(tint + "1f").flex().items_center().justify_center()
-          .child(svg("mods/pipeline-board/icons/chat.svg").size(20).text_color(tint)))
-        .child(v_flex().gap(2)
-          .child(div().text_size(T.lg).font_semibold().text_color(O.fg).child("Chats"))
-          .child(div().text_size(T.sm).text_color(O.mutedFg).child(view.sessBusy === "new" ? "Starting a new chat…" : "Start a new one, or pick up where you left off."))))
-      .child(v_flex().gap(8)
-        .child(ui.label("NEW CHAT IN"))
-        .child(h_flex().flex_wrap().gap(8).children((folders.length ? folders : [home()]).map((cwd, i) =>
-          h_flex().id(`ss-ef-${i}`).h(40).pl(10).pr(14).gap(8).items_center().rounded(R.md).cursor_pointer()
-            .bg(O.fg + "0d").border(1).border_color(O.cardEdge).hover((st) => st.bg(O.fg + "1a"))
-            .on_click((_e, cx) => { if (view.sessBusy !== "new") newChat(view, cx, cwd); })
-            .child(div().text_size(16).text_color(O.fg).child("+"))
-            .child(div().text_size(T.sm).font_medium().text_color(O.fg).child(folder(cwd) || "~"))))))
-      .when(shown.length > 0, (el) => el.child(v_flex().gap(2)
-        .child(div().pb(6).child(ui.label("RECENT")))
-        .children(shown.slice(0, 8).map(row)))));
+    // No chat open: a message box in the middle that starts a new chat (in the default folder, which
+    // the chip under it changes and remembers), and the recent chats under it.
+    : emptyChats(view, cx, card, folders, shown.slice(0, 6).map(row));
 
   if (mode === "list") return inbox;
   return h_flex().flex_1().min_h(0).items_start().gap(8).px(12).py(4)
     .when(mode !== "detail" && !(narrow && sel), (el) => el.child(inbox))
     .when(mode === "detail" || !narrow || Boolean(sel), (el) => el.child(v_flex().flex_1().min_w(0).h_full().child(convo)));
+}
+
+// Chats with none open: a greeting, the new-chat box and the recent chats, centred.
+function emptyChats(view, cx, card, folders, recent) {
+  const box = view.newChatBox;
+  const cwd = shared("pipeline.chatCwd") ?? folders[0] ?? home();
+  const busy = view.sessBusy === "new";
+  const go = (cx) => {
+    if (busy) return;
+    const text = (box?.value() ?? "").trim();
+    box?.set_value("");
+    newChat(view, cx, cwd, text);
+  };
+  view.newChatGo = go;
+  const accent = SQ.you;
+  const picks = [...new Set([cwd, ...folders, home()])].slice(0, 9);
+  const chip = h_flex().id("nc-cwd").h(28).pl(8).pr(6).gap(6).items_center().rounded_full().cursor_pointer()
+    .bg(view.cwdMenu ? O.fg + "1a" : O.fg + "0d").hover((st) => st.bg(O.fg + "1a")).tooltip("Where new chats start")
+    .on_click((_e, cx) => { view.cwdMenu = !view.cwdMenu; cx.notify(); })
+    .child(svg("mods/workspace-chrome/folder.svg").size(13).text_color(O.mutedFg))
+    .child(div().text_size(T.sm).font_medium().text_color(O.fg).child(folder(cwd) || "~"))
+    .child(svg("mods/workspace-chrome/chevron-down.svg").size(12).text_color(O.mutedFg));
+  const send = h_flex().id("nc-send").size(32).flex_none().rounded_full().items_center().justify_center()
+    .when(!busy, (el) => el.bg(accent).cursor_pointer().hover((st) => st.opacity(0.85)).on_click((_e, cx) => go(cx)))
+    .when(busy, (el) => el.bg(O.muted))
+    .child(svg("mods/pipeline-board/icons/arrow-up.svg").size(15).text_color(busy ? O.mutedFg : "#1c1917"));
+  const compose = v_flex().id("nc-box").w_full().gap(10).p(12).rounded(R.lg).bg(NEUTRAL[800]).border(1).border_color(O.cardEdge).shadow_md()
+    .child(box ? Textarea.new(box).w_full().text_size(T.base).text_color(O.fg) : div())
+    .child(h_flex().gap(8).items_center().child(chip).child(div().flex_1())
+      .when(busy, (el) => el.child(div().text_size(T.sm).text_color(O.mutedFg).child("Starting…")))
+      .child(send));
+  // The folders to pick from, under the box while the chip is open; the pick is the new default.
+  const menu = view.cwdMenu && h_flex().id("nc-cwds").w_full().flex_wrap().gap(6)
+    .children(picks.map((p, i) => h_flex().id(`nc-cwd-${i}`).h(28).px(10).gap(6).items_center().rounded_full().cursor_pointer()
+      .border(1).border_color(p === cwd ? accent + "99" : O.cardEdge).bg(p === cwd ? accent + "1f" : "transparent").hover((st) => st.bg(O.fg + "14"))
+      .on_click((_e, cx) => { setShared("pipeline.chatCwd", p); view.cwdMenu = false; cx.notify(); })
+      .child(svg("mods/workspace-chrome/folder.svg").size(12).text_color(p === cwd ? accent : O.mutedFg))
+      .child(div().text_size(T.sm).text_color(O.fg).child(folder(p) || "~"))));
+  return card().id("ss-empty").flex_1().h_full().child(v_flex().id("ss-empty-scroll").size_full().overflow_y_scrollbar()
+    .child(v_flex().w_full().min_h_full().items_center().justify_center().px(24).py(32)
+      .child(v_flex().w_full().max_w(640).gap(14)
+        .child(v_flex().gap(4).items_center().pb(8)
+          .child(svg("mods/pipeline-board/icons/chat.svg").size(26).text_color(accent))
+          .child(div().pt(6).text_size(T.xl + 4).font_semibold().text_color(O.fg).child("What are we working on?"))
+          .child(div().text_size(T.sm).text_color(O.mutedFg).child(view.sessError ? `Couldn't start it: ${view.sessError}` : "Start a chat, or pick up one below.")))
+        .child(compose)
+        .when(Boolean(menu), (el) => el.child(menu))
+        .when(recent.length > 0, (el) => el.child(v_flex().gap(2).pt(18)
+          .child(div().pb(6).px(8).child(ui.label("RECENT")))
+          .children(recent))))));
 }
 
 // The open sessions as tabs: All, then each open one (× closes it). The open ones can be dragged into
