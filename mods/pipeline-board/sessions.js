@@ -31,6 +31,9 @@ const when = (iso) => {
 };
 // Open sessions: the tabs (shared, so the nav lists them too). Opening one adds it and shows it;
 // closing its tab shows the next one, or the list when none is left.
+// The longest line of a message, in characters (a rough width before it's drawn).
+const longest = (t) => Math.max(0, ...String(t ?? "").split("\n").map((l) => l.length));
+
 export function openSession(s) {
   const open = (shared("pipeline.sessOpen") ?? []).filter((x) => x.id !== s.id);
   setShared("pipeline.sessOpen", [...open, { id: s.id, title: s.title, active: Boolean(s.active) }].slice(-12));
@@ -809,10 +812,15 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
         // Full width, cut off at the max height: a long screenshot shows its top instead of shrinking to a sliver.
         .child(div().max_h(pane ? 200 : 300).rounded(R.md).overflow_hidden().child(image(src).w(pane ? 260 : 420))),
         `img-${key}-${j}`, view.bubSz, fc + "99", { r: 14, amp: 1.2, period: 12 }); })) : null;
+    // The widest a bubble of yours gets: its cap, or the transcript's width when that's narrower.
+    const bubCap = Math.max(120, Math.min(pane ? 340 : 640, (view.trW ?? Infinity) - 40));
     const msg = m.role === "user"
       // (min_w 0: a bubble narrower than its text wraps it instead of running off the panel.)
       // Yours in the app's squiggle: a soft fill in the Agents colour with a wavy outline, sized to the bubble.
-      ? h_flex().id(`tm-${i}`).w_full().min_w(0).justify_end().child(v_flex().id(`tmb-${i}`).relative().min_w(0).max_w(pane ? 340 : 640).flex_shrink(1).px(14).py(10).rounded(R.lg).bg(tint + "1f")
+      ? h_flex().id(`tm-${i}`).w_full().min_w(0).justify_end().child(v_flex().id(`tmb-${i}`).relative().min_w(0).max_w(bubCap).flex_shrink(1).px(14).py(10).rounded(R.lg).bg(tint + "1f")
+        // Text too long for one line gets the bubble's full width to wrap in (left to shrink on a narrow
+        // window, it shrank to a letter wide and the message ran down the screen one letter a line).
+        .when(longest(c.text) * 7.5 + 28 >= bubCap, (el) => el.w(bubCap))
         .on_size_change((size, cx) => {
           const o = view.bubSz[key];
           if (!o || Math.abs(o.w - size.width) > 0.5 || Math.abs(o.h - size.height) > 0.5) { view.bubSz[key] = { w: size.width, h: size.height }; cx.notify(); }
@@ -946,6 +954,7 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
       // Past ~400px a "↓ Latest" button shows; it scrolls to the last message.
       .relative()
       .child(v_flex().id("ss-tr").flex_1().min_h(0).px(10).py(10).gap(12).overflow_y_scrollbar()
+        .on_size_change((size, cx) => { if (Math.abs((view.trW ?? 0) - size.width) > 0.5) { view.trW = size.width; cx.notify(); } })
         .when(Boolean(view.trScroll), (el) => el.track_scroll(view.trScroll))
         .on_scroll_wheel((e, cx) => {
           const was = (view.trUp ?? 0) > 400;
