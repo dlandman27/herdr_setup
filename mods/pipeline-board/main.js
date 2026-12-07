@@ -836,6 +836,7 @@ export default class PipelineBoard extends View {
     if (props()?.palette) return palettePage(this);
     // The work side's strip clears the window buttons only when the nav is shut (they're over the nav otherwise).
     if (props()?.part === "drag") return h_flex().size_full().items_center().gap(4).min_w(0).overflow_hidden()
+      .on_mouse_move((e, cx) => this.chipDragMove(e, cx))
       .on_mouse_up("left", (_e, cx) => this.endChipDrag(cx)).on_hover((h, cx) => { if (!h && this.rcDrag) { this.rcDrag = null; cx.notify(); } })
       // The top bar (where: "title") has the window buttons inside it: its chips start past them.
       .pl(props()?.where === "hive" ? 76 : props()?.where === "work" && !this.navShut ? 12 : props()?.where === "gap" ? 0 : 88).pr(8)
@@ -858,7 +859,7 @@ export default class PipelineBoard extends View {
         .hover((st) => st.bg("#00000080")).tooltip("Back to the board (⌘[)")
         .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); showBoard(); this.dashShown = false; cx.notify(); })
         .child("← Board")))
-      .when(props()?.where === "work" || props()?.where === "title", (el) => el.children(this.recentChips()))
+      .when(props()?.where === "work" || props()?.where === "title", (el) => el.child(this.recentChips()))
       // The right panel's button, at the bar's right end (its unread count on it): shut it, or open it again.
       .when(props()?.where === "title", (el) => {
         const docked = dockOpen(), unseen = shared("pipeline.showsUnseen") ?? 0;
@@ -3322,11 +3323,13 @@ export default class PipelineBoard extends View {
   // The board's backdrop: a gradient image behind the lists, like a Trello board background.
   // The board's area: see-through, so the window's backdrop (one picture behind everything, set on the
   // layout's root by matchDock) shows behind the lists, the sidebar and the chat alike.
+  // Now in a solid frame like the other pages (the lists were floating on the window's picture).
   backdrop(content) {
-    return v_flex().id("backdrop").flex_1().min_h(0).relative().overflow_hidden()
+    return v_flex().id("backdrop").flex_1().min_h(0).px(12).py(4).child(v_flex().id("board-frame").flex_1().min_h(0).relative().overflow_hidden()
+      .rounded(R.box).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge)
       .child(content)
       // The lists' bar, always shown along the board's bottom edge (below the switcher).
-      .child(Scrollbar.horizontal("columns").mode("always").absolute().inset_0());
+      .child(Scrollbar.horizontal("columns").mode("always").absolute().inset_0()));
   }
 
   // Each board keeps its own backdrop: the one picked for it, else one chosen from its name.
