@@ -37,6 +37,7 @@ import { lookMethods } from "./point.js";
 import { codeTabMethods } from "./codetab.js";
 import { remoteMethods } from "./remote.js";
 import { liveMethods } from "./live.js";
+import { weatherMethods, weatherHex, weatherTint, weatherIsLight } from "./weather.js";
 import { openLink } from "./links.js";
 
 export const ROOT = `${home()}/.claude/pipeline`;
@@ -73,7 +74,12 @@ export const BACKDROP_TINT = { volcano: "#e0703f", ocean: "#38a3e0", dusk: "#c75
   paper: "#8a847c", cloud: "#64748b", linen: "#a8896a", sand: "#a1834f", mist: "#5b7a96", powder: "#3b82f6",
   mint: "#3f9a62", pistachio: "#6b8f3a", butter: "#c9a227", peach: "#e07a3f", blush: "#d0617a", lilac: "#8b6fd6",
   maroon: "#9c3b3b", lime: "#a3e635", grass: "#22c55e", none: "#d4d4d4", slate: "#94a3b8", blue: "#60a5fa", teal: "#2dd4bf", green: "#4ade80", purple: "#a78bfa", pink: "#f472b6", red: "#f87171", orange: "#fb923c" };
-const BACKDROPS = [...Object.keys(NEUTRALS), ...Object.keys(LIGHTS), ...GRADIENTS, ...Object.keys(SOLIDS).filter((k) => !NEUTRALS[k] && !LIGHTS[k])]; // a board column (and its cards): room for three-line titles
+// "weather" (weather.js): a living colour, the weather where Dylan is and the time of day, in the showing
+// mode's palette. A hidden getter on SOLIDS and BACKDROP_TINT, so everything that turns a backdrop into a
+// colour (fills, the window's background, accents) takes it as a solid without knowing.
+Object.defineProperty(SOLIDS, "weather", { get: () => weatherHex(), enumerable: false });
+Object.defineProperty(BACKDROP_TINT, "weather", { get: () => weatherTint(), enumerable: false });
+const BACKDROPS = [...Object.keys(NEUTRALS), ...Object.keys(LIGHTS), ...GRADIENTS, ...Object.keys(SOLIDS).filter((k) => !NEUTRALS[k] && !LIGHTS[k]), "weather"]; // a board column (and its cards): room for three-line titles
 // A modal's entrance: drawn transparent and a little low, then (once it's on screen) faded in as it
 // rises. GPUI animates the change; shown flips one frame after the modal opens.
 const fadeUp = (el, shown) => el.relative().opacity(shown ? 1 : 0).top(shown ? 0 : 18)
@@ -498,6 +504,8 @@ export default class PipelineBoard extends View {
     this.webAddr.on("submit", (_e, cx) => this.webGo(cx));
     this.webAddr.on("focus", () => { this.webAddrTyping = true; });
     this.webAddr.on("blur", (_e, cx) => { this.webAddrTyping = false; this.webAddrShown = null; cx.notify(); });
+    // The Weather background: Settings' city box, and (main copy) keeping the weather fresh.
+    this.weatherInit(cx);
     // The Overview's property menus each open on a search field, as Linear's do.
     this.ovSearch = Object.fromEntries([["status", "Change status…"], ["priority", "Set priority…"], ["lead", "Set lead…"], ["members", "Add members…"]]
       .map(([k, ph]) => { const st = InputState.new({ placeholder: ph }); st.on("change", (_e, cx) => cx.notify()); return [k, st]; }));
@@ -840,7 +848,8 @@ export default class PipelineBoard extends View {
       }).catch(() => null);
     }
     // Text straight on the backdrop: dark on a light one, else white.
-    O.ink = LIGHTS[this.appBackdrop()] ? "#1c1917" : "#ffffff";
+    const shownBd = this.appBackdrop();
+    O.ink = LIGHTS[shownBd] || (shownBd === "weather" && weatherIsLight()) ? "#1c1917" : "#ffffff";
     // Light ⇄ dark: a layer in the old mode's colour covers this view and fades out, so the switch
     // cross-fades (GPUI animates opacity, not colours).
     if (this.wasLight !== undefined && this.wasLight !== light) {
@@ -3283,15 +3292,15 @@ export default class PipelineBoard extends View {
     // The app's one background (big preview tiles), then each project's colour (its card strip, circle and accents).
     // Backgrounds are dropdowns: a button with the pick's swatch and name; open, its menu (inline, under
     // it) has every backdrop in groups as small swatches. Light and dark mode each have one.
-    const GROUPS = [["Dark", Object.keys(NEUTRALS)], ["Light", Object.keys(LIGHTS)], ["Gradients", GRADIENTS],
+    const GROUPS = [["Living", ["weather"]], ["Dark", Object.keys(NEUTRALS)], ["Light", Object.keys(LIGHTS)], ["Gradients", GRADIENTS],
       ["Colours", Object.keys(SOLIDS).filter((k) => !NEUTRALS[k] && !LIGHTS[k])]];
     const nameOf = (bd) => (bd === "none" ? "grey" : bd);
-    const picker = (id, current, pick) => {
+    const picker = (id, current, pick, mode) => {
       const open = this.bgOpen === id;
       const btn = h_flex().id(`bgp-${id}`).h(32).pl(6).pr(10).gap(8).items_center().rounded(R.md).cursor_pointer()
         .border(1).border_color(open ? O.fg + "33" : O.border).bg(open ? O.fg + "14" : O.fg + "0a").hover((st) => st.bg(O.fg + "14"))
         .on_click((_e, cx) => { this.bgOpen = open ? null : id; cx.notify(); })
-        .child(this.backdropFill(current, div().w(28).h(20).flex_none().rounded(R.sm).overflow_hidden().border(1).border_color(O.cardEdge)))
+        .child(this.backdropFill(current, div().w(28).h(20).flex_none().rounded(R.sm).overflow_hidden().border(1).border_color(O.cardEdge), mode))
         .child(div().text_size(T.sm).text_color(O.fg).child(nameOf(current)))
         .child(svg("mods/workspace-chrome/chevron-down.svg").size(12).text_color(O.mutedFg));
       const menu = v_flex().id(`bgm-${id}`).mt(6).w(360).p(10).gap(10).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg()
@@ -3299,15 +3308,18 @@ export default class PipelineBoard extends View {
         .children(GROUPS.map(([g, list]) => v_flex().gap(6)
           .child(div().text_size(T.xs).font_semibold().text_color(O.mutedFg).child(g))
           .child(h_flex().flex_wrap().gap(6).children(list.map((bd) => this.backdropFill(bd, div().id(`bgo-${id}-${bd}`).w(36).h(24).rounded(R.sm).overflow_hidden().cursor_pointer()
-            .border(current === bd ? 2 : 1).border_color(current === bd ? O.fg : O.cardEdge).tooltip(nameOf(bd))
-            .on_click((_e, cx) => { pick(bd); this.bgOpen = null; cx.notify(); })))))));
+            .border(current === bd ? 2 : 1).border_color(current === bd ? O.fg : O.cardEdge).tooltip(bd === "weather" ? "weather: follows the sky where you are" : nameOf(bd))
+            .on_click((_e, cx) => { pick(bd); this.bgOpen = null; cx.notify(); }), mode))))));
       // (A popup: it floats over the page under the button.)
       return Popup.new(`bgpop-${id}`, btn).anchor("top_left").when(open, (el) => el.content(menu));
     };
     const modeRow = (k, label) => h_flex().gap(12).items_start()
       .child(div().w(90).flex_none().h(32).flex().items_center().text_size(T.sm).text_color(O.mutedFg).child(label))
-      .child(picker(`app-${k}`, this.appBackdrop(k), (bd) => this.setBackdrop("app", bd, k)));
-    const big = v_flex().w_full().gap(8).child(modeRow("light", "Light mode")).child(modeRow("dark", "Dark mode"));
+      .child(picker(`app-${k}`, this.appBackdrop(k), (bd) => this.setBackdrop("app", bd, k), k));
+    // Weather picked for either mode: where you are (a city), and what it's doing there.
+    const weatherOn = this.appBackdrop("light") === "weather" || this.appBackdrop("dark") === "weather";
+    const big = v_flex().w_full().gap(8).child(modeRow("light", "Light mode")).child(modeRow("dark", "Dark mode"))
+      .when(weatherOn, (el) => el.child(this.weatherRow(90)));
     // One section: its name and what it does on the left, its controls filling the rest.
     const narrow = this.narrow();
     const section = (sid, title, about, body) => (narrow ? v_flex().gap(10) : h_flex().gap(20).items_start())
@@ -3450,7 +3462,8 @@ export default class PipelineBoard extends View {
   }
 
   // A swatch or thumbnail of a backdrop: its color, or its gradient stretched over the box.
-  backdropFill(name, el) {
+  backdropFill(name, el, mode) {
+    if (name === "weather") return el.bg(weatherHex(mode));
     return SOLIDS[name] ? el.bg(SOLIDS[name]) : el.child(image(`mods/pipeline-board/backdrops/${name}.png`).size_full());
   }
 
@@ -5474,4 +5487,4 @@ export default class PipelineBoard extends View {
 }
 
 // Pages and pieces kept in their own files, as methods on the board.
-Object.assign(PipelineBoard.prototype, assistantsMethods, projectsMethods, needsPageMethods, topbarMethods, rightTabsMethods, allTicketsMethods, panelCtlMethods, lookMethods, codeTabMethods, remoteMethods, liveMethods);
+Object.assign(PipelineBoard.prototype, assistantsMethods, projectsMethods, needsPageMethods, topbarMethods, rightTabsMethods, allTicketsMethods, panelCtlMethods, lookMethods, codeTabMethods, remoteMethods, liveMethods, weatherMethods);
