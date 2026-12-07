@@ -104,7 +104,9 @@ const hexLum = (hex) => {
 };
 
 // Whether Herdr's current theme is light (its terminal background).
-export function themeIsLight(theme) { return hexLum(theme?.background ?? theme?.canvas) > 0.5; }
+// (By the text colour: the pipeline layout pins "background" dark whatever the appearance, so a
+// light theme's background can still read dark. Dark ink means a light theme.)
+export function themeIsLight(theme) { return theme?.foreground ? hexLum(theme.foreground) < 0.5 : hexLum(theme?.background ?? theme?.canvas) > 0.5; }
 
 // Switches the palette (cheap when nothing changed). Returns whether it's light.
 export function applyMode(light) {

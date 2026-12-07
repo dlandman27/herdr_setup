@@ -1367,7 +1367,10 @@ export default class PipelineBoard extends View {
     // The rail's icon (hovering the rail opens the whole nav over the page, so no menu of its own).
     const railIcon = (key, icon, n, alert, onClick) => div().id(`nav-${key}`).size(46).relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
       // On an icon, the hover panel lists that place; on the rail between icons, the place you're on.
+      // (Assistants has no list: hovering it shuts the hover panel rather than opening an empty one.)
+      .when(key === "assistants", (el) => el.tooltip("Assistants"))
       .on_hover((h, cx) => {
+        if (h && key === "assistants") { this.iconOver = null; run("layout.peek_close"); return; }
         if (h) { this.iconOver = key; if (shared("pipeline.peekPlace") !== key) setShared("pipeline.peekPlace", key); return; }
         if (this.iconOver === key) this.iconOver = null;
         this.iconT = cx.timer.after(60, () => { if (!this.iconOver && this.railOver && shared("pipeline.peekPlace") != null) setShared("pipeline.peekPlace", null); });
