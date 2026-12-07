@@ -3256,8 +3256,8 @@ export default class PipelineBoard extends View {
         .on_click((_e, cx) => { this.bgMode = k; cx.notify(); })
         .child(this.backdropFill(this.appBackdrop(k), div().size(14).flex_none().rounded_full().overflow_hidden().border(1).border_color(O.cardEdge)))
         .child(l)));
-    const big = v_flex().w_full().gap(16).child(h_flex().child(modeTabs)).child(h_flex().w_full().flex_wrap().gap(12).children(BACKDROPS.map((bd) => v_flex().gap(6)
-      .child(tile("app", bd, 132, 84))
+    const big = v_flex().w_full().gap(12).child(h_flex().child(modeTabs)).child(h_flex().w_full().flex_wrap().gap(8).children(BACKDROPS.map((bd) => v_flex().gap(4)
+      .child(tile("app", bd, 104, 64))
       .child(div().text_size(T.xs).text_color(this.appBackdrop(bgMode) === bd ? O.fg : O.mutedFg).child(bd === "none" ? "grey" : bd)))));
     const projRow = ([key, label]) => h_flex().id(`bgr-${projectSlug(key)}`).w_full().gap(16).items_center().py(10).border_t(1).border_color(O.border)
       .child(h_flex().w(220).flex_none().gap(10).items_center()
@@ -3266,9 +3266,9 @@ export default class PipelineBoard extends View {
       .child(h_flex().flex_1().min_w(0).flex_wrap().gap(8).children(BACKDROPS.map((bd) => tile(key, bd, 44, 28))));
     // One section: its name and what it does on the left, its controls filling the rest.
     const narrow = this.narrow();
-    const section = (sid, title, about, body) => (narrow ? v_flex().gap(12) : h_flex().gap(32).items_start())
-      .id(`set-${sid}`).w_full().px(24).py(22).border_b(1).border_color(O.border)
-      .child(v_flex().gap(4).when(!narrow, (el) => el.w(260).flex_none())
+    const section = (sid, title, about, body) => (narrow ? v_flex().gap(10) : h_flex().gap(20).items_start())
+      .id(`set-${sid}`).w_full().px(20).py(14).border_b(1).border_color(O.border)
+      .child(v_flex().gap(2).when(!narrow, (el) => el.w(220).flex_none())
         .child(div().text_size(T.md).font_semibold().text_color(O.fg).child(title))
         .child(div().text_size(T.sm).line_height(1.5).text_color(O.mutedFg).child(about)))
       .child(div().flex_1().min_w(0).child(body));
