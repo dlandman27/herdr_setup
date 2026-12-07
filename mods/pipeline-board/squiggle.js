@@ -74,7 +74,8 @@ export function wavyLine(len, color, opts = {}) {
 // The outline as an overlay filling a w×h box (the box must be relative). `sway` cross-fades it with
 // its half-wave-shifted twin, so the waves seem to rock without redrawing.
 export function wavyOutline(w, h, color, opts = {}) {
-  if (!(w > 8 && h > 8)) return null;
+  // (Too small to draw: an empty box, never null: callers hand it straight to .child().)
+  if (!(w > 8 && h > 8)) return div();
   const { sway = 0, ...shape } = opts;
   const layer = (phase) => window.paint_path(wavyPath(w, h, { ...shape, phase }), color).absolute().top(0).left(0).w(Math.round(w)).h(Math.round(h));
   if (!sway) return layer(0);
