@@ -337,7 +337,7 @@ export default class PipelineBoard extends View {
     // The ⌘K menu (palette.js): its own state, nothing else.
     if (props()?.palette) return paletteInit(this, cx);
     // A session beside the page (the right panel): its reply box, before the copies that return early.
-    if (props()?.part === "session") { this.sessReply = wrapBox("Message this session (Enter to send)…", 1, 8, (cx) => this.sessSend?.(cx), (cx) => this.sessPaste?.(cx), (on, cx) => { this.sessFocus = on; cx.notify(); }); this.trScroll = ScrollHandle.new(); cx.bind_keys(CMD_KEYS); }
+    if (props()?.part === "session") { this.sessReply = wrapBox("Message this session (Enter to send)…", 1, 8, (cx) => this.sessSend?.(cx), (cx) => this.sessPaste?.(cx), (on, cx) => { this.sessFocus = on; if (on) this.zoneHere(); cx.notify(); }); this.trScroll = ScrollHandle.new(); cx.bind_keys(CMD_KEYS); }
     // A bot's side panel (beside its chat tab): its ticket, crew and history, from the ledger.
     if (props()?.agentPanel) {
       this.ap = props().agentPanel;
@@ -488,7 +488,7 @@ export default class PipelineBoard extends View {
     // The Overview's property menus each open on a search field, as Linear's do.
     this.ovSearch = Object.fromEntries([["status", "Change status…"], ["priority", "Set priority…"], ["lead", "Set lead…"], ["members", "Add members…"]]
       .map(([k, ph]) => { const st = InputState.new({ placeholder: ph }); st.on("change", (_e, cx) => cx.notify()); return [k, st]; }));
-    this.sessReply = wrapBox("Message this session (Enter to send)…", 1, 8, (cx) => this.sessSend?.(cx), (cx) => this.sessPaste?.(cx), (on, cx) => { this.sessFocus = on; cx.notify(); });
+    this.sessReply = wrapBox("Message this session (Enter to send)…", 1, 8, (cx) => this.sessSend?.(cx), (cx) => this.sessPaste?.(cx), (on, cx) => { this.sessFocus = on; if (on) this.zoneHere(); cx.notify(); });
     cx.bind_keys(CMD_KEYS);
     this.trScroll ??= ScrollHandle.new();
     // The PRs for Reviews: the main board syncs them every couple of minutes (desk sync), then reads the list.

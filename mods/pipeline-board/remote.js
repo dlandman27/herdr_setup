@@ -83,11 +83,19 @@ export const remoteMethods = {
     cx.notify();
   },
 
+  // Clicking into a chat's box counts as being in that area (quietly: nothing lights up or moves).
+  zoneHere() {
+    const part = props()?.part;
+    const zone = part === "session" && props()?.side === "right" ? "right" : part === "main" ? "main" : null;
+    if (zone && zoneNow() !== zone) setShared("pipeline.zone", { zone, at: Date.now(), quiet: true });
+  },
+
   // Each copy, drawing: take the keyboard if the zone moved to the area this copy draws.
   zoneTake() {
     const z = shared("pipeline.zone");
     if (!z || z.at <= (this.zoneAt ?? this.bornAt ?? 0)) return;
     this.zoneAt = z.at;
+    if (z.quiet) return;
     // Drawn again once the keyboard has moved (the nav's ring follows it).
     this.zoneRedraw = this.renderCx?.timer.after(30, (cx) => cx.notify());
     const part = props()?.part;
