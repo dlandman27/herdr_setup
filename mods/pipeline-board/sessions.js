@@ -29,10 +29,10 @@ const when = (iso) => {
   const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString([], { month: "short", day: "numeric" })}, ${time}`;
 };
-// Open sessions: the tabs (shared, so the nav lists them too). Opening one adds it and shows it;
-// closing its tab shows the next one, or the list when none is left.
 // The longest line of a message, in characters (a rough width before it's drawn).
 const longest = (t) => Math.max(0, ...String(t ?? "").split("\n").map((l) => l.length));
+// Open sessions: the tabs (shared, so the nav lists them too). Opening one adds it and shows it;
+// closing its tab shows the next one, or the list when none is left.
 
 export function openSession(s) {
   const open = (shared("pipeline.sessOpen") ?? []).filter((x) => x.id !== s.id);
