@@ -210,20 +210,24 @@ export const rightTabsMethods = {
       shown = me ? [...others.slice(0, at), me, ...others.slice(at)] : st.tabs;
       drag.order = shown.map((t) => t.key);
     }
+    // Let go: the tab glides from where it was dropped into its spot (rtSettle), then the order is saved.
+    const settle = !drag?.moving ? this.rtSettle : null;
+    if (settle) shown = settle.order.map((k) => st.tabs.find((t) => t.key === k)).filter(Boolean);
+    const live = drag?.moving ? drag : settle;
     // While dragging, the row keeps its own order and each tab slides (an animated offset) from its own
     // spot to its spot in the new order; letting go saves the order (no animation then: nothing moves).
     const xs = (list) => { const at = {}; let x = 0; for (const t of list) { at[t.key] = x; x += wOf(t.key) + GAP; } return at; };
     const shift = {};
-    if (drag?.moving) {
+    if (live) {
       const from = xs(st.tabs), to = xs(shown);
       for (const t of st.tabs) shift[t.key] = to[t.key] - from[t.key];
     }
     // `float`: the dragged tab itself, drawn last (so over the others), solid, where the pointer has it;
     // its place in the row is an empty gap of its width.
     const tab = (t, float = false) => {
-      const on = t.key === st.active, v = t.view, i = st.tabs.indexOf(t), held = drag?.moving && drag.key === t.key;
+      const on = t.key === st.active, v = t.view, i = st.tabs.indexOf(t), held = Boolean(live) && live.key === t.key;
       if (held && !float) return div().id(`rt-gap-${t.key}`).flex_none().w(wOf(t.key)).h_full();
-      const slide = (el) => (drag?.moving && !float ? el.left(shift[t.key] ?? 0).transition("left", { duration: 160, easing: "ease-out" }) : el);
+      const slide = (el) => (live && !float ? el.left(shift[t.key] ?? 0).transition("left", { duration: 160, easing: "ease-out" }) : el);
       const face = (v.kind === "chat" || v.kind === "terminal") && v.agent ? this.face?.(v.agent, 16) : null;
       const fav = v.kind === "web" ? favicon(on && webNow()?.url ? webNow().url : v.url, this.renderCx) : null;
       // A segment of the pill: the one you're on a raised pill of its own, the rest muted until hovered.
@@ -239,7 +243,8 @@ export const rightTabsMethods = {
         // follows the pointer), letting go keeps the new order.
         .on_mouse_down("left", (e) => { this.rtDrag = { key: t.key, x0: e.position.x, grab: e.local_position?.x ?? 0, moving: false }; })
         .on_mouse_up("left", (_e, cx) => this.rtDrop(cx))
-        .when(float, (el) => el.absolute().top(0).left(drag.x - drag.grab).w(wOf(t.key)).flex_none().bg(NEUTRAL[700]).border(1).border_color("#ffffff26").shadow_lg()
+        .when(float, (el) => el.absolute().top(0).left(drag?.moving ? drag.x - drag.grab : settle.go ? settle.toX : settle.fromX)
+          .when(Boolean(settle), (e2) => e2.transition("left", { duration: 180, easing: "ease-out" })).w(wOf(t.key)).flex_none().bg(NEUTRAL[700]).border(1).border_color("#ffffff26").shadow_lg()
           // (Always under the pointer: its hover look would swap in the see-through hover colour.)
           .hover((h) => h.bg(NEUTRAL[700])))
         .on_click((_e, cx) => { if (this.rtDragJust) return; ask("select", { key: t.key }); cx.notify(); })
@@ -275,7 +280,7 @@ export const rightTabsMethods = {
         .children(st.tabs.map((t) => tab(t)))
         .child(div().id("rt-new").size(26).flex_none().rounded_full().flex().items_center().justify_center().cursor_pointer()
           .hover((h) => h.bg(O.hover)).tooltip("New tab").on_click((_e, cx) => { ask("new"); cx.notify(); }).child(icon("pipeline-board/icons/plus")))
-        .when(Boolean(drag?.moving && st.tabs.some((t) => t.key === drag.key)), (el) => el.child(tab(st.tabs.find((t) => t.key === drag.key), true))))
+        .when(Boolean(live && st.tabs.some((t) => t.key === live.key)), (el) => el.child(tab(st.tabs.find((t) => t.key === live.key), true))))
       .when(Boolean(canWide), (el) => el.child(btn("rt-wide", "pipeline-board/icons/expand", "Open in the centre", () => ask("wide"))))
       // A document: just reload, and the address bar if you want to browse from it.
       .when(appWeb, (el) => el.child(btn("rt-doc-reload", "pipeline-board/icons/reload", "Reload", () => run("web.reload", { id: activeWeb() })))
@@ -306,10 +311,19 @@ export const rightTabsMethods = {
     this.rtDragJust = true;
     this.rtDragT = cx.timer.after(60, () => { this.rtDragJust = false; });
     const st = rightTabs();
-    if (d.order) {
-      const tabs = d.order.map((k) => st.tabs.find((t) => t.key === k)).filter(Boolean);
-      if (tabs.length === st.tabs.length) setShared(KEY, { ...st, tabs });
-    }
+    const save = () => {
+      this.rtSettle = null;
+      const now = rightTabs(), tabs = (d.order ?? []).map((k) => now.tabs.find((t) => t.key === k)).filter(Boolean);
+      if (tabs.length === now.tabs.length) setShared(KEY, { ...now, tabs });
+    };
+    if (!d.order) return cx.notify();
+    // It glides from where it was let go to its spot (drawn there next frame), then the order is saved.
+    const wOf = (k) => this.rtW?.[k] ?? 120;
+    let toX = 0;
+    for (const k of d.order) { if (k === d.key) break; toX += wOf(k) + 2; }
+    this.rtSettle = { key: d.key, order: d.order, fromX: d.x - d.grab, toX, go: false };
+    this.rtSettleT = [cx.timer.after(16, (cx) => { if (this.rtSettle) this.rtSettle.go = true; cx.notify(); }),
+      cx.timer.after(220, (cx) => { save(); cx.notify(); })];
     cx.notify();
   },
 
