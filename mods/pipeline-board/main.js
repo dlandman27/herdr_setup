@@ -880,7 +880,8 @@ export default class PipelineBoard extends View {
 
   // The top bar: three pills over the window's backdrop. Left: the window buttons, the nav toggle,
   // back/forward and the first half of the tabs. Middle: the dynamic island. Right: the rest of the
-  // tabs, the weather and the right panel's button. Each hugs what's in it; the middle stays centred.
+  // tabs, the weather and the right panel's button. The sides fill the width; the middle is its own
+  // container, centred, as wide as the island.
   topBar() {
     // (The bar's own layout block drops its card colour once: the pills are the cards now.)
     if (!this.topBgDone) {
@@ -897,7 +898,7 @@ export default class PipelineBoard extends View {
       .child(svg(`mods/workspace-chrome/${icon}.svg`).size(16).text_color(on ? O.fg + "b3" : O.fg + "40"))
       .when(Boolean(extra), (el) => el.child(extra)));
     const h = navHist();
-    const left = pill("top-left").flex_none().max_w(side).pl(88).pr(6)
+    const left = pill("top-left").flex_none().w(side).pl(88).pr(6)
       .child(tool("top-nav-toggle", "panel-left", this.navShut ? "Show the sidebar (⌘\\)" : "Hide the sidebar (⌘\\)", true, () => { toggleHive(); this.navShut = !this.navShut; }))
       .children([[-1, "chevron-left", "Back"], [1, "chevron-right", "Forward"]].map(([step, ic, tip]) => {
         const can = Boolean(h.list[h.i + step]);
@@ -912,9 +913,9 @@ export default class PipelineBoard extends View {
         .child(h_flex().id("top-tabs").flex_shrink(1).min_w(0).overflow_hidden().child(this.recentChips(0, half))));
     const middle = pill("top-mid").flex_none().px(10).justify_center().child(this.dynIsland());
     const docked = dockOpen(), unseen = shared("pipeline.showsUnseen") ?? 0, wx = this.weatherChip();
-    const right = pill("top-right").flex_none().max_w(side).pl(6).pr(6)
-      .when(n > half, (el) => el.child(h_flex().id("top-tabs-r").flex_shrink(1).min_w(0).overflow_hidden().child(this.recentChips(half)))
-        .child(div().w(1).h(16).mx(4).flex_none().bg(O.fg + "1f")))
+    const right = pill("top-right").flex_none().w(side).pl(6).pr(6)
+      .when(n > half, (el) => el.child(h_flex().id("top-tabs-r").flex_shrink(1).min_w(0).overflow_hidden().child(this.recentChips(half))))
+      .child(div().flex_1().min_w(8))
       .when(Boolean(wx), (el) => el.child(wx))
       .child(tool("top-dock", "panel-right", docked ? "Close the right panel (])" : "Open the right panel (])", true, () => run("layout.toggle", { id: "dock" }),
         unseen > 0 ? div().absolute().top(1).right(1).min_w(14).h(14).px(3).rounded_full().bg(O.needs).flex().items_center().justify_center()
