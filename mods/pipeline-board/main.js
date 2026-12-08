@@ -1422,9 +1422,7 @@ export default class PipelineBoard extends View {
       return { listed, body };
     };
     // The rail's icon (hovering the rail opens the whole nav over the page, so no menu of its own).
-    // Collapsed is collapsed: the rail's icons are plain links (their name on hover); nothing slides out.
-    const railIcon = (key, icon, n, alert, onClick, label = "") => div().id(`nav-${key}`).size(46).relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
-      .when(Boolean(label), (el) => el.tooltip(label))
+    const railIcon = (key, icon, n, alert, onClick) => div().id(`nav-${key}`).size(46).relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
       // On an icon, the hover panel lists that place; on the rail between icons, the place you're on.
       // (Assistants has no list: hovering it shuts the hover panel rather than opening an empty one.)
       .when(key === "assistants", (el) => el.tooltip("Assistants"))
@@ -1469,14 +1467,9 @@ export default class PipelineBoard extends View {
       if (this.railPeek) setShared("pipeline.peekOpenAt", Date.now());
       else if (shared("pipeline.peekPlace") != null) setShared("pipeline.peekPlace", null);
     }
-    // (The hover panel that slid the whole nav out over the page is gone from the layout, once.)
-    if (compact && peekWidth() && !this.peekDropped) {
-      this.peekDropped = true;
-      editLayout((tree) => { const n = findNode(tree, "hive"); if (!n?.peek) return false; delete n.peek; }).catch(() => null);
-    }
     if (compact) return v_flex().id("nav").size_full().items_center().gap(6).pt(14)
       .on_mouse_up("left", (_e, cx) => endDrag(cx)).on_hover((h, cx) => { this.railOver = h; if (!h && this.navDrag) { this.navDrag = null; cx.notify(); } })
-      .children(PLACES.flatMap(([key, label, icon, n, alert, onClick]) => [dropLine(key, false), true ? railIcon(key, icon, n, alert, onClick, label) : HoverCard.new(`navm-${key}`).anchor("left_center").open_delay(120).close_delay(220)
+      .children(PLACES.flatMap(([key, label, icon, n, alert, onClick]) => [dropLine(key, false), (this.navIcons() && peekWidth()) ? railIcon(key, icon, n, alert, onClick) : HoverCard.new(`navm-${key}`).anchor("left_center").open_delay(120).close_delay(220)
         .trigger(div().id(`nav-${key}`).size(46).relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
           // The menu slides out and fades in a frame after it opens; leaving (unless onto the menu),
           // it slides back and fades while the card waits out its close delay.
