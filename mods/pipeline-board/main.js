@@ -1850,6 +1850,9 @@ export default class PipelineBoard extends View {
   // older list of places ("list"). listInNav: the open, wide sidebar shows the list right now.
   navIcons() { return shared("pipeline.navStyle") !== "list"; }
   listInNav() { return this.navIcons() && !hiveHidden() && shared("pipeline.navWide") === true; }
+  // Chats' and Reviews' lists belong to the nav: with it hidden they're hidden too (the page shows
+  // only the open chat or PR), not drawn on the page as a second sidebar.
+  listOffPage() { return this.navIcons() && (hiveHidden() || shared("pipeline.navWide") === true); }
 
 
   // Navigation is a scope (which board: "all", a project, or "unsorted") and a page (what's shown in it).
@@ -3547,7 +3550,7 @@ export default class PipelineBoard extends View {
     const view = this.currentView();
     if (view === "projects") return this.projectsView();
     if (view === "settings") return this.settingsView();
-    if (view === "reviews") return reviewsPage(this, this.renderCx, { mode: this.listInNav() ? "detail" : "both" });
+    if (view === "reviews") return reviewsPage(this, this.renderCx, { mode: this.listOffPage() ? "detail" : "both" });
     // My issues: no title (the nav says where you are), just how it shows: Kanban or List.
     if (view === "board") {
       // What's picked, for the sidebar's controls (a copy of its own: it asks back through "pipeline.boardAsk").
@@ -3568,7 +3571,7 @@ export default class PipelineBoard extends View {
     }
     // Agents: every Claude Code session (this one too); a running bot opens from the nav.
     // (With the icon header, the open sidebar has the list: the centre shows just the open one.)
-    if (view === "bots") return v_flex().flex_1().min_h(0).child(sessionsPage(this, this.renderCx, { mode: this.listInNav() ? "detail" : "both" }));
+    if (view === "bots") return v_flex().flex_1().min_h(0).child(sessionsPage(this, this.renderCx, { mode: this.listOffPage() ? "detail" : "both" }));
     if (view === "assistants") return this.assistantsView();
     if (this.hiveNames().includes(view)) return this.projectView(t, view, cards);
     if (view === "needs") return this.needsPage(t, mine, hiveNeeds);
