@@ -1197,7 +1197,9 @@ export default class PipelineBoard extends View {
           .child(this.island(cards, mine.length + hiveNeeds.length, side))
           .children([this.boardsDrop()].filter(Boolean))
           .on_mouse_up("left", (_e, cx) => { if (this.dropHere()) cx.notify(); })
-          .children([this.dropMark(), this.landedMark(), this.themeFadeEl()].filter(Boolean)))
+          .children([this.dropMark(), this.landedMark(), this.themeFadeEl()].filter(Boolean))
+          // (Last, so it's over the page: the hidden nav's edge and the nav it slides out.)
+          .children(props()?.part === "main" ? this.edgeNav(t, side) : []))
 )
       .children(this.approvalDropdown(cards))
       .when(shut, (el) => el.child(this.reviveEdge("left")))
@@ -2495,15 +2497,39 @@ export default class PipelineBoard extends View {
       .catch((e) => notify({ title: "Couldn't open it", body: String(e?.message ?? e), level: "error" }));
   }
 
-  // A ticket as a page of My issues: its bar over pr-review's ticket view (a nested view, made outside
-  // render: a timer makes it, then the page draws it).
+  // The sidebar hidden (not collapsed: hidden): pointing at the page's left edge slides the nav out over
+  // the page; moving off it (or picking something) slides it away. Collapsed and open don't do this.
+  edgeNav(t, side) {
+    if (!hiveHidden()) { if (this.edgeNavUp) this.edgeNavUp = false; return []; }
+    const up = Boolean(this.edgeNavUp);
+    const hot = div().id("edge-nav-hot").absolute().top(0).bottom(0).left(0).w(10)
+      .on_hover((h, cx) => {
+        if (h) this.edgeNavT = cx.timer.after(140, (cx) => { this.edgeNavUp = true; cx.notify(); });
+        else if (!this.edgeNavUp) this.edgeNavT = null;
+      });
+    if (!up) return [hot];
+    const panel = v_flex().id("edge-nav").absolute().top(4).bottom(4).left(4).w(268).pt(8).rounded(18).overflow_hidden()
+      .bg(NEUTRAL[900] + "f2").border(1).border_color(O.cardEdge).shadow_lg()
+      .on_hover((h, cx) => {
+        if (h) { this.edgeNavT = null; return; }
+        this.edgeNavT = cx.timer.after(220, (cx) => { this.edgeNavUp = false; cx.notify(); });
+      })
+      // Picking something shuts it.
+      .on_mouse_up("left", (_e, cx) => { this.edgeNavT = cx.timer.after(120, (cx) => { this.edgeNavUp = false; cx.notify(); }); })
+      .child(this.sidebar(t, side));
+    return [hot, panel];
+  }
+
+  // A ticket as a page of My issues: its bar over pr-review's ticket view (made outside render, as it
+  // makes inputs: a timer makes it, then the page draws it).
   ticketPage(to) {
     if (this.ticketEntFor !== to.at && !this.ticketEntT && this.renderCx) {
       this.ticketEntT = this.renderCx.timer.after(0, (cx) => {
         this.ticketEntT = null;
         const now = shared("pipeline.ticketOpen");
         if (!now) return;
-        this.ticketEnt = cx.new(TicketOverview, { ...now.overview, page: true });
+        // (As pr-review drives it: a plain object made with this view's context, drawn with the theme.)
+        this.ticketEnt = new TicketOverview({ ...now.overview, page: true }, cx);
         this.ticketEntFor = now.at;
         cx.notify();
       });
@@ -2513,7 +2539,7 @@ export default class PipelineBoard extends View {
       .child(v_flex().id("ticket-page").flex_1().min_h(0).rounded(R.box).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_hidden()
         .child(div().flex_none().h(48).border_b(1).border_color(O.border)
           .child(this.ticketBar({ ...to.ticket, hasSession: to.overview?.hasSession, hasDiff: to.overview?.hasDiff })))
-        .child(ready ? div().flex_1().min_h(0).child(this.ticketEnt)
+        .child(ready ? div().flex_1().min_h(0).child(this.ticketEnt.render(theme()))
           : div().px(16).py(14).text_size(T.sm).text_color(O.mutedFg).child("Opening…")));
   }
 
