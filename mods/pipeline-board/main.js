@@ -1382,7 +1382,7 @@ export default class PipelineBoard extends View {
     // What a place lists in the nav: Chats' chats, Reviews' PRs, the projects, Needs you's filters, Tickets' pages.
     const listOf = (place) => {
       this.navTint = tintOf(place);
-        const listed = place === "agents" || place === "prs";
+        const listed = place === "agents" || place === "prs" || place === "tickets";
         const rows = place === "projects" ? names.map((n) => sub(`np-${projectSlug(n)}`, n.split(":")[0], scope === n, () => go(n, "overview"), null, this.scopeCircle(16, n)))
           : place === "needs" ? [["", "Everything"], ["bots", "Bots & queens"], ["sessions", "Claude sessions"]].map(([k, l]) =>
             sub(`nn-${k || "all"}`, l, (shared("pipeline.needsFilter") ?? "") === k, () => { setShared("pipeline.needsFilter", k); go("needs", "needs"); }))
@@ -1408,6 +1408,7 @@ export default class PipelineBoard extends View {
           })()
           : inside[place]?.() ?? [];
         const body = place === "agents" ? sessionsPage(this, this.renderCx, { mode: "list" })
+          : place === "tickets" ? this.ticketsNav()
           : place === "prs" ? reviewsPage(this, this.renderCx, { mode: "list" })
           : v_flex().gap(2).children(rows.length ? rows : [div().px(12).py(8).text_size(T.sm).text_color(O.mutedFg).child("It's all on the page.")]);
       return { listed, body };
@@ -3550,9 +3551,10 @@ export default class PipelineBoard extends View {
       const packed = JSON.stringify(now);
       if (packed !== this.boardNowPacked) { this.boardNowPacked = packed; setShared("pipeline.boardNow", now); }
       // All: every open ticket of your teams, as a searchable list.
-      if (this.ticketScope === "all") return this.allTicketsView();
+      // (Every open ticket is the nav's list now: the page is always your board.)
       // With the icon header, the controls are in the sidebar: the board starts at its columns.
-      return this.columns(t, cards, phases, this.listInNav() ? div() : this.boardControls("all", cards));
+      // (The board's view, order and milestone sit over it, whatever the nav shows: the nav lists tickets.)
+      return this.columns(t, cards, phases, this.boardControls("all", cards));
     }
     if (view === "unsorted") {
       const head = this.viewHead("No project", "Tickets that aren't in a Linear project", null, null, true);
