@@ -11,10 +11,14 @@ import { readFile } from "fs/promises";
 
 // Whether this Herdr can show web pages (the fork's web blocks): its herdr.d.ts, rewritten on every
 // start, lists web.navigate. Until then a web tab would be a layout Herdr can't read, so none is offered.
+// It's read once, as the mod loads; until the answer is in, `webOk` is null (unknown, not "no").
 let webOk = null;
+const checkWeb = () => readFile(`${home()}/.config/herdr-app/herdr.d.ts`, "utf8")
+  .then((t) => { webOk = /web\.navigate/.test(String(t)); }).catch(() => { webOk = false; });
+let webCheck = null;
 const canWeb = () => {
-  if (webOk === null) { webOk = false; readFile(`${home()}/.config/herdr-app/herdr.d.ts`, "utf8").then((t) => { webOk = /web\.navigate/.test(String(t)); }).catch(() => {}); }
-  return webOk;
+  webCheck ??= checkWeb();
+  return webOk === true;
 };
 import { MONO, N as NEUTRAL, O, R, SANS, T, isLight } from "./look.js";
 import { loadSessions, openSession, titleOf } from "./sessions.js";
@@ -92,7 +96,8 @@ export const rightTabsMethods = {
   // Adds `view` as a tab (or finds its tab) and, unless `background`, makes it the active one.
   // A background tab gets a dot until it's looked at.
   addTab(view, { background = false } = {}) {
-    if (view?.kind === "web" && !canWeb()) { exec("open", [view.url]); return rightTabs().active; } // (old Herdr: the browser)
+    // (Old Herdr: the browser. Only once it's known: a first check still reading isn't a no.)
+    if (view?.kind === "web" && !canWeb() && webOk === false) { exec("open", [view.url]); return rightTabs().active; }
     // One tab per address: a page already open (same address, give or take a trailing / or #part)
     // comes to the front instead of opening again.
     if (view?.kind === "web" && view.url) {
