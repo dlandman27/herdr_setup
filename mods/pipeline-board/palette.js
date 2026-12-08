@@ -125,7 +125,13 @@ export function pick(item) {
   if (item.go) go(item.go.scope, item.go.page);
   else if (o.ticket) setShared("pipeline.openTicket", { id: o.ticket });
   else if (o.pr) { setShared("pipeline.prSel", o.pr); go("prs", "review"); }
-  else if (o.session) { openSession(o.session); go("agents", "running"); }
+  // A chat: the Chats page, with it open as a click in the Chats list opens it (the whole session,
+  // so a live one opens live, with its folder).
+  else if (o.session) {
+    const full = (shared("pipeline.sessions") ?? []).find((x) => x.id === o.session.id);
+    go("agents", "running");
+    openSession({ ...(full ?? {}), ...o.session, title: o.session.title || full?.title, active: Boolean(full?.active) });
+  }
   else if (o.agent) setShared("pipeline.sideOp", { op: "center", view: { agent: o.agent }, at: Date.now() });
   setShared("pipeline.palette", null);
   try { closeOverlay(props().overlay); } catch {}
