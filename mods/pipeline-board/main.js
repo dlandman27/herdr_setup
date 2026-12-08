@@ -37,6 +37,7 @@ import { lookMethods } from "./point.js";
 import { codeTabMethods } from "./codetab.js";
 import { remoteMethods } from "./remote.js";
 import { liveMethods } from "./live.js";
+import { Overview as TicketOverview } from "./ticket/overview.js";
 import { islandMethods, clock24 } from "./island.js";
 import { weatherMethods, weatherHex, weatherTint, weatherIsLight } from "./weather.js";
 import { openLink } from "./links.js";
@@ -1889,6 +1890,8 @@ export default class PipelineBoard extends View {
 
   // Shows `page` in `scope`; a page the scope doesn't have falls back to its Board.
   go(scope, page) {
+    // Going anywhere from the nav leaves an open ticket page (My issues shows its board again).
+    if (shared("pipeline.ticketOpen")) setShared("pipeline.ticketOpen", null);
     // Home: Dylan's own inbox (desk), outside the boards.
     // (The old Inbox: anything still asking for it lands on Needs you.)
     if (scope === "home") return this.go("all", "board");
@@ -2474,6 +2477,11 @@ export default class PipelineBoard extends View {
   // ID and title, Linear, its session and changes) and its body the ticket (pr-review's overview).
   ticketCenter(t, overview) {
     if (this.inPanel()) return this.askBoard("ticket", null, { ticket: t, overview });
+    // A ticket opens as a page of My issues, as a PR does in Reviews: the nav stays (its ticket list),
+    // the page shows the ticket; ‹ (or back) returns to the board.
+    setShared("pipeline.ticketOpen", { ticket: t, overview, at: Date.now() });
+    this.pickTab("board");
+    return Promise.resolve();
     setShared("pipeline.center", { kind: "ticket", ticket: t });
     return editLayout((tree) => {
       const head = findNode(tree, "agent-head");
@@ -2487,6 +2495,28 @@ export default class PipelineBoard extends View {
       .catch((e) => notify({ title: "Couldn't open it", body: String(e?.message ?? e), level: "error" }));
   }
 
+  // A ticket as a page of My issues: its bar over pr-review's ticket view (a nested view, made outside
+  // render: a timer makes it, then the page draws it).
+  ticketPage(to) {
+    if (this.ticketEntFor !== to.at && !this.ticketEntT && this.renderCx) {
+      this.ticketEntT = this.renderCx.timer.after(0, (cx) => {
+        this.ticketEntT = null;
+        const now = shared("pipeline.ticketOpen");
+        if (!now) return;
+        this.ticketEnt = cx.new(TicketOverview, { ...now.overview, page: true });
+        this.ticketEntFor = now.at;
+        cx.notify();
+      });
+    }
+    const ready = this.ticketEntFor === to.at && this.ticketEnt;
+    return v_flex().flex_1().min_h(0).px(12).pt(4).pb(12)
+      .child(v_flex().id("ticket-page").flex_1().min_h(0).rounded(R.box).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_hidden()
+        .child(div().flex_none().h(48).border_b(1).border_color(O.border)
+          .child(this.ticketBar({ ...to.ticket, hasSession: to.overview?.hasSession, hasDiff: to.overview?.hasDiff })))
+        .child(ready ? div().flex_1().min_h(0).child(this.ticketEnt)
+          : div().px(16).py(14).text_size(T.sm).text_color(O.mutedFg).child("Opening…")));
+  }
+
   // The bar over a ticket in the main panel.
   ticketBar(t) {
     const btn = (id, icon, tip, onClick) => div().id(id).size(28).flex_none().rounded_full().flex().items_center().justify_center()
@@ -2498,7 +2528,7 @@ export default class PipelineBoard extends View {
       .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); onClick(); cx.notify(); }).child(label);
     return h_flex().id("ticket-head").size_full().pl(10).pr(8).gap(10).items_center().rounded_t(18).font_family(SANS).text_color(O.fg)
       // (Straight back to the page: back() would shut the right panel first.)
-      .child(btn("tb-back", "mods/workspace-chrome/chevron-left.svg", "Back (⌘[)", () => showBoard()))
+      .child(btn("tb-back", "mods/workspace-chrome/chevron-left.svg", "Back to the board", () => (shared("pipeline.ticketOpen") ? setShared("pipeline.ticketOpen", null) : showBoard())))
       .child(div().flex_none().font_family(MONO).text_size(T.sm).text_color(O.mutedFg).child(t.id))
       .child(div().flex_1().min_w(0).overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(T.base).font_semibold().child(t.title || ""))
       .when(Boolean(t.hasSession), (el) => el.child(pill("tb-sess", "Session", () => setShared("pipeline.openTicket", { id: t.id, session: true }))))
@@ -3546,6 +3576,7 @@ export default class PipelineBoard extends View {
     if (view === "settings") return this.settingsView();
     if (view === "reviews") return reviewsPage(this, this.renderCx, { mode: this.listOffPage() ? "detail" : "both" });
     // My issues: no title (the nav says where you are), just how it shows: Kanban or List.
+    if (view === "board" && shared("pipeline.ticketOpen")) return this.ticketPage(shared("pipeline.ticketOpen"));
     if (view === "board") {
       // What's picked, for the sidebar's controls (a copy of its own: it asks back through "pipeline.boardAsk").
       const now = { scope: this.ticketScope ?? "mine", view: this.boardViewOf("all"), views: this.boardViews("all").map((k) => [k, BOARD_VIEWS[k][0]]), sort: this.sortBy ?? "priority",

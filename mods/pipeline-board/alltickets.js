@@ -2,7 +2,7 @@
 // status, with a search box. A click opens the ticket in the main panel. Mixed into PipelineBoard.
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, Popup } from "gpui-base";
-import { exec, setShared } from "herdr";
+import { exec, setShared, shared } from "herdr";
 import { O, T, R, MONO, N as NEUTRAL } from "./look.js";
 import { LINEAR_KEYCHAIN } from "./main.js";
 
@@ -67,7 +67,9 @@ export const allTicketsMethods = {
     const shown = all.filter((t) => (who === "all" || mine(t)) && words.every((w) => hay(t).includes(w)))
       .sort((a, b) => ((a.priority || 9) - (b.priority || 9)) || String(b.updatedAt).localeCompare(String(a.updatedAt)));
     const active = shown.filter((t) => t.state?.type === "started"), rest = shown.filter((t) => t.state?.type !== "started");
+    const openId = shared("pipeline.ticketOpen")?.ticket?.id;
     const row = (t) => h_flex().id(`tn-${t.identifier}`).flex_none().h(30).px(8).gap(8).items_center().rounded(R.md).cursor_pointer()
+      .when(t.identifier === openId, (el) => el.bg(O.fg + "14"))
       .hover((st) => st.bg(O.fg + "0f")).tooltip(`${t.identifier} · ${t.title}${t.state?.name ? ` · ${t.state.name}` : ""}`)
       .on_click(() => setShared("pipeline.openTicket", { id: t.identifier, title: t.title, url: t.url }))
       .child(div().flex_none().size(8).rounded_full().bg(t.state?.color ?? O.passive))

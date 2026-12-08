@@ -74,6 +74,10 @@ EOF
 # Our forks of the board (project hives) and ticket window (Linear-style) replace the patched
 # vendor files; they already carry the patches above.
 rsync -a "$REPO/mods/" "$HERDR/mods/"
+# A ticket opens as a page inside Hive (My issues): Herdr only loads a mod's own files, so Hive gets
+# its own copy of pr-review's ticket view.
+mkdir -p "$HERDR/mods/pipeline-board/ticket"
+cp "$REPO/mods/pr-review/overview.js" "$REPO/mods/pr-review/issue-view.js" "$REPO/mods/pr-review/look.js" "$HERDR/mods/pipeline-board/ticket/"
 # Herdr's own claude-chat (the agent chat pane): keep it following busy transcript folders.
 "$REPO/pipeline/bin/patch-chat" || true
 ( cd "$HERDR/mods/pipeline-agents" && cc -O2 -framework ApplicationServices -o cmd-watch cmd-watch.c )
