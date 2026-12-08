@@ -3,7 +3,7 @@
 import { div, image, svg } from "gpui-kit";
 import { JOB_COLOR, MONO, N as NEUTRAL, O, R, SANS, T } from "./look.js";
 import { Textarea, h_flex, v_flex } from "gpui-base";
-import { closeOverlay, exec, openOverlay, setShared, shared } from "herdr";
+import { closeOverlay, exec, openOverlay, props, setShared, shared } from "herdr";
 import { projectSlug } from "./hive.js";
 import * as ui from "./ui.js";
 import { sessionNeedItem, sessionNeeds } from "./needs.js";
@@ -75,29 +75,63 @@ export const needsPageMethods = {
 
   // Needs you as a dropdown under the top bar's pill: what's waiting, each with its answers. Opened by
   // the copy that's asked (a pane copy, so it loads the tickets and plans itself).
+  // Opened from the top bar's island, it sits over the island (as if the island grew into it, like a
+  // live activity): centred on the bar, its top on the island's.
   openNeedsMenu() {
     const n = ((shared("pipeline.side") ?? {}).needCount ?? 0) + sessionNeeds().length;
     if (this.needsMenuId != null) closeOverlay(this.needsMenuId);
-    this.needsMenuId = openOverlay({ mod: "pipeline-board", kind: "popup", frame: "none", width: 460, height: Math.min(560, 64 + Math.max(1, n) * 150),
-      props: { part: "pane", scope: "needs", page: "needs", needsMenu: true } });
+    const W = 540, at = this.topW ? { x: Math.round(this.topW / 2 - W / 2), y: 3 } : undefined;
+    const H = Math.min(600, 64 + Math.max(1, n) * 260);
+    this.needsMenuId = openOverlay({ mod: "pipeline-board", kind: "popup", frame: "none", width: W, height: H,
+      ...(at ? { at } : {}), props: { part: "pane", scope: "needs", page: "needs", needsMenu: true, maxH: H } });
   },
 
+  // The island grown: its own line on top (centred, as in the bar), then what's waiting, compact,
+  // with the answers right there. It fades in as it opens.
   needsMenu(t, mine, hiveNeeds) {
     const sess = sessionNeeds(), n = mine.length + hiveNeeds.length + sess.length;
-    // (Sized by what's in it, not by the popup: a list that flexes to fill an unsized box collapses to
-    // nothing, which left the header alone over an empty card.)
-    return v_flex().id("needs-menu").w_full().max_h(560).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg().overflow_hidden()
+    this.compactNeeds = true;
+    if (!this.nmShown && !this.nmT) this.nmT = this.renderCx?.timer.after(16, (cx) => { this.nmShown = true; cx.notify(); });
+    // (Sized by what's in it, not by the popup: a list that flexes to fill an unsized box collapses.)
+    // (No taller than the popup it's in: past that its list scrolls.)
+    const maxH = (props()?.maxH ?? 600) - 2;
+    return v_flex().id("needs-menu").w_full().max_h(maxH).rounded(22).bg(NEUTRAL[900] + "f7").border(1).border_color(O.cardEdge).shadow_lg().overflow_hidden()
       .font_family(SANS).text_size(T.base).text_color(O.fg)
-      .child(h_flex().flex_none().h(44).px(14).gap(8).items_center().border_b(1).border_color(O.border)
+      .opacity(this.nmShown ? 1 : 0).transition("opacity", { duration: 180, easing: "ease-out" })
+      .child(h_flex().flex_none().h(38).px(14).gap(8).items_center().justify_center()
         .child(div().size(7).rounded_full().bg(n ? O.needs : O.passive))
-        .child(div().flex_1().font_semibold().child("Needs you"))
-        .when(n > 0, (el) => el.child(div().text_size(T.sm).text_color(O.mutedFg).child(String(n)))))
-      .child(n ? v_flex().id("needs-menu-list").w_full().max_h(510).p(10).gap(10).overflow_y_scrollbar()
+        .child(div().text_size(T.sm).font_medium().text_color(n ? O.needs : O.mutedFg).child(n ? `${n} need${n === 1 ? "s" : ""} you` : "All clear")))
+      .child(n ? v_flex().id("needs-menu-list").w_full().max_h(maxH - 40).px(8).pb(8).gap(6).overflow_y_scrollbar()
           .when(mine.length + hiveNeeds.length > 0, (el) => el.child(this.needsStrip(t, mine, hiveNeeds)))
           .children(sess.map((x) => sessionNeedItem(this, x)))
         : v_flex().w_full().items_center().justify_center().gap(4).p(20)
           .child(div().font_semibold().child("All clear"))
           .child(div().text_size(T.sm).text_color(O.mutedFg).child("Nothing needs you right now.")));
+  },
+
+  // In the island: a flat row (no card or edge bar), the asker's line, the question, then the answers
+  // and the buttons in one row under it, so nothing runs off the side.
+  needItemCompact(id, { edge, face, who, tint, where, title, since, linked, onClick, choices, actions, tools }) {
+    const choice = ([label, fn], i) => h_flex().id(`${id}-c${i}`).w_full().min_h(32).py(6).px(10).gap(10).items_center().rounded(R.md)
+      .bg(O.fg + "0d").cursor_pointer().hover((st) => st.bg(O.fg + "1a"))
+      .on_click((_e, cx) => { cx.stop_propagation(); fn(cx); })
+      .child(div().size(18).flex_none().rounded(R.sm).bg(O.fg + "14").flex().items_center().justify_center().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(String(i + 1)))
+      .child(div().flex_1().min_w(0).text_size(T.sm).font_medium().line_height(1.35).child(label));
+    return v_flex().id(id).w_full().px(10).py(10).gap(8).rounded(16).bg(O.fg + "08")
+      .child(h_flex().id(`${id}-head`).gap(8).items_center().min_w(0).cursor_pointer().on_click((_e, cx) => onClick(cx))
+        .child(div().size(6).flex_none().rounded_full().bg(edge))
+        .when(Boolean(face), (el) => el.child(face))
+        .child(div().flex_none().text_size(T.sm).font_semibold().text_color(tint ?? O.fg).child(who))
+        .child(div().flex_1().min_w(0).truncate().text_size(T.xs).text_color(O.mutedFg).child(title ? `${where} · ${title}` : where))
+        .when(Boolean(since), (el) => el.child(div().flex_none().text_size(T.xs).text_color(O.passive).child(ago(since)))))
+      .child(div().text_size(T.sm).line_height(1.5).text_color(O.fg).child(linked.text))
+      .when(linked.links.length > 0, (el) => el.child(h_flex().gap(6).flex_wrap().children(linked.links.map((l, i) =>
+        h_flex().id(`${id}-link-${i}`).h(24).px(9).gap(6).items_center().rounded_full().cursor_pointer()
+          .bg(O.working + "1f").text_size(T.xs).font_medium().text_color(O.working).hover((st) => st.bg(O.working + "33"))
+          .on_click((_e, cx) => { cx.stop_propagation(); openLink(l.url); })
+          .child(l.label).child("↗")))))
+      .when(choices.length > 0, (el) => el.child(v_flex().w_full().gap(4).children(choices.map(choice))))
+      .when(actions.length + tools.length > 0, (el) => el.child(h_flex().gap(6).flex_wrap().items_center().children([...actions, ...tools])));
   },
 
   needReplyEl() { return Textarea.new(this.needReply).w_full().text_size(T.base); },
@@ -184,6 +218,7 @@ export const needsPageMethods = {
   needItem(id, { edge, face, who, tint = null, where, title, since, text, onClick, choices = [], actions = [], tools = [] }) {
     const linked = linkify(text);
     const tl = tools.filter(Boolean);
+    if (this.compactNeeds) return this.needItemCompact(id, { edge, face, who, tint, where, title, since, linked, onClick, choices, actions, tools: tl });
     const choice = ([label, fn], i) => h_flex().id(`${id}-c${i}`).w_full().min_h(36).py(7).px(10).gap(10).items_center().rounded(R.md)
       .border(1).border_color(O.input).bg(O.bg).cursor_pointer().hover((st) => st.bg(O.muted).border_color(O.borderStrong))
       .on_click((_e, cx) => { cx.stop_propagation(); fn(cx); })
