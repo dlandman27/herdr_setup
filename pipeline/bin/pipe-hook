@@ -58,6 +58,9 @@ def clear_need(tid, addr):
         subprocess.run([PIPE, "clear", tid], capture_output=True, timeout=10)
 
 
+OFFER = re.compile(r"(want me to|do you want me to|would you like me to|shall i|should i (go ahead|also|start|keep going)|anything else)\b", re.I)
+
+
 def last_question(transcript):
     """The final paragraph of the last assistant message, if it asks something."""
     try:
@@ -75,8 +78,18 @@ def last_question(transcript):
         text = "\n".join(p.get("text", "") for p in parts if isinstance(p, dict) and p.get("type") == "text").strip()
         if not text:
             continue
-        para = [p.strip() for p in text.split("\n\n") if p.strip()][-1]
-        return " ".join(para.split())[:300] if "?" in para else None
+        # Code and links aren't asking anything (`a?.b`, ?page=2); the last sentence has to be the question,
+        # and an offer ("Want me to …?") leaves nothing to do.
+        text = re.sub(r"```.*?```", "", text, flags=re.S)
+        text = re.sub(r"`[^`]*`|https?://\S+", "", text)
+        paras = [p.strip() for p in text.split("\n\n") if p.strip()]
+        if not paras:
+            return None
+        para = " ".join(paras[-1].split())
+        last = re.split(r"(?<=[.!?])\s+", para.rstrip(" *_)\"'"))[-1]
+        if not last.endswith("?") or OFFER.match(last.lstrip("*_ ")):
+            return None
+        return para[:300]
     return None
 
 

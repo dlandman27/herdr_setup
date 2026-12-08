@@ -5,11 +5,12 @@
 // permission is a key press there, a question its turn ended on is a reply); one elsewhere is listed
 // with its transcript a click away.
 import { div, svg } from "gpui-kit";
-import { exec, shared, setShared, props } from "herdr";
+import { exec, shared, setShared, props, terminals, agents, window as herdrWindow } from "herdr";
 import { O, T, R, MONO } from "./look.js";
 import * as ui from "./ui.js";
 import { DESK, HSEND } from "./home.js";
 import { openSession } from "./sessions.js";
+import { navHist } from "./recent.js";
 
 const EMBER = "#f08a4b";
 
@@ -22,8 +23,26 @@ export function pollSessionNeeds(cx) {
     if (r?.code !== 0) return;
     let list = null;
     try { list = JSON.parse(r.stdout); } catch { return; }
+    list = list.filter((n) => !settled(n) || (exec(DESK, ["needs", "--drop", n.id]).catch(() => null), false));
     if (JSON.stringify(list) !== JSON.stringify(sessionNeeds())) setShared("pipeline.sessNeeds", list);
   });
+}
+
+// No longer waiting on Dylan, though its claude hasn't written since: a permission or prompt its Herdr
+// terminal isn't showing any more (granted, and the tool still running), or a chat he's looking at now
+// (a question its turn ended on, once seen, is handled: he answers there or leaves it).
+function settled(n) {
+  const age = Date.now() - Date.parse(n.at ?? "");
+  if (!(age > 10000)) return false;
+  if (n.addr && n.kind !== "question") {
+    const st = new Map([...terminals().map((k) => [k.address, k.status]), ...agents().map((a) => [a.address, a.status])]).get(n.addr);
+    if (st && st !== "blocked") return true;
+  }
+  // (A dialog or permission still blocks it until answered: only a question its turn ended on clears.)
+  if (n.kind !== "question" || n.dialog) return false;
+  const h = navHist(), here = h.list[h.i];
+  const a = here?.open?.agent;
+  return Boolean(herdrWindow()?.active) && (here?.key === `session:${n.id}` || (a && ((n.addr && a.addr === n.addr) || a.session === n.id)));
 }
 
 // Gone from the list at once (answered or dismissed); the file goes too, so the next poll agrees.
