@@ -84,16 +84,18 @@ export const needsPageMethods = {
 
   needsMenu(t, mine, hiveNeeds) {
     const sess = sessionNeeds(), n = mine.length + hiveNeeds.length + sess.length;
-    return v_flex().id("needs-menu").size_full().min_h(0).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg().overflow_hidden()
+    // (Sized by what's in it, not by the popup: a list that flexes to fill an unsized box collapses to
+    // nothing, which left the header alone over an empty card.)
+    return v_flex().id("needs-menu").w_full().max_h(560).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg().overflow_hidden()
       .font_family(SANS).text_size(T.base).text_color(O.fg)
       .child(h_flex().flex_none().h(44).px(14).gap(8).items_center().border_b(1).border_color(O.border)
         .child(div().size(7).rounded_full().bg(n ? O.needs : O.passive))
         .child(div().flex_1().font_semibold().child("Needs you"))
         .when(n > 0, (el) => el.child(div().text_size(T.sm).text_color(O.mutedFg).child(String(n)))))
-      .child(n ? v_flex().id("needs-menu-list").flex_1().min_h(0).p(10).gap(10).overflow_y_scrollbar()
+      .child(n ? v_flex().id("needs-menu-list").w_full().max_h(510).p(10).gap(10).overflow_y_scrollbar()
           .when(mine.length + hiveNeeds.length > 0, (el) => el.child(this.needsStrip(t, mine, hiveNeeds)))
           .children(sess.map((x) => sessionNeedItem(this, x)))
-        : v_flex().flex_1().items_center().justify_center().gap(4).p(20)
+        : v_flex().w_full().items_center().justify_center().gap(4).p(20)
           .child(div().font_semibold().child("All clear"))
           .child(div().text_size(T.sm).text_color(O.mutedFg).child("Nothing needs you right now.")));
   },
