@@ -112,13 +112,16 @@ export const bentoMethods = {
     return null;
   },
 
-  homeBox(key, size, on) {
-    const ink = on ? "#ffffff" : O.fg, sub = on ? "#ffffffbf" : O.mutedFg, faint = on ? "#ffffff8c" : O.passive;
+  // tone: "card" (Hive's words), "colour" (white words) or "light" (a pale colour: dark words).
+  homeBox(key, size, tone) {
+    const on = tone !== "card";
+    const base = tone === "light" ? CLOCK_INK : "#ffffff";
+    const ink = on ? base : O.fg, sub = on ? base + "bf" : O.mutedFg, faint = on ? base + "8c" : O.passive;
     const head = (label, n = null) => h_flex().gap(8).items_center().flex_none()
       .child(div().text_size(T.xs).font_semibold().text_color(sub).child(label.toUpperCase()))
       .when(n != null, (el) => el.child(div().font_family(MONO).text_size(T.xs).text_color(faint).child(String(n))));
     const line = (id, title, meta, onClick, lead = null) => h_flex().id(id).h(34).px(8).gap(10).items_center().rounded(R.md).cursor_pointer()
-      .hover((st) => st.bg(on ? "#ffffff1f" : O.hover)).on_click((_e, cx) => { if (!this.homeEditing) { onClick(); cx.notify(); } })
+      .hover((st) => st.bg(on ? base + "1f" : O.hover)).on_click((_e, cx) => { if (!this.homeEditing) { onClick(); cx.notify(); } })
       .when(Boolean(lead), (el) => el.child(lead))
       .child(div().flex_1().min_w(0).truncate().text_size(T.sm).font_medium().text_color(ink).child(title))
       .when(Boolean(meta), (el) => el.child(div().flex_none().max_w(160).truncate().text_size(T.xs).text_color(faint).child(meta)));
@@ -159,7 +162,7 @@ export const bentoMethods = {
           .when(Boolean(pr?.url), (el) => el.child(div().child(`PR #${String(pr.url).split("/").pop()}`)))
           .child(div().flex_1())
           .when(Boolean(bot), (el) => el.child(div().id("ht-chat").h(26).px(10).rounded_full().flex().items_center().cursor_pointer()
-            .bg(on ? "#ffffff26" : O.fg + "14").hover((st) => st.bg(on ? "#ffffff40" : O.fg + "24")).text_size(T.xs).text_color(ink)
+            .bg(on ? base + "26" : O.fg + "14").hover((st) => st.bg(on ? base + "40" : O.fg + "24")).text_size(T.xs).text_color(ink)
             .on_click((_e, cx) => { cx.stop_propagation(); if (!this.homeEditing) { setShared("pipeline.sideOp", { op: "chat", side: "right", view: { agent: { addr: bot, ticket: id, who: id, key: `${id}-${bot}`, role: "assistant" } }, at: Date.now() }); cx.notify(); } })
             .child("Chat"))));
     }
@@ -211,7 +214,7 @@ export const bentoMethods = {
     if (key === "quick") {
       return v_flex().size_full().gap(8).justify_center()
         .child(head("Quick chat"))
-        .child(h_flex().h(40).px(12).gap(10).items_center().rounded(R.md).bg(on ? "#ffffff1a" : O.fg + "0d").border(1).border_color(on ? "#ffffff33" : O.cardEdge)
+        .child(h_flex().h(40).px(12).gap(10).items_center().rounded(R.md).bg(on ? base + "1a" : O.fg + "0d").border(1).border_color(on ? base + "33" : O.cardEdge)
           .child(svg("mods/pipeline-board/icons/chat.svg").size(14).flex_none().text_color(sub))
           .child(this.homeChat ? Input.new(this.homeChat).flex_1().h_full().text_size(T.sm).text_color(ink) : div().flex_1())
           .child(div().flex_none().text_size(T.xs).text_color(faint).child(this.sessBusy === "new" ? "Starting…" : "↵ to start")));
@@ -271,9 +274,8 @@ export const bentoMethods = {
         .p(16).rounded(R.lg).overflow_hidden()
         .when(!on, (el) => el.bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).shadow_sm())
         .when(on, (el) => el.bg(bg).shadow_sm())
-        .child(this.homeBox(cur.box, { w, h }, on && !light));
-      // A light coloured box (the clock, a pale sky) takes dark words.
-      if (light) box = box.text_color(CLOCK_INK);
+        // A light coloured box (the clock, a pale sky) takes dark words.
+        .child(this.homeBox(cur.box, { w, h }, !on ? "card" : light ? "light" : "colour"));
       if (!editing) return at(box);
       // Editing: each box can be poked (a dashed edge, a gentle pulse); a click opens its menu.
       box = box.cursor_pointer()
