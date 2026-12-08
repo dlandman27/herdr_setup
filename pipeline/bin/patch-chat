@@ -40,8 +40,13 @@ PATCHES = {
         'import { squiggleBubble } from "./hive-skin.js";\nimport { setShared as hiveShare, exec as hiveExec } from "herdr";\n',
     ), (
         "  .child(TextView.markdown(`md-${item.row.id}`, item.row.text).selectable(true));",
-        "  .child(TextView.markdown(`md-${item.row.id}`, item.row.text).selectable(true)\n"
-        "    .on_link_click((url) => (/^https?:\\/\\//i.test(url) ? hiveShare(\"pipeline.sideOp\", { op: \"open\", side: \"right\", view: { kind: \"web\", url, n: Date.now() }, at: Date.now() }) : hiveExec(\"open\", [url]))));",
+        # (The link handler in a try: inside the chat's list a listener can throw, and a throw made
+        # the whole reply "Unreadable row".)
+        "  .child(((md) => { try { return md.on_link_click((url) => (/^https?:\\/\\//i.test(url) ? hiveShare(\"pipeline.sideOp\", { op: \"open\", side: \"right\", view: { kind: \"web\", url, n: Date.now() }, at: Date.now() }) : hiveExec(\"open\", [url]))); } catch { return md; } })(TextView.markdown(`md-${item.row.id}`, item.row.text).selectable(true)));",
+    ), (
+        # A row that can't be drawn records why (shared "pipeline.rowError"), so "Unreadable row" can be traced.
+        '  catch { return div().w_full().pl(4).text_size(12.5).text_color(t.dim).child("Unreadable row"); }',
+        '  catch (e) { try { hiveShare("pipeline.rowError", `${item?.type}: ${String(e?.stack ?? e).slice(0, 700)}`); } catch {} return div().w_full().pl(4).text_size(12.5).text_color(t.dim).child("Unreadable row"); }',
     )],
     # Long messages wrap onto new lines as you type (the textarea scrolled sideways, out of view).
     "composer.js": [(
@@ -88,6 +93,12 @@ export const wakesTranscript = (paths, transcript) => {
 
 # Earlier versions of these patches, brought up to date in place (silently: absent is fine).
 UPGRADES = {
+    # The link handler, once added bare, now inside a try (see PATCHES).
+    "thread.js": [(
+        "  .child(TextView.markdown(`md-${item.row.id}`, item.row.text).selectable(true)\n"
+        "    .on_link_click((url) => (/^https?:\\/\\//i.test(url) ? hiveShare(\"pipeline.sideOp\", { op: \"open\", side: \"right\", view: { kind: \"web\", url, n: Date.now() }, at: Date.now() }) : hiveExec(\"open\", [url]))));",
+        "  .child(((md) => { try { return md.on_link_click((url) => (/^https?:\\/\\//i.test(url) ? hiveShare(\"pipeline.sideOp\", { op: \"open\", side: \"right\", view: { kind: \"web\", url, n: Date.now() }, at: Date.now() }) : hiveExec(\"open\", [url]))); } catch { return md; } })(TextView.markdown(`md-${item.row.id}`, item.row.text).selectable(true)));",
+    )],
     "main.js": [
         ('import { hiveSkin } from "./hive-skin.js";', 'import { hiveSkin, hiveEdge } from "./hive-skin.js";'),
         ('import { hiveSkin, hiveEdge } from "./hive-skin.js";', 'import { hiveSkin, hiveEdge, jumpToBottom } from "./hive-skin.js";'),
