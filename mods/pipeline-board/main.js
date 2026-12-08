@@ -2538,13 +2538,13 @@ export default class PipelineBoard extends View {
     return v_flex().flex_1().min_h(0).px(12).pt(4).pb(12)
       .child(v_flex().id("ticket-page").flex_1().min_h(0).rounded(R.box).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_hidden()
         .child(div().flex_none().h(48).border_b(1).border_color(O.border)
-          .child(this.ticketBar({ ...to.ticket, hasSession: to.overview?.hasSession, hasDiff: to.overview?.hasDiff })))
+          .child(this.ticketBar({ ...to.ticket, hasSession: to.overview?.hasSession, hasDiff: to.overview?.hasDiff }, true)))
         .child(ready ? div().flex_1().min_h(0).child(this.ticketEnt.render(theme()))
           : div().px(16).py(14).text_size(T.sm).text_color(O.mutedFg).child("Opening…")));
   }
 
   // The bar over a ticket in the main panel.
-  ticketBar(t) {
+  ticketBar(t, crumb = false) {
     const btn = (id, icon, tip, onClick) => div().id(id).size(28).flex_none().rounded_full().flex().items_center().justify_center()
       .cursor_pointer().hover((st) => st.bg(O.fg + "14")).tooltip(tip)
       .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); onClick(); cx.notify(); })
@@ -2555,7 +2555,11 @@ export default class PipelineBoard extends View {
     return h_flex().id("ticket-head").size_full().pl(10).pr(8).gap(10).items_center().rounded_t(18).font_family(SANS).text_color(O.fg)
       // (Straight back to the page: back() would shut the right panel first.)
       .child(btn("tb-back", "mods/workspace-chrome/chevron-left.svg", "Back to the board", () => (shared("pipeline.ticketOpen") ? setShared("pipeline.ticketOpen", null) : showBoard())))
-      .child(div().flex_none().font_family(MONO).text_size(T.sm).text_color(O.mutedFg).child(t.id))
+      // As a page of My issues: Linear's breadcrumb (My issues › ID title).
+      .when(crumb, (el) => el.child(div().id("tb-crumb").flex_none().text_size(T.base).text_color(O.mutedFg).cursor_pointer().hover((st) => st.text_color(O.fg))
+        .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); setShared("pipeline.ticketOpen", null); cx.notify(); }).child("My issues"))
+        .child(svg("mods/workspace-chrome/chevron-right.svg").size(13).flex_none().text_color(O.passive)))
+      .child(div().flex_none().font_family(MONO).text_size(T.sm).text_color(crumb ? O.fg : O.mutedFg).child(t.id))
       .child(div().flex_1().min_w(0).overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(T.base).font_semibold().child(t.title || ""))
       .when(Boolean(t.hasSession), (el) => el.child(pill("tb-sess", "Session", () => setShared("pipeline.openTicket", { id: t.id, session: true }))))
       .when(Boolean(t.hasDiff), (el) => el.child(pill("tb-diff", "Changes", () => setShared("pipeline.openTicket", { id: t.id, diff: true }))))

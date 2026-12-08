@@ -246,11 +246,19 @@ export class Overview {
 
 
   heading(t, text) {
+    if (this.props.page) return div().pt(6).text_size(T.sm).font_medium().text_color(t.muted).child(String(text));
     return div().text_size(T.xs).font_semibold().text_color(t.dim).child(String(text).toUpperCase());
   }
 
   // A section of the main column: its title (and anything on its right) over its content.
   section(t, id, _icon, title, right, body) {
+    // As a page (inside Hive's My issues), sections read like Linear's: a heading and its content,
+    // a thin rule between them, no boxes.
+    if (this.props.page) return v_flex().id(id).gap(10).pt(18).pb(6).border_t(1).border_color(O.border)
+      .child(h_flex().gap(10).items_center().min_h(20)
+        .child(div().flex_1().text_size(T.sm).font_semibold().text_color(t.foreground).child(String(title)))
+        .when(Boolean(right), (el) => el.child(right)))
+      .child(body);
     return v_flex().id(id).gap(12).p(16).rounded(R.lg).bg(N[900]).border(1).border_color(O.cardEdge)
       .child(h_flex().gap(10).items_center().min_h(20)
         .child(div().flex_1().text_size(T.xs).font_semibold().text_color(t.dim).child(String(title).toUpperCase()))
@@ -260,6 +268,9 @@ export class Overview {
 
   // A detail in the sidebar: its label, then the value (an icon and text, or anything), no box.
   detail(t, id, label, value, icon = null, color = null) {
+    if (this.props.page) return h_flex().id(`detail-${id}`).min_h(32).gap(10).items_center().text_size(T.base).tooltip(label)
+      .child(icon ? svg(`mods/pr-review/icons/${icon}.svg`).size(15).flex_none().text_color(color ?? t.muted) : div().size(15).flex_none())
+      .child(typeof value === "string" ? div().flex_1().min_w(0).truncate().text_color(t.foreground).child(value) : value);
     return h_flex().id(`detail-${id}`).min_h(30).gap(10).items_center()
       .child(div().w(84).flex_none().text_size(T.sm).text_color(t.dim).child(label))
       .child(h_flex().flex_1().min_w(0).gap(7).items_center().text_size(T.sm)
@@ -339,7 +350,7 @@ export class Overview {
     const release = prs.filter((x) => x.url.includes("infra-application"));
     const code = prs.filter((x) => !x.url.includes("infra-application"));
     const issue = this.issue;
-    const sections = [v_flex().gap(8).child(this.heading(t, "Details")).child(this.details(t))];
+    const sections = [v_flex().gap(8).child(this.heading(t, p.page ? "Properties" : "Details")).child(this.details(t))];
 
     const resources = resourceRows(issue?.attachments);
     if (resources.length) sections.push(v_flex().gap(4).child(this.heading(t, "Resources"))
@@ -567,6 +578,8 @@ export class Overview {
         .child(svg(`mods/pr-review/icons/${this.statusIcon(issue?.state)}.svg`).size(20).text_color(issue?.state?.color ?? t.muted));
     const tab = this.tab ?? "overview";
     const meta = [issue?.project?.name?.split(":")[0], issue?.projectMilestone?.name?.split(":")[0], where].filter(Boolean);
+    if (p.page) return [v_flex().id("head").flex_none().pl(32).pr(24).pt(28).pb(14)
+      .child(div().max_w(860).text_size(26).font_semibold().line_height(1.25).text_color(O.fg).child(issue?.title ?? k?.title ?? p.title ?? ""))];
     return [
       v_flex().id("head").flex_none().px(24).pt(20).pb(12).gap(14)
         .child(h_flex().gap(14).items_start()
@@ -586,7 +599,7 @@ export class Overview {
             .text_color(t.muted).hover((s) => s.bg(N[800]).text_color(t.foreground)).tooltip("Close (Esc)")
             .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); closeModal(p.overlay); })
             .child(svg("mods/workspace-chrome/x.svg").size(15)))))
-        .child(h_flex().gap(2).children([["overview", "Overview"], ["activity", "Activity"]].map(([key, label]) =>
+        .when(!p.page, (hd) => hd.child(h_flex().gap(2).children([["overview", "Overview"], ["activity", "Activity"]].map(([key, label]) =>
           h_flex().id(`tt-${key}`).h(32).px(12).items_center().rounded(R.md).cursor_pointer().text_size(T.base).font_medium()
             .when(tab === key, (el) => el.bg(N[800]).text_color(t.foreground)).when(tab !== key, (el) => el.text_color(t.muted).hover((st) => st.bg(t.hover)))
             .on_click((_e, cx) => { this.tab = key; cx.notify(); }).child(label)))
@@ -598,7 +611,7 @@ export class Overview {
           .when(Boolean(p.hasSession), (el) => el.child(h_flex().id("tt-session").h(32).px(12).gap(6).items_center().rounded(R.md).cursor_pointer().text_size(T.base)
             .font_medium().text_color(p.session ? t.foreground : t.muted).when(Boolean(p.session), (e2) => e2.bg(N[800])).hover((st) => st.bg(t.hover))
             .on_click(() => this.panes(!p.session, p.diff))
-            .child(svg("mods/workspace-chrome/terminal.svg").size(13)).child(p.session ? "Hide session" : "Session")))),
+            .child(svg("mods/workspace-chrome/terminal.svg").size(13)).child(p.session ? "Hide session" : "Session"))))),
     ];
   }
 
@@ -669,7 +682,25 @@ export class Overview {
           .child(div().w(28).flex_none().flex().justify_center().child(div().size(6).mt(6).rounded_full().bg(t.dim)))
           .child(div().flex_1().min_w(0).child(a.line))
           .child(div().flex_none().text_color(t.dim).child(ago(a.at))))));
-    if ((this.tab ?? "overview") === "activity") return [activity];
+    if ((this.tab ?? "overview") === "activity" && !p.page) return [activity];
+    if (p.page) {
+      // As a page: the description straight under the title (as Linear has it), then each section.
+      return [
+        issue?.description
+          ? TextView.markdown(`desc-${p.ticket}`, issue.description).selectable(true).on_link_click((url) => openLink(url)).text_size(T.base).text_color(t.foreground)
+          : div().pb(8).text_color(t.dim).child(this.linearError ? `Linear: ${this.linearError}` : issue ? "No description" : "Loading from Linear…"),
+        ...(subs.length ? [this.section(t, "subs", null, `Sub-issues · ${subsDone}/${subs.length}`, null, v_flex().gap(2)
+          .children(subs.map((x) =>
+            h_flex().id(`sub-${x.identifier}`).gap(8).items_center().h(32).px(8).rounded(R.sm).cursor_pointer().hover((st) => st.bg(t.hover))
+              .on_click((_e, cx) => { cx.stop_propagation(); setShared("pipeline.openTicket", { id: x.identifier }); })
+              .child(svg(`mods/pr-review/icons/${this.statusIcon(x.state)}.svg`).size(14).flex_none().text_color(x.state?.color ?? t.dim))
+              .child(div().flex_none().text_size(T.sm).text_color(t.muted).child(x.identifier))
+              .child(div().flex_1().min_w(0).truncate().child(x.title)))))] : []),
+        ...(k ? [this.pipeline(t, k)] : []),
+        ...((k?.prs ?? []).length ? [this.section(t, "what-changed", null, "What changed", null, this.changed(t, k))] : []),
+        activity,
+      ];
+    }
     return [
       ...(k ? [this.pipeline(t, k)] : []),
       ...((k?.prs ?? []).length ? [this.section(t, "what-changed", "mods/workspace-chrome/git-compare.svg", "What changed", null, this.changed(t, k))] : []),
@@ -696,7 +727,7 @@ export class Overview {
     applyMode(themeIsLight(t));
     t = { ...t, ...BOARD() };
     const narrow = this.width < NARROW;
-    const root = fadeUp(v_flex().id("ticket").size_full().min_h(0), this.shown).bg(N[950])
+    const root = fadeUp(v_flex().id("ticket").size_full().min_h(0), this.shown).when(!this.props.page, (el) => el.bg(N[950]))
       .when(this.alone(), (el) => el.rounded(RADIUS)).when(!this.alone(), (el) => el.rounded_l(RADIUS)).text_size(T.base).text_color(t.foreground)
       .track_focus(this.keys)
       .on_mouse_down("left", () => this.keys.focus())
@@ -718,10 +749,14 @@ export class Overview {
     return root
       .children(this.header(t))
       .child(h_flex().flex_1().min_h(0)
-        .child(v_flex().id("ticket-main").flex_1().min_w(0).h_full().overflow_y_scrollbar().pl(20).pr(10).pt(4).pb(20).gap(14).children(this.main(t)))
+        .child(v_flex().id("ticket-main").flex_1().min_w(0).h_full().overflow_y_scrollbar().pl(20).pr(10).pt(4).pb(20).gap(14)
+          .when(Boolean(this.props.page), (el) => el.pl(32).pr(24).gap(10).child(v_flex().w_full().max_w(860).gap(10).children(this.main(t))))
+          .when(!this.props.page, (el) => el.children(this.main(t))))
         // The sidebar: one rounded card beside the main column, as the PR page and Overview draw theirs.
         .child(v_flex().id("ticket-side").w(320).flex_none().h_full().pl(10).pr(20).pt(4).pb(20)
-          .child(v_flex().id("ticket-side-card").flex_1().min_h(0).overflow_y_scrollbar().p(16).gap(22).rounded(R.lg).bg(N[900]).border(1).border_color(O.cardEdge)
+          .child(v_flex().id("ticket-side-card").flex_1().min_h(0).overflow_y_scrollbar().p(16).gap(22)
+            // (As a page, flat like Linear's: no card round it.)
+            .when(!this.props.page, (el) => el.rounded(R.lg).bg(N[900]).border(1).border_color(O.cardEdge))
             .children(this.sidebar(t)))));
   }
 }
