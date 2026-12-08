@@ -3418,7 +3418,9 @@ export default class PipelineBoard extends View {
       .child(this.listView(t, list, phases)));
     return this.backdrop(v_flex().flex_1().min_h(0).w_full()
       .when(Boolean(head), (el) => el.child(head))
-      .child(h_flex().id("columns").flex_1().min_h(0).w_full().items_start().gap(12).px(20).pt(16).pb(16).overflow_x_scroll()
+      // (Scrollable both ways, not just sideways: a sideways-only area turns the wheel's up/down into
+      // left/right. The lists fit the height, so up/down does nothing here; each list scrolls itself.)
+      .child(h_flex().id("columns").flex_1().min_h(0).w_full().items_start().gap(12).px(20).pt(16).pb(16).overflow_scroll()
         .on_size_change((size, cx) => { if (Math.abs((this.rowH ?? 0) - size.height) > 0.5) { this.rowH = size.height; cx.notify(); } })
         .children(COLUMNS.map((col) => this.column(t, col, COLUMN_LABEL[col], this.sorted(list.filter((c) => COLUMN_OF[c.phase] === col)))))));
   }
