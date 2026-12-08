@@ -69,8 +69,10 @@ cards 10–16, inside a row 8–10.
 
 ## Places and backdrops
 
-The nav has five places: Inbox, Tickets, PRs, Projects and Agents, plus Settings. Each place and each
-project has a **backdrop**, the coloured picture behind its page:
+The nav has five places: My issues, Reviews, Projects, Chats and Assistants, plus Settings (Needs you is
+the top bar's island and its dropdown, not a place). One **backdrop** sits behind every page (Settings →
+Background, one for light mode and one for dark); places and projects keep a colour of their own for accents.
+The backdrops:
 - 12 gradients: volcano, ocean, dusk, forest, sunset, aurora, midnight, rose, lagoon, ember, plum, sky.
 - 9 solids: none, slate, blue, teal, green, purple, pink, red, orange.
 

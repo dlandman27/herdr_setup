@@ -5,7 +5,9 @@ import { shared, setShared } from "herdr";
 import { openSession } from "./sessions.js";
 
 const MAX = 10;
-export const recentList = () => shared("pipeline.recent") ?? [];
+// (Spots on the old Needs you / Inbox page, which is gone, are left out.)
+const gone = (e) => ["needs", "inbox"].includes(e?.open?.place?.page) || e?.open?.place?.scope === "needs";
+export const recentList = () => (shared("pipeline.recent") ?? []).filter((e) => !gone(e));
 // The one you're on (lit in the bar).
 export const recentCurrent = () => shared("pipeline.recentCur") ?? null;
 
