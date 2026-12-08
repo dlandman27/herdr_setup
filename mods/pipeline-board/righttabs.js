@@ -93,6 +93,13 @@ export const rightTabsMethods = {
   // A background tab gets a dot until it's looked at.
   addTab(view, { background = false } = {}) {
     if (view?.kind === "web" && !canWeb()) { exec("open", [view.url]); return rightTabs().active; } // (old Herdr: the browser)
+    // One tab per address: a page already open (same address, give or take a trailing / or #part)
+    // comes to the front instead of opening again.
+    if (view?.kind === "web" && view.url) {
+      const same = (u) => String(u ?? "").replace(/#.*$/, "").replace(/\/+$/, "").toLowerCase();
+      const have = rightTabs().tabs.find((t) => t.view?.kind === "web" && same(t.view.url) === same(view.url));
+      if (have) view = have.view;
+    }
     const st = rightTabs(), key = tabKey(view);
     const tabs = [...st.tabs];
     const i = tabs.findIndex((t) => t.key === key);
