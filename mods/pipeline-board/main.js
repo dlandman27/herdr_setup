@@ -830,7 +830,21 @@ export default class PipelineBoard extends View {
     return true;
   }
 
+  // A trackpad pinch anywhere over this copy zooms the whole app, as ⌘+ / ⌘− do: the pinch adds up
+  // and each 15% of it is one step of Herdr's zoom.
   render(cx) {
+    const el = this.renderBody(cx);
+    if (!el?.on_pinch) return el;
+    return el.on_pinch((e, cx) => {
+      if (e.touch_phase === "started" || e.touch_phase === "ended" || e.touch_phase === "cancelled") { this.pinchAcc = 0; return; }
+      this.pinchAcc = (this.pinchAcc ?? 0) + (e.delta ?? 0);
+      if (Math.abs(this.pinchAcc) < 0.15) return;
+      run(this.pinchAcc > 0 ? "app.zoom_in" : "app.zoom_out");
+      this.pinchAcc = 0;
+    });
+  }
+
+  renderBody(cx) {
     // A key the drag strip heard while the board shows: the board does it.
     const fwd = props()?.part === "main" ? shared("pipeline.cmdFwd") : null;
     if (fwd && fwd.at > (this.fwdAt ?? this.bornAt ?? 0)) { this.fwdAt = fwd.at; if (Date.now() - fwd.at < 3000) this.boardCmd(fwd.c); }
