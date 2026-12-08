@@ -87,7 +87,7 @@ Defaults until Dylan picks another in the switcher's swatches:
 | Tickets / board | volcano |
 | A project | picked from its name |
 
-- **Tint:** each backdrop has a tint (`BACKDROP_TINT`), its bright end. `placeTint(key)` gives a place's tint. The nav's selection squiggle, its icons and the rail menu use it.
+- **Tint:** each backdrop has a tint (`BACKDROP_TINT`), its bright end. `placeTint(key)` gives a place's tint. Its icons and the rail menu use it (the nav's selection is a plain white box).
 - **Pale backdrops:** slate and none have pale tints. Don't use a place tint where it has to read as a colour; use `SQ` instead. This is why chat bubbles are always `SQ.you`, not the Agents tint.
 - **Project circles:** a project's circle shows its backdrop with its initial, or its Linear icon (emoji) on its Linear colour.
 
@@ -104,6 +104,7 @@ Squiggles are Hive's signature: a rounded rectangle whose edge is a gentle sine 
 (`squiggle.js`). They mark three things:
 
 1. **Selection.** The place and page you're in: nav rows, rail buttons, the page switcher, project and agent pickers. The fill is the tint at `1f`, the squiggle the tint at `d9`.
+   The nav is the exception: its selection (places, rail icons, and the lists under a place) is a plain soft white box (`fg` at `1f`), no squiggle. The lists under a place (Chats, Reviews, My issues) share one look from `navlist.js`: `navTop` (`navSearch` with one `navAction` beside it, then `navTabs` pills), `navHeading` (folding, small caps, a count), `navRow` (36px, 48px with a second line, a 22px lead slot), `navTitle`, `navMeta`, `navNote`.
 2. **Yours.** Your chat messages, your pictures, the message box while you type, Send. Colour: `SQ.you`.
 3. **Something you can poke that isn't the content.**
    - Chips: tool calls, show more, ↓ Latest, load earlier, subagents.

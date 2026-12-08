@@ -10,6 +10,7 @@ import * as ui from "./ui.js";
 import { DESK, HSEND } from "./home.js";
 import { markdown } from "./md.js";
 import { wavyOutline, squiggled, railed, squiggleDots } from "./squiggle.js";
+import { navSearch, navTabs, navTop, navList, navHeading, navRow, navTitle, navMeta, navNote } from "./navlist.js";
 import { activityOf, activityRow, questionCard } from "./activity.js";
 import { favicon } from "./righttabs.js"; // (a cycle, but only used while drawing)
 
@@ -333,27 +334,18 @@ export function sessionsPage(view, cx, { mode = "both" } = {}) {
     const on = s.id === sel, bot = bots.get(s.id), live = isLive(s);
     const isArch = arch.has(s.id), hov = view.chatHover === s.id;
     const repo = repoOf(s.cwd), rc = repoColor(repo);
-    // Selected: a soft white box with a still wavy outline (Dylan wanted it white, not Chats' amber).
-    const selTint = O.fg, sz = view.chatSelSz;
-    return h_flex().id(`ss-${s.id}`).relative().flex_none().h(48).overflow_hidden().pl(8).pr(6).gap(10).items_center().rounded(R.md).cursor_pointer()
-      .when(on, (el) => el.bg(selTint + "1f").on_size_change((size, cx) => {
-        const o = view.chatSelSz;
-        if (!o || Math.abs(o.w - size.width) > 0.5 || Math.abs(o.h - size.height) > 0.5) { view.chatSelSz = { w: size.width, h: size.height }; cx.notify(); }
-      }))
-      .when(on && Boolean(sz), (el) => el.child(wavyOutline(sz.w, sz.h, selTint + "d9", { r: 8, inset: 1.5, amp: 1.1, period: 10 })))
-      .when(!on, (el) => el.hover((st) => st.bg(O.hover)))
+    // (The nav lists' row: navlist.js.)
+    return navRow(`ss-${s.id}`, { on, two: true, lead: bot ? div().relative().size(22).child(div().size(22).rounded_full().overflow_hidden().child(view.face?.(bot, 22) ?? div()))
+          .when(live, (el) => el.child(div().absolute().bottom(-2).right(-2).size(9).rounded_full().border(2).border_color(NEUTRAL[900]).bg(O.ready)))
+          : div().size(8).rounded_full().bg(live ? O.ready : O.fg + "33") })
       .on_hover((h, cx) => { if (h ? view.chatHover !== s.id : view.chatHover === s.id) { view.chatHover = h ? s.id : null; cx.notify(); } })
       .on_click(() => openSession({ ...s, title: titleFor(s) }))
-      .child(div().w(22).flex_none().flex().items_center().justify_center()
-        .child(bot ? div().relative().size(22).child(div().size(22).rounded_full().overflow_hidden().child(view.face?.(bot, 22) ?? div()))
-          .when(live, (el) => el.child(div().absolute().bottom(-2).right(-2).size(9).rounded_full().border(2).border_color(NEUTRAL[900]).bg(O.ready)))
-          : div().size(8).rounded_full().bg(live ? O.ready : O.fg + "33")))
       .child(v_flex().flex_1().min_w(0).gap(1)
         .child(h_flex().gap(6).items_center().min_w(0)
-          .child(div().flex_1().min_w(0).truncate().text_size(T.sm).font_medium().text_color(on || live ? O.fg : O.fg + "cc").child(titleFor(s)))
+          .child(navTitle(titleFor(s), { on, bright: live }))
           .when(needIds.has(s.id), (el) => el.child(div().flex_none().px(6).h(16).rounded_full().bg(O.needs + "26").flex().items_center()
             .text_size(10.5).font_semibold().text_color(O.needs).child("Needs you")))
-          .when(!live && !hov && !needIds.has(s.id), (el) => el.child(div().flex_none().text_size(T.xs).text_color(O.passive).child(ago(s.at)))))
+          .when(!live && !hov && !needIds.has(s.id), (el) => el.child(navMeta(ago(s.at)))))
         .child(h_flex().gap(6).items_center().min_w(0).text_size(T.xs)
           .child(div().flex_none().font_medium().text_color(rc).child(repo))
           .when(Boolean(s.last), (el) => el.child(div().flex_1().min_w(0).truncate().text_color(O.mutedFg).child(oneLine(s.last))))))
@@ -368,14 +360,6 @@ export function sessionsPage(view, cx, { mode = "both" } = {}) {
         .child(svg("mods/workspace-chrome/archive.svg").size(14))));
   };
 
-  const search = h_flex().id("ss-search").flex_1().h(36).px(10).gap(8).items_center().rounded(R.md).bg(O.fg + "0d").border(1).border_color(O.cardEdge)
-    .on_key_up((_e, cx) => cx.notify())
-    .child(svg("mods/workspace-chrome/search.svg").size(14).flex_none().text_color(O.mutedFg))
-    .child(Input.new(view.sessSearch).flex_1().h_full().text_size(T.sm).text_color(O.fg))
-    .when(Boolean(view.sessSearch?.value?.()), (el) => el.child(div().id("ss-clear").size(20).flex_none().rounded_full().flex().items_center().justify_center()
-      .cursor_pointer().text_color(O.mutedFg).hover((st) => st.bg(O.hover).text_color(O.fg))
-      .on_click((_e, cx) => { view.sessSearch.set_value?.(""); cx.notify(); })
-      .child(svg("mods/workspace-chrome/x.svg").size(11))));
   // New chat: pick where it runs (your recent sessions' folders), in a Popup.
   const newBtn = Popup.new("ss-new-pop", div().id("ss-new").size(36).flex_none().rounded(R.md).bg(O.fg).flex().items_center().justify_center().cursor_pointer()
     .tooltip(view.sessBusy === "new" ? "Starting…" : "New chat").hover((st) => st.opacity(0.9))
@@ -398,29 +382,21 @@ export function sessionsPage(view, cx, { mode = "both" } = {}) {
   const narrow = view.narrow?.();
 
   const inbox = (mode === "list" ? v_flex().id("ss-nav-list").w_full() : card().id("ss-inbox").when(!narrow, (el) => el.w(360).flex_none()).when(narrow, (el) => el.flex_1())).h_full().min_h(0)
-    .child(v_flex().flex_none().p(10).gap(10).border_b(1).border_color(O.border)
-      .child(h_flex().gap(8).items_center().child(search).child(newBtn))
-      // (Scrolls sideways when the chips don't fit the card.)
-      .child(div().id("ss-filter-scroll").w_full().min_w(0).overflow_x_scroll().child(ui.tabs("ss-filter", [["all", "All", { count: counts.all }], ["bots", "Bots", { count: counts.bots }], ["sessions", "Sessions", { count: counts.sessions }],
+    .child(navTop(navSearch("ss-search", view.sessSearch, { action: newBtn }),
+      navTabs("ss-filter", [["all", "All", { count: counts.all }], ["bots", "Bots", { count: counts.bots }], ["sessions", "Sessions", { count: counts.sessions }],
         ...(counts.archived || filter === "archived" ? [["archived", "Archived", { count: counts.archived }]] : [])],
-        filter, (k, cx) => { view.chatFilter = k; cx.notify(); }, { size: "xs" }).flex_none())))
-    .when(Boolean(view.sessError), (el) => el.child(div().px(12).pt(8).text_size(T.sm).text_color(O.failed).child(view.sessError)))
-    .child(v_flex().id("ss-list").flex_1().min_h(0).p(6).gap(2).overflow_y_scrollbar()
-      .when(!list.length, (el) => el.child(div().p(16).text_size(T.sm).text_color(O.mutedFg)
-        .child(view.sessLoading && !all.length ? "Reading your chats…" : q ? "No chat matches." : "No chats here yet.")))
+        filter, (k, cx) => { view.chatFilter = k; cx.notify(); })))
+    .child(navList("ss-list")
+      .when(Boolean(view.sessError), (el) => el.child(navNote(view.sessError, { error: true })))
+      .when(!list.length, (el) => el.child(navNote(view.sessLoading && !all.length ? "Reading your chats…" : q ? "No chat matches." : "No chats here yet.")))
       // Each group's header folds it (a chevron, then the name and count); folded groups are kept across restarts.
       .children(groups.flatMap(([g, l]) => {
         const shut = folded.has(g);
-        return [h_flex().id(`ss-grp-${g}`).flex_none().px(10).pt(10).pb(4).gap(6).items_center().rounded(R.md).cursor_pointer()
-          .hover((st) => st.bg(O.hover)).on_click((_e, cx) => {
+        return [navHeading(`ss-grp-${g}`, g, g === "Earlier" ? earlierAll.length : l.length, { shut, onToggle: () => {
             const next = new Set(folded);
             if (shut) next.delete(g); else next.add(g);
             setShared("pipeline.chatFold", [...next]);
-            cx.notify();
-          })
-          .child(svg(`mods/workspace-chrome/chevron-${shut ? "right" : "down"}.svg`).size(12).flex_none().text_color(O.passive))
-          .child(ui.label(g.toUpperCase()))
-          .child(div().font_family(MONO).text_size(T.xs).text_color(O.passive).child(String(g === "Earlier" ? earlierAll.length : l.length))),
+          } }),
           ...(shut ? [] : l.map(row))];
       }))
       .when(earlierAll.length > earlierCap && !folded.has("Earlier"), (el) => el.child(h_flex().flex_none().justify_center().py(8)

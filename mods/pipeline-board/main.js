@@ -498,6 +498,8 @@ export default class PipelineBoard extends View {
     this.impSearch = InputState.new({ placeholder: "Search Linear projects…" });
     this.impSearch.on("change", (_e, cx) => cx.notify());
     this.sessSearch = InputState.new({ placeholder: "Search chats" });
+    this.prQ = InputState.new({ placeholder: "Search PRs" });
+    this.prQ.on("change", (_e, cx) => cx.notify());
     this.ntSearch = InputState.new({ placeholder: "Search chats, bots, projects and PRs…" });
     this.ntSearch.on("change", (_e, cx) => cx.notify());
     // Enter: the first result, as a click on it (an address opens, words with no match search the web).
@@ -1349,17 +1351,11 @@ export default class PipelineBoard extends View {
     const count = (n, alert) => (n ? div().flex_none().min_w(18).h(18).px(5).rounded_full().flex().items_center().justify_center()
       .bg(alert ? O.needs : O.fg + "14").text_size(T.xs).font_semibold().text_color(alert ? "#ffffff" : O.mutedFg).child(String(n)) : null);
 
-    // A row under the open place.
-    // The selected row: a soft box with a still wavy outline (the app's selection), sized to the row.
-    const sz = this.navSelSz;
+    // A row under the open place. Selected: the nav lists' soft white box (navlist.js), no squiggle.
     const sub = (id, label, on, onClick, right = null, lead = null, tint = this.navTint ?? O.fg) => h_flex().id(`nav-${id}`).relative().h(30).pl(lead ? 30 : 36).pr(8).gap(8).items_center().rounded(R.md)
       .cursor_pointer().min_w(0)
-      .when(on, (el) => el.bg(tint + "1f").on_size_change((size, cx) => {
-        const o = this.navSelSz;
-        if (!o || Math.abs(o.w - size.width) > 0.5 || Math.abs(o.h - size.height) > 0.5) { this.navSelSz = { w: size.width, h: size.height }; cx.notify(); }
-      }))
-      .when(on && Boolean(sz), (el) => el.child(wavyOutline(sz.w, sz.h, tint + "d9", { r: 8, inset: 1.5, amp: 1.1, period: 10 })))
-      .when(!on, (el) => el.hover((st) => st.bg(O.fg + "0f")))
+      .when(on, (el) => el.bg(O.fg + "1f"))
+      .when(!on, (el) => el.hover((st) => st.bg(O.hover)))
       .when(kb(`nav-${id}`), (el) => el.border(1).border_color(O.fg + "66"))
       .on_click((_e, cx) => { if (this.navDrag?.moving || this.navDragJust) return; onClick(); cx.notify(); })
       .when(Boolean(lead), (el) => el.child(on ? lead.text_color(tint) : lead))
@@ -1429,7 +1425,7 @@ export default class PipelineBoard extends View {
         if (this.iconOver === key) this.iconOver = null;
         this.iconT = cx.timer.after(60, () => { if (!this.iconOver && this.railOver && shared("pipeline.peekPlace") != null) setShared("pipeline.peekPlace", null); });
       })
-      .when(place === key, (el) => el.bg(tintOf(key) + "1f").child(wavyOutline(46, 46, tintOf(key) + "d9", { r: 9, inset: 1.5, amp: 1.1, period: 10 })))
+      .when(place === key, (el) => el.bg(O.fg + "1f"))
       .when(place !== key, (el) => el.hover((st) => st.bg(O.fg + "12")))
       .when(true, grab(key)).when(true, dropZone(key))
       .on_click((_e, cx) => { if (dragging()) return; onClick(); cx.notify(); })
@@ -1476,7 +1472,7 @@ export default class PipelineBoard extends View {
             else this.navTimer = cx.timer.after(60, (cx) => { if (this.navIn !== key) { this.navUp[key] = false; cx.notify(); } });
           })
           // The place you're in: the selection box with its still wavy outline, as in the open nav.
-          .when(place === key, (el) => el.bg(tintOf(key) + "1f").child(wavyOutline(46, 46, tintOf(key) + "d9", { r: 9, inset: 1.5, amp: 1.1, period: 10 })))
+          .when(place === key, (el) => el.bg(O.fg + "1f"))
           .when(place !== key, (el) => el.hover((st) => st.bg(O.fg + "12")))
           .when(true, grab(key)).when(true, dropZone(key))
           .on_click((_e, cx) => { if (dragging()) return; onClick(); cx.notify(); })
@@ -1501,7 +1497,7 @@ export default class PipelineBoard extends View {
       // Hovering Settings: a small menu to switch Light / Dark / System (and open Settings).
       .child(this.settingsHover(div().id("nav-settings").size(46).relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
         .on_hover((h) => { if (h) run("layout.peek_close"); })
-        .when(scope === "settings", (el) => el.bg(O.fg + "14").child(wavyOutline(46, 46, O.fg + "d9", { r: 9, inset: 1.5, amp: 1.1, period: 10 })))
+        .when(scope === "settings", (el) => el.bg(O.fg + "1f"))
         .when(scope !== "settings", (el) => el.hover((st) => st.bg(O.fg + "12")))
         .on_click((_e, cx) => { go("settings", "settings"); cx.notify(); })
         .child(svg("mods/workspace-chrome/settings.svg").size(18).text_color(scope === "settings" ? O.fg : O.fg + "b3"))))
@@ -1517,7 +1513,7 @@ export default class PipelineBoard extends View {
         .children(PLACES.map(([key, label, icon, n, alert, onClick]) => {
           const on = place === key;
           return div().id(`navi-${key}`).size(36).relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer().tooltip(label)
-            .when(on, (el) => el.bg(tintOf(key) + "1f").child(wavyOutline(36, 36, tintOf(key) + "d9", { r: 8, inset: 1.5, amp: 1, period: 9 })))
+            .when(on, (el) => el.bg(O.fg + "1f"))
             .when(!on, (el) => el.hover((st) => st.bg(O.fg + "12")))
             .on_click((_e, cx) => { onClick(); cx.notify(); })
             .child(svg(`mods/${icon}.svg`).size(17).text_color(on ? tintOf(key) : O.fg + "b3"))
@@ -1563,15 +1559,11 @@ export default class PipelineBoard extends View {
         // Every place is a plain link (its page has the lists/tabs), not an accordion: it looks selected while you're there.
         const leaf = true; // every place is one click to its page (Favorites, below, is the only list)
         const open = !leaf && this.navOpen.has(key);
-        // A plain link you're on looks like a selected row: the soft box with its still wavy outline.
-        const sel = leaf && place === key, lsz = this.navLeafSz;
+        // A plain link you're on looks like a selected row: the nav's soft white box (navlist.js).
+        const sel = leaf && place === key;
         const row = h_flex().id(`nav-${key}`).relative().h(34).px(10).gap(10).items_center().rounded(R.md).cursor_pointer()
-          .when(sel, (el) => el.bg(tintOf(key) + "1f").on_size_change((size, cx) => {
-            const o = this.navLeafSz;
-            if (!o || Math.abs(o.w - size.width) > 0.5 || Math.abs(o.h - size.height) > 0.5) { this.navLeafSz = { w: size.width, h: size.height }; cx.notify(); }
-          }))
-          .when(sel && Boolean(lsz), (el) => el.child(wavyOutline(lsz.w, lsz.h, tintOf(key) + "d9", { r: 8, inset: 1.5, amp: 1.1, period: 10 })))
-          .when(!sel, (el) => el.hover((st) => st.bg(O.fg + "0f")))
+          .when(sel, (el) => el.bg(O.fg + "1f"))
+          .when(!sel, (el) => el.hover((st) => st.bg(O.hover)))
           .when(kb(`nav-${key}`), (el) => el.border(1).border_color(O.fg + "66"))
           // An accordion's heading only opens or shuts it, never goes anywhere: a row inside does.
           .when(true, grab(key))

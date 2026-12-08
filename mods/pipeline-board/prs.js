@@ -8,6 +8,7 @@ import { exec, shared, setShared } from "herdr";
 import { O, T, R, MONO, N as NEUTRAL } from "./look.js";
 import * as ui from "./ui.js";
 import { wavyOutline } from "./squiggle.js";
+import { navSearch, navAction, navTabs, navTop, navList, navHeading, navRow, navTitle, navMeta, navNote } from "./navlist.js";
 import { DESK, loadDesk } from "./home.js";
 import { markdown } from "./md.js";
 import { openLink } from "./links.js";
@@ -285,61 +286,38 @@ const checkMark = (c, size = 14) => (c === "pass" ? svg(ICON("workspace-chrome/c
   : c === "pending" ? svg(ICON("workspace-chrome/clock")).size(size).flex_none().text_color(O.validating) : null);
 
 function listPane(view, lists, tab, sel) {
-  const rows = lists[tab] ?? [];
+  // The search narrows both lists (title, repo, number, branch).
+  const words = (view.prQ?.value?.() ?? "").trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const hit = (r) => words.every((w) => `${r.title ?? ""} ${r.repo ?? ""} ${r.number ?? ""} ${r.head ?? ""}`.toLowerCase().includes(w));
+  const rows = (lists[tab] ?? []).filter(hit);
   view.prFold ??= { merged: true, closed: true };
-  const live = (l) => l.filter((r) => r.group === "ready" || r.group === "open").length;
-  const tabChip = (k, label, n) => {
-    const on = tab === k;
-    return h_flex().id(`prtab-${k}`).h(28).px(12).gap(7).items_center().rounded_full().cursor_pointer().text_size(T.sm).font_medium()
-      .border(1).border_color(on ? O.border : "#00000000")
-      .when(on, (el) => el.bg(O.fg + "14").text_color(O.fg)).when(!on, (el) => el.text_color(O.mutedFg).hover((st) => st.bg(O.hover)))
-      .on_click((_e, cx) => { view.prList = k; cx.notify(); })
-      .child(div().child(label)).child(div().text_color(O.passive).child(n > 99 ? "99+" : String(n)));
-  };
+  const live = (l) => l.filter((r) => (r.group === "ready" || r.group === "open") && hit(r)).length;
   const kids = [];
   for (const g of ["ready", "open", "merged", "closed"]) {
     const list = rows.filter((r) => r.group === g);
     if (!list.length) continue;
-    const shut = Boolean(view.prFold[g]);
-    kids.push(h_flex().id(`prg-${g}`).flex_none().h(34).mt(kids.length ? 4 : 0).px(12).gap(7).items_center().rounded(R.md).cursor_pointer()
-      .bg(O.fg + "0a").hover((st) => st.bg(O.fg + "12")).text_size(T.sm).text_color(O.mutedFg)
-      .on_click((_e, cx) => { view.prFold[g] = !shut; cx.notify(); })
-      .child(div().text_color(O.fg + "d9").child(GROUP_LOOK[g][0])).child(div().text_color(O.passive).child(String(list.length)))
-      .child(svg(ICON(shut ? "workspace-chrome/chevron-right" : "workspace-chrome/chevron-down")).size(12).text_color(O.passive)));
+    const shut = Boolean(view.prFold[g]) && !words.length;
+    kids.push(navHeading(`prg-${g}`, GROUP_LOOK[g][0], list.length, { shut, onToggle: () => { view.prFold[g] = !shut; } }));
     if (shut) continue;
     for (const r of list) {
       const on = r.id === sel;
-      // Selected: the app's selection, in Reviews' colour (a soft box, a still wavy outline).
-      const selTint = (shared("pipeline.side") ?? {}).tints?.prs ?? O.fg, sz = view.prSelSz;
-      kids.push(h_flex().id(`prr-${r.id}`).relative().flex_none().h(40).px(12).gap(10).items_center().rounded(R.md).cursor_pointer()
-        .when(on, (el) => el.bg(selTint + "1f").on_size_change((size, cx) => {
-          const o = view.prSelSz;
-          if (!o || Math.abs(o.w - size.width) > 0.5 || Math.abs(o.h - size.height) > 0.5) { view.prSelSz = { w: size.width, h: size.height }; cx.notify(); }
-        }))
-        .when(on && Boolean(sz), (el) => el.child(wavyOutline(sz.w, sz.h, selTint + "d9", { r: 8, inset: 1.5, amp: 1.1, period: 10 })))
-        .when(!on, (el) => el.hover((st) => st.bg(O.hover)))
+      kids.push(navRow(`prr-${r.id}`, { on, lead: prIcon(r.group) })
         .on_click((_e, cx) => { setShared("pipeline.prSel", r.id); view.prTab = "overview"; cx.notify(); })
-        .child(prIcon(r.group))
-        .child(div().flex_1().min_w(0).overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(T.sm).text_color(O.fg).child(r.title))
+        .child(navTitle(r.title, { on }))
         // Waiting on your review: a dot, as the nav marks what needs you.
         .when(Boolean(r.needsMe) && r.group !== "merged" && r.group !== "closed", (el) => el.child(ui.dot(O.needs, 7)))
         .when(r.group === "ready" || r.group === "open", (el) => el.child(checkMark(r.checks) ?? div()))
-        .child(div().flex_none().w(30).text_right().text_size(T.sm).text_color(O.passive).child(age(r.at))));
+        .child(navMeta(age(r.at))));
     }
   }
   return v_flex().id("prs-list").when(!view.prListFull, (el) => el.w(400).flex_none()).when(Boolean(view.prListFull), (el) => el.w_full()).h_full().min_h(0)
-    .child(h_flex().flex_none().h(52).px(16).gap(8).items_center().border_b(1).border_color(O.border)
-      .child(div().flex_1().text_size(T.base).font_semibold().text_color(O.fg).child("Reviews"))
-      .when(Boolean(view.prBoardErr), (el) => el.child(div().max_w(180).truncate().text_size(T.xs).text_color(O.failed).child(view.prBoardErr)))
-      .child(h_flex().id("prs-refresh").size(28).rounded(R.md).items_center().justify_center().cursor_pointer().hover((st) => st.bg(O.hover))
-        .tooltip("Refresh").on_click((_e, cx) => loadBoard(view, cx, true))
-        .child(svg(ICON("pr-review/icons/refresh")).size(14).text_color(view.prBoardBusy ? O.validating : O.mutedFg))))
-    .child(h_flex().flex_none().px(12).pt(12).pb(8).gap(6)
-      .child(tabChip("created", "Created", live(lists.created ?? [])))
-      .child(tabChip("review", "To review", live(lists.review ?? []))))
-    .child(v_flex().id("prs-rows").flex_1().min_h(0).px(8).pb(10).gap(1).overflow_y_scrollbar()
-      .when(!view.prBoard, (el) => el.child(div().px(12).py(10).text_size(T.sm).text_color(O.passive).child(view.prBoardErr ? "Couldn't load PRs." : "Loading PRs…")))
-      .when(Boolean(view.prBoard) && !rows.length, (el) => el.child(div().px(12).py(10).text_size(T.sm).text_color(O.passive).child(tab === "created" ? "You haven't opened any PRs lately." : "Nothing to review.")))
+    .child(navTop(navSearch("prs-search", view.prQ, { action: navAction("prs-refresh", "pr-review/icons/refresh", "Refresh", (cx) => loadBoard(view, cx, true), { busy: view.prBoardBusy }) }),
+      navTabs("prs-tabs", [["created", "Created", { count: live(lists.created ?? []) }], ["review", "To review", { count: live(lists.review ?? []) }]],
+        tab, (k, cx) => { view.prList = k; cx.notify(); })))
+    .child(navList("prs-rows")
+      .when(Boolean(view.prBoardErr), (el) => el.child(navNote(`Couldn't load PRs: ${view.prBoardErr}`, { error: true })))
+      .when(!view.prBoard && !view.prBoardErr, (el) => el.child(navNote("Loading PRs…")))
+      .when(Boolean(view.prBoard) && !rows.length, (el) => el.child(navNote(words.length ? "No PR matches." : tab === "created" ? "You haven't opened any PRs lately." : "Nothing to review.")))
       .children(kids));
 }
 

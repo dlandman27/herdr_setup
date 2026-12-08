@@ -5,6 +5,7 @@ import { v_flex, h_flex, Input, InputState, Popup } from "gpui-base";
 import { exec, setShared, shared } from "herdr";
 import { O, T, R, MONO, N as NEUTRAL } from "./look.js";
 import { LINEAR_KEYCHAIN } from "./main.js";
+import { navSearch, navTabs, navTop, navList, navHeading, navRow, navTitle, navMeta, navNote } from "./navlist.js";
 
 const FRESH_MS = 120000; // read again after two minutes
 const MAX = 750; // tickets read (250 a page)
@@ -14,7 +15,7 @@ const PRIO = ["No priority", "Urgent", "High", "Medium", "Low"];
 export const allTicketsMethods = {
   // The search box (made in init: an input can't be created while rendering).
   allTicketsInit() {
-    this.allQ = InputState.new({ placeholder: "Search all tickets" });
+    this.allQ = InputState.new({ placeholder: "Search tickets" });
     this.allQ.on("change", (_e, cx) => cx.notify());
   },
 
@@ -68,41 +69,29 @@ export const allTicketsMethods = {
       .sort((a, b) => ((a.priority || 9) - (b.priority || 9)) || String(b.updatedAt).localeCompare(String(a.updatedAt)));
     const active = shown.filter((t) => t.state?.type === "started"), rest = shown.filter((t) => t.state?.type !== "started");
     const openId = shared("pipeline.ticketOpen")?.ticket?.id;
-    const row = (t) => h_flex().id(`tn-${t.identifier}`).flex_none().h(30).px(8).gap(8).items_center().rounded(R.md).cursor_pointer()
-      .when(t.identifier === openId, (el) => el.bg(O.fg + "14"))
-      .hover((st) => st.bg(O.fg + "0f")).tooltip(`${t.identifier} · ${t.title}${t.state?.name ? ` · ${t.state.name}` : ""}`)
+    // (The nav lists' look: navlist.js. The ID sits at the end, small; the state is the dot.)
+    const row = (t) => navRow(`tn-${t.identifier}`, { on: t.identifier === openId, lead: div().size(8).rounded_full().bg(t.state?.color ?? O.passive) })
+      .tooltip(`${t.identifier} · ${t.title}${t.state?.name ? ` · ${t.state.name}` : ""}`)
       .on_click(() => setShared("pipeline.openTicket", { id: t.identifier, title: t.title, url: t.url }))
-      .child(div().flex_none().size(8).rounded_full().bg(t.state?.color ?? O.passive))
-      .child(div().flex_none().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(t.identifier))
-      .child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(O.fg + "cc").child(t.title));
-    const head = (id, label, n) => h_flex().id(id).flex_none().px(8).pt(12).pb(4).gap(6).items_center()
-      .child(div().text_size(T.xs).font_semibold().text_color(O.passive).child(label))
-      .child(div().text_size(T.xs).text_color(O.passive).child(String(n)));
-    // Whose tickets: a dropdown (a popup over the list).
-    const open = Boolean(this.tnWhoOpen), WHO = [["mine", "Mine"], ["all", "Everyone"]];
-    const pick = Popup.new("tn-who-pop", h_flex().id("tn-who").h(26).px(8).gap(4).flex_none().items_center().rounded(R.md).cursor_pointer()
-      .bg(O.fg + "0a").hover((st) => st.bg(O.fg + "14")).text_size(T.xs).text_color(O.fg + "cc")
-      .on_click((_e, cx) => { this.tnWhoOpen = !open; cx.notify(); })
-      .child((WHO.find(([k]) => k === who) ?? WHO[0])[1])
-      .child(svg("mods/workspace-chrome/chevron-down.svg").size(10).text_color(O.mutedFg))).anchor("top_right")
-      .when(open, (el) => el.content(v_flex().id("tn-who-menu").mt(4).w(140).p(6).gap(2).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg()
-        .on_mouse_down_out((_e, cx) => { this.tnWhoOpen = false; cx.notify(); })
-        .children(WHO.map(([k, l]) => h_flex().id(`tn-who-${k}`).h(32).px(8).items_center().rounded(R.md).cursor_pointer().hover((st) => st.bg(O.hover))
-          .on_click((_e, cx) => { try { localStorage.setItem("ticketsNavWho", k); } catch {} this.tnWhoOpen = false; cx.notify(); })
-          .child(div().flex_1().text_size(T.sm).text_color(O.fg).child(l))
-          .when(k === who, (e2) => e2.child(div().text_size(T.sm).text_color(O.fg).child("✓")))))));
-    const status = this.allT?.error ? `Couldn't read Linear: ${this.allT.error}` : this.allT?.busy && !all.length ? "Reading tickets…" : !shown.length ? (q ? "Nothing matches." : "No open tickets.") : null;
+      .child(navTitle(t.title, { on: t.identifier === openId }))
+      .child(navMeta(t.identifier, { mono: true }));
+    const fold = this.tnFold ??= {};
+    const section = (k, label, list, n = list.length) => {
+      const shut = Boolean(fold[k]) && !words.length;
+      return [navHeading(`tn-h-${k}`, label, n, { shut, onToggle: () => { fold[k] = !shut; } }), ...(shut ? [] : list.map(row))];
+    };
+    const setWho = (k, cx) => { try { localStorage.setItem("ticketsNavWho", k); } catch {} cx.notify(); };
+    const count = (f) => all.filter(f).length;
+    const status = this.allT?.busy && !all.length ? "Reading tickets…" : !shown.length && !this.allT?.error ? (q ? "No ticket matches." : "No open tickets.") : null;
     return v_flex().id("tickets-nav").flex_1().min_h(0)
-      .child(h_flex().flex_none().mx(6).mb(4).gap(6).items_center()
-        .child(h_flex().flex_1().min_w(0).h(32).px(8).gap(6).items_center().rounded(R.md).bg(O.fg + "0a")
-          .child(svg("mods/workspace-chrome/search.svg").size(13).flex_none().text_color(O.mutedFg))
-          .child(this.allQ ? div().flex_1().min_w(0).child(Input.new(this.allQ).w_full().text_size(T.sm).text_color(O.fg)) : div().flex_1()))
-        .child(pick))
-      .child(v_flex().id("tickets-nav-list").flex_1().min_h(0).px(4).pb(8).overflow_y_scrollbar()
-        .when(Boolean(status), (el) => el.child(div().px(8).py(10).text_size(T.sm).text_color(O.mutedFg).child(status)))
-        .when(active.length > 0, (el) => el.child(head("tn-h-active", "ACTIVE", active.length)).children(active.map(row)))
-        .when(rest.length > 0, (el) => el.child(head("tn-h-all", who === "all" ? "ALL TICKETS" : "MY TICKETS", rest.length)).children(rest.slice(0, 300).map(row)))
-        .when(rest.length > 300, (el) => el.child(div().px(8).py(6).text_size(T.xs).text_color(O.mutedFg).child(`and ${rest.length - 300} more: search to narrow it`))));
+      .child(navTop(navSearch("tn-search", this.allQ),
+        navTabs("tn-who", [["mine", "Mine", { count: count(mine) }], ["all", "Everyone", { count: all.length }]], who, setWho)))
+      .child(navList("tickets-nav-list")
+        .when(Boolean(this.allT?.error), (el) => el.child(navNote(`Couldn't read Linear: ${this.allT.error}`, { error: true })))
+        .when(Boolean(status), (el) => el.child(navNote(status)))
+        .when(active.length > 0, (el) => el.children(section("active", "Active", active)))
+        .when(rest.length > 0, (el) => el.children(section("all", who === "all" ? "All tickets" : "My tickets", rest.slice(0, 300), rest.length)))
+        .when(rest.length > 300, (el) => el.child(navNote(`And ${rest.length - 300} more: search to narrow it.`))));
   },
 
   allTicketsView() {
