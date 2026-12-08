@@ -3550,9 +3550,7 @@ export default class PipelineBoard extends View {
         ms: this.msFilter ?? "", msKeys: this.msKeys(cards) };
       const packed = JSON.stringify(now);
       if (packed !== this.boardNowPacked) { this.boardNowPacked = packed; setShared("pipeline.boardNow", now); }
-      // All: every open ticket of your teams, as a searchable list.
       // (Every open ticket is the nav's list now: the page is always your board.)
-      // With the icon header, the controls are in the sidebar: the board starts at its columns.
       // (The board's view, order and milestone sit over it, whatever the nav shows: the nav lists tickets.)
       return this.columns(t, cards, phases, this.boardControls("all", cards));
     }
