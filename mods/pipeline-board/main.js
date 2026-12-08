@@ -1425,7 +1425,7 @@ export default class PipelineBoard extends View {
         if (this.iconOver === key) this.iconOver = null;
         this.iconT = cx.timer.after(60, () => { if (!this.iconOver && this.railOver && shared("pipeline.peekPlace") != null) setShared("pipeline.peekPlace", null); });
       })
-      .when(place === key, (el) => el.bg(O.fg + "1f"))
+      .when(place === key, (el) => el.bg(tintOf(key) + "1f").child(wavyOutline(46, 46, tintOf(key) + "d9", { r: 9, inset: 1.5, amp: 1.1, period: 10 })))
       .when(place !== key, (el) => el.hover((st) => st.bg(O.fg + "12")))
       .when(true, grab(key)).when(true, dropZone(key))
       .on_click((_e, cx) => { if (dragging()) return; onClick(); cx.notify(); })
@@ -1472,7 +1472,7 @@ export default class PipelineBoard extends View {
             else this.navTimer = cx.timer.after(60, (cx) => { if (this.navIn !== key) { this.navUp[key] = false; cx.notify(); } });
           })
           // The place you're in: the selection box with its still wavy outline, as in the open nav.
-          .when(place === key, (el) => el.bg(O.fg + "1f"))
+          .when(place === key, (el) => el.bg(tintOf(key) + "1f").child(wavyOutline(46, 46, tintOf(key) + "d9", { r: 9, inset: 1.5, amp: 1.1, period: 10 })))
           .when(place !== key, (el) => el.hover((st) => st.bg(O.fg + "12")))
           .when(true, grab(key)).when(true, dropZone(key))
           .on_click((_e, cx) => { if (dragging()) return; onClick(); cx.notify(); })
@@ -1497,7 +1497,7 @@ export default class PipelineBoard extends View {
       // Hovering Settings: a small menu to switch Light / Dark / System (and open Settings).
       .child(this.settingsHover(div().id("nav-settings").size(46).relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
         .on_hover((h) => { if (h) run("layout.peek_close"); })
-        .when(scope === "settings", (el) => el.bg(O.fg + "1f"))
+        .when(scope === "settings", (el) => el.bg(O.fg + "14").child(wavyOutline(46, 46, O.fg + "d9", { r: 9, inset: 1.5, amp: 1.1, period: 10 })))
         .when(scope !== "settings", (el) => el.hover((st) => st.bg(O.fg + "12")))
         .on_click((_e, cx) => { go("settings", "settings"); cx.notify(); })
         .child(svg("mods/workspace-chrome/settings.svg").size(18).text_color(scope === "settings" ? O.fg : O.fg + "b3"))))
@@ -1513,7 +1513,7 @@ export default class PipelineBoard extends View {
         .children(PLACES.map(([key, label, icon, n, alert, onClick]) => {
           const on = place === key;
           return div().id(`navi-${key}`).size(36).relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer().tooltip(label)
-            .when(on, (el) => el.bg(O.fg + "1f"))
+            .when(on, (el) => el.bg(tintOf(key) + "1f").child(wavyOutline(36, 36, tintOf(key) + "d9", { r: 8, inset: 1.5, amp: 1, period: 9 })))
             .when(!on, (el) => el.hover((st) => st.bg(O.fg + "12")))
             .on_click((_e, cx) => { onClick(); cx.notify(); })
             .child(svg(`mods/${icon}.svg`).size(17).text_color(on ? tintOf(key) : O.fg + "b3"))
