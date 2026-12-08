@@ -386,7 +386,7 @@ export class Overview {
     const acts = [];
     if (p.hasSession) acts.push(this.action(t, "t-session", p.session ? `Hide ${who}'s session` : `Show ${who}'s session`, "terminal", () => this.panes(!p.session, p.diff)));
     if (p.hasDiff) acts.push(this.action(t, "t-diff", p.diff ? "Hide changes" : "Show changes", "git-compare", () => this.panes(p.session, !p.diff)));
-    if (p.agent && live.has(p.agent)) acts.push(this.action(t, "t-dash", `Open ${who}'s session in dashboard`, "monitor", () => setShared("pipeline.focus", p.agent)));
+    if (p.agent && live.has(p.agent)) acts.push(this.action(t, "t-dash", `Open ${who}'s terminal beside`, "monitor", () => setShared("pipeline.focus", p.agent)));
     // Get a bot fixing the PRs' problems: failing checks, review changes, conflicts (pipe fix).
     if ((k?.prs ?? []).length) acts.push(this.action(t, "t-fix", this.fixing ? "Reading the PRs…" : "Fix PR issues (checks, reviews, conflicts)", "settings", (cx) => {
       if (this.fixing) return;
@@ -446,7 +446,7 @@ export class Overview {
       const robot = k.robots?.[role];
       const up = live.has(addr);
       return h_flex().id(`bot-${role}`).gap(8).items_center().min_h(30).rounded(R.sm).px(4)
-        .when(up, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).tooltip("Open in dashboard").on_click(() => setShared("pipeline.focus", addr)))
+        .when(up, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).tooltip("Open its terminal beside").on_click(() => setShared("pipeline.focus", addr)))
         .child(robot ? image(mochi(robot, up ? "working" : "off")).w(22).h(22).flex_none() : div().w(20).flex_none())
         .child(v_flex().flex_1().min_w(0)
           .child(div().truncate().child(robot ? `${robot}` : ROLES[role] ?? role))

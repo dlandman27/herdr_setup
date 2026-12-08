@@ -394,7 +394,6 @@ export default class PipelineBoard extends View {
           // ctrl-W: close the top bar's current tab, landing on the one to its left.
           if (c === "close-tab") { closeCurrent(); cx.notify(); }
           // While the board is hidden (a session fills the view), the strip does what it would.
-          else if (c === "back" && dash()) { showBoard(); this.dashShown = false; cx.notify(); }
           else if (c === "palette" && dash()) openPalette();
           else if (dash()) this.boardCmd(c);
           // Shown: the board does it (it may not be the copy Herdr picked).
@@ -817,6 +816,7 @@ export default class PipelineBoard extends View {
     // ⌘⌥ + arrows (keys.json: pipeline-board.zone-left…): the keyboard remote (remote.js).
     else if (c.startsWith("zone-")) this.zoneKey(c);
     else if (c === "back") this.back();
+    else if (c === "forward") this.forward();
     // ⌃1…⌃9 (keys.json: pipeline-board.tab1…): the right panel's tabs.
     else if (/^tab[1-9]$/.test(c)) this.selectTabN(Number(c.slice(3)));
     // (While a session fills the view the board is hidden: the drag strip opens it then.)
@@ -903,15 +903,15 @@ export default class PipelineBoard extends View {
     const h = navHist();
     const left = pill("top-left").flex_none().w(side).pl(88).pr(6)
       .child(tool("top-nav-toggle", "panel-left", this.navShut ? "Show the sidebar (⌘\\)" : "Hide the sidebar (⌘\\)", true, () => { toggleHive(); this.navShut = !this.navShut; }))
-      .children([[-1, "chevron-left", "Back"], [1, "chevron-right", "Forward"]].map(([step, ic, tip]) => {
+      .children([[-1, "chevron-left", "Back (⌘[)"], [1, "chevron-right", "Forward (⌘])"]].map(([step, ic, tip]) => {
         const can = Boolean(h.list[h.i + step]);
         return tool(`top-nav-${step < 0 ? "back" : "fwd"}`, ic, can ? `${tip}: ${h.list[h.i + step].title}` : tip, can, () => navGo(step));
       }))
       .when(Boolean(this.dashShown), (el) => el.child(h_flex().id("drag-back").flex_none().h(22).px(10).gap(6).items_center().rounded_full().cursor_pointer()
         .bg(O.fg + "14").text_size(T.sm).font_medium().text_color(O.fg)
-        .hover((st) => st.bg(O.fg + "24")).tooltip("Back to the board (⌘[)")
+        .hover((st) => st.bg(O.fg + "24")).tooltip("Back (⌘[)")
         .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); showBoard(); this.dashShown = false; cx.notify(); })
-        .child("← Board")))
+        .child("← Back")))
       .when(half > 0, (el) => el.child(div().w(1).h(16).mx(4).flex_none().bg(O.fg + "1f"))
         .child(h_flex().id("top-tabs").flex_shrink(1).min_w(0).overflow_hidden().child(this.recentChips(0, half))));
     const middle = pill("top-mid").flex_none().px(10).justify_center().child(this.dynIsland());
@@ -944,9 +944,9 @@ export default class PipelineBoard extends View {
       .pl(props()?.where === "hive" ? 76 : props()?.where === "work" && !this.navShut ? 12 : props()?.where === "gap" ? 0 : 88).pr(8)
       .when(Boolean(this.dashShown), (el) => el.child(h_flex().id("drag-back").flex_none().h(22).px(10).gap(6).items_center().rounded_full().cursor_pointer()
         .bg("#0000004d").border(1).border_color("#ffffff26").text_size(T.sm).font_medium().text_color(O.fg)
-        .hover((st) => st.bg("#00000080")).tooltip("Back to the board (⌘[)")
+        .hover((st) => st.bg("#00000080")).tooltip("Back (⌘[)")
         .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); showBoard(); this.dashShown = false; cx.notify(); })
-        .child("← Board")))
+        .child("← Back")))
       .when(props()?.where === "work", (el) => el.child(this.recentChips()));
 
     this.renderCx = cx;
@@ -2953,6 +2953,8 @@ export default class PipelineBoard extends View {
 
   // A bot's chat as its own tab (Miguel's chat view on its session). Open already: switch to it.
   openChatTab(a, cx) {
+    // (Was its own Herdr tab in the terminal dashboard: now a chat tab in the right panel, like every chat.)
+    return this.popChat(a);
     showDash();
     const space = spaces().find((x) => x.active);
     const open = space?.tabs.find((tb) => tb.id === (shared("pipeline.chatTabs") ?? {})[a.addr]);
@@ -4112,6 +4114,9 @@ export default class PipelineBoard extends View {
   openQueen(name, cx, lead = null, queen = null) {
     const plan = this.plans[name] ?? (lead ? { lead, queen } : null);
     if (!plan?.lead || this.queenState(plan) === "idle") return this.startQueen(name);
+    // (Was a tab in the terminal dashboard with her panel beside it: now her chat in the right panel.)
+    const qa = this.queenAgent?.(name);
+    return this.popChat(qa ?? { key: `queen-${name}`, addr: plan.lead, role: "queen", project: name, queen: plan.queen ?? queen, who: plan.queen ?? queen ?? "Queen" });
     showDash();
     const space = spaces().find((x) => x.active);
     const open = space?.tabs.find((tb) => tb.id === (shared("pipeline.queenChats") ?? {})[name]);
@@ -4416,13 +4421,14 @@ export default class PipelineBoard extends View {
       try { closeOverlay(modals[modals.length - 1]); } catch {}
       return;
     }
-    if (dockOpen()) return this.closeDock();
-    if (["dash", "agent"].includes(findNode(herdrLayout(), STACK)?.active)) return showBoard();
-    const hist = shared("pipeline.history") ?? [];
-    if (!hist.length) return;
-    setShared("pipeline.history", hist.slice(0, -1));
-    this.pickTab(hist[hist.length - 1], { back: true });
+    // Back is one history (the top bar's ‹ ›, ⌘[ and the mouse's back button agree): the spots you've
+    // been, in order. It no longer shuts the right panel (] or its own button does that). Nowhere further
+    // back while a session fills the view: back to the page under it.
+    const h = navHist();
+    if (h.list[h.i - 1]) return navGo(-1);
+    if (["dash", "agent"].includes(findNode(herdrLayout(), STACK)?.active)) showBoard();
   }
+  forward() { navGo(1); }
 
   // A pane's own view (not shared): the page `page` of board `scope`, as go() would show it.
   showPane(scope, page) {
@@ -4436,8 +4442,6 @@ export default class PipelineBoard extends View {
 
   pickTab(id, { back = false } = {}) {
     if (props()?.part === "pane") { this.tab = id; return; }
-    // Where you came from, for Back (the last 30 views).
-    if (!back && id !== (shared("pipeline.view") ?? this.tab)) setShared("pipeline.history", [...(shared("pipeline.history") ?? []), shared("pipeline.view") ?? this.tab].filter(Boolean).slice(-30));
     if (id !== this.tab) this.asOpen = null;
     this.tab = id;
     try { localStorage.setItem("tab", id); } catch {}
@@ -5462,6 +5466,9 @@ export default class PipelineBoard extends View {
   // To the dashboard, on that agent's terminal. A bot without a pane (a builder or QA bot) gets
   // its own tab first; render focuses it once the pane exists.
   focus(address) {
+    // (Was the terminal dashboard: now that terminal as a tab in the right panel.)
+    const t = agents().find((x) => x.address === address);
+    return this.openSide("right", { kind: "terminal", agent: { addr: address, who: t?.title || t?.tab_name || "Terminal" } });
     showDash();
     if (panes().some((p) => p.terminal === address)) return run("pane.focus", { terminal: address });
     run("terminal.keep", { terminal: address });
