@@ -240,7 +240,7 @@ function continueSession(view, s, cx, prompt = null) {
 
 // New chat: a fresh Claude Code session in a Herdr terminal (named like a continued one, so this page
 // talks to it), started in `cwd` with an id we pick, and opened as a tab straight away.
-export function newChat(view, cx, cwd, prompt = "") {
+function newChat(view, cx, cwd, prompt = "") {
   view.newMenu = false;
   view.sessBusy = "new";
   view.sessError = null;

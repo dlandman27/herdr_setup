@@ -40,7 +40,7 @@ export const topbarMethods = {
       const pr = (shared("pipeline.deskPrs") ?? []).find((x) => x.id === shared("pipeline.prSel"));
       if (pr) return { key: `pr:${pr.id}`, kind: "pr", title: pr.title, icon: "pr-review/icons/pr", open: { pr: pr.id } };
     }
-    const ICON = { home: "pipeline-board/icons/home", needs: "pr-review/icons/status-review", prs: "pr-review/icons/pr", projects: "pr-review/icons/project", agents: "pipeline-board/icons/chat",
+    const ICON = { needs: "pr-review/icons/status-review", prs: "pr-review/icons/pr", projects: "pr-review/icons/project", agents: "pipeline-board/icons/chat",
       settings: "workspace-chrome/settings" };
     const proj = this.hiveNames().includes(scope);
     const title = scope === "all" && page === "assistants" ? "Assistants" : scope === "all" && page === "bots" ? "Agents"
