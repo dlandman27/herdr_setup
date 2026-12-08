@@ -892,7 +892,7 @@ export default class PipelineBoard extends View {
     const side = W ? Math.max(160, W / 2 - mid / 2 - GAP) : 4000;
     // The tabs run left to right: as many as fit in the left pill, the rest carry on in the right one.
     const tabs = recentList(), n = tabs.length;
-    let room = side - 88 - 3 * 32 - 14 - (this.dashShown ? 96 : 0), half = 0;
+    let room = side - 88 - 3 * 32 - 14, half = 0;
     for (const e of tabs) { const w = this.rcWidth(e.key) + 4; if (w > room) break; room -= w; half++; }
     const pill = (id) => h_flex().id(id).h_full().min_w(0).items_center().gap(4).transition("width", { duration: 320, easing: "ease-out" }).rounded(18).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_hidden();
     const tool = (id, icon, tip, on, act, extra = null) => this.topItem(id, act, div().id(id).relative().size(28).flex_none().rounded(R.md).flex().items_center().justify_center()
@@ -907,11 +907,7 @@ export default class PipelineBoard extends View {
         const can = Boolean(h.list[h.i + step]);
         return tool(`top-nav-${step < 0 ? "back" : "fwd"}`, ic, can ? `${tip}: ${h.list[h.i + step].title}` : tip, can, () => navGo(step));
       }))
-      .when(Boolean(this.dashShown), (el) => el.child(h_flex().id("drag-back").flex_none().h(22).px(10).gap(6).items_center().rounded_full().cursor_pointer()
-        .bg(O.fg + "14").text_size(T.sm).font_medium().text_color(O.fg)
-        .hover((st) => st.bg(O.fg + "24")).tooltip("Back (⌘[)")
-        .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); showBoard(); this.dashShown = false; cx.notify(); })
-        .child("← Back")))
+      // (No "← Back" pill when a ticket or chat fills the page: ‹ beside it, ⌘[ and the page's own ‹ go back.)
       .when(half > 0, (el) => el.child(div().w(1).h(16).mx(4).flex_none().bg(O.fg + "1f"))
         .child(h_flex().id("top-tabs").flex_shrink(1).min_w(0).overflow_hidden().child(this.recentChips(0, half))));
     const middle = pill("top-mid").flex_none().px(10).justify_center().child(this.dynIsland());
@@ -942,11 +938,6 @@ export default class PipelineBoard extends View {
       .on_mouse_up("left", (_e, cx) => this.endChipDrag(cx)).on_hover((h, cx) => { if (!h && this.rcDrag) { this.rcDrag = null; cx.notify(); } })
       // The top bar (where: "title") has the window buttons inside it: its chips start past them.
       .pl(props()?.where === "hive" ? 76 : props()?.where === "work" && !this.navShut ? 12 : props()?.where === "gap" ? 0 : 88).pr(8)
-      .when(Boolean(this.dashShown), (el) => el.child(h_flex().id("drag-back").flex_none().h(22).px(10).gap(6).items_center().rounded_full().cursor_pointer()
-        .bg("#0000004d").border(1).border_color("#ffffff26").text_size(T.sm).font_medium().text_color(O.fg)
-        .hover((st) => st.bg("#00000080")).tooltip("Back (⌘[)")
-        .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); showBoard(); this.dashShown = false; cx.notify(); })
-        .child("← Back")))
       .when(props()?.where === "work", (el) => el.child(this.recentChips()));
 
     this.renderCx = cx;
