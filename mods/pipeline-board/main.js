@@ -500,6 +500,8 @@ export default class PipelineBoard extends View {
     this.sessSearch = InputState.new({ placeholder: "Search chats" });
     this.ntSearch = InputState.new({ placeholder: "Search chats, bots, projects and PRs…" });
     this.ntSearch.on("change", (_e, cx) => cx.notify());
+    // Enter: the first result, as a click on it (an address opens, words with no match search the web).
+    this.ntSearch.on("submit", (_e, cx) => { const go = this.ntFirst; if (go) { go(); cx.notify(); } });
     // A web tab's address field (righttabs.js): Enter goes there; while you type it isn't overwritten.
     this.webAddr = InputState.new({ placeholder: "Search or enter an address" });
     this.webAddr.on("submit", (_e, cx) => this.webGo(cx));

@@ -415,7 +415,8 @@ export const rightTabsMethods = {
     const sd = shared("pipeline.side") ?? {};
     const open = (view) => setShared("pipeline.tabOp", { op: "open", view, at: Date.now() });
     const sessions = [...(this.sessions ?? [])].sort((a, b) => String(b.at ?? b.updated ?? "").localeCompare(String(a.at ?? a.updated ?? "")));
-    const row = (id, lead, text, sub, onClick) => h_flex().id(id).h(40).px(10).gap(10).items_center().rounded(R.md).cursor_pointer()
+    let collecting = false;
+    const row = (id, lead, text, sub, onClick) => (collecting && (this.ntFirst ??= onClick), h_flex()).id(id).h(40).px(10).gap(10).items_center().rounded(R.md).cursor_pointer()
       .hover((h) => h.bg(O.hover)).on_click((_e, c) => { onClick(); c.notify(); })
       .child(div().w(18).flex_none().flex().items_center().justify_center().child(lead))
       .child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(O.fg).child(text))
@@ -428,7 +429,10 @@ export const rightTabsMethods = {
     const go = (scope, page) => setShared("pipeline.goScope", { scope, page, at: Date.now() });
     let results = null;
     const url = canWeb() ? asUrl(this.ntSearch.value?.() ?? "") : null;
+    // Enter takes the first result (see main.js); with nothing matching, words are a web search.
+    this.ntFirst = null;
     if (q) {
+      collecting = true;
       const has = (...xs) => xs.some((x) => String(x ?? "").toLowerCase().includes(q));
       results = [
         ...(url ? [row("nt-url", ic("pipeline-board/icons/globe"), `Open ${url.replace(/^https?:\/\//, "")}`, "web", () => open({ kind: "web", url, n: Date.now() }))] : []),
@@ -438,6 +442,8 @@ export const rightTabsMethods = {
         ...(shared("pipeline.deskPrs") ?? []).filter((x) => has(x.title, x.repo, x.number)).slice(0, 6)
           .map((x, i) => row(`nt-r-${i}`, ic("pr-review/icons/pr"), x.title ?? `#${x.number}`, x.repo ?? "PR", () => { setShared("pipeline.prSel", x.id); go("prs", "review"); })),
       ];
+      collecting = false;
+      if (!this.ntFirst && canWeb()) this.ntFirst = () => open({ kind: "web", url: `https://www.google.com/search?q=${encodeURIComponent((this.ntSearch.value?.() ?? "").trim())}`, n: Date.now() });
     }
     const card = (id, path, label, busy, onClick) => v_flex().id(id).flex_1().min_w(0).h(88).p(14).gap(10).justify_end().rounded(R.lg).bg(NEUTRAL[800])
       .border(1).border_color(O.cardEdge).cursor_pointer().hover((h) => h.bg(O.hover))
