@@ -32,6 +32,7 @@ import { rightTabsMethods, rightTabs, webBlock, activeWeb, tabKey } from "./righ
 import { needsPageMethods } from "./needs-page.js";
 import { topbarMethods } from "./topbar.js";
 import { allTicketsMethods } from "./alltickets.js";
+import { bentoMethods } from "./bento.js";
 import { panelCtlMethods } from "./panelctl.js";
 import { lookMethods } from "./point.js";
 import { codeTabMethods } from "./codetab.js";
@@ -426,6 +427,7 @@ export default class PipelineBoard extends View {
     // Windows a past run left listed (overlay ids start over each launch): back() would "close" those first.
     if (props()?.part === "main") setShared("pipeline.modals", []);
     this.allTicketsInit();
+    this.bentoInit();
     // The draft editor: this mod opened as a dialog over itself.
     // The queen window's right-hand panel: this mod opened beside her session.
     if (props()?.queen) {
@@ -581,6 +583,14 @@ export default class PipelineBoard extends View {
       cx.notify();
     });
     checkAlive(cx);
+    // Hive opens on Home: once per Herdr launch (its pid), not on every reload of the mod.
+    if (props()?.part === "main") cx.spawn(async (cx) => {
+      const pid = ((await exec("pgrep", ["-x", "Herdr"]).catch(() => null))?.stdout ?? "").trim().split("\n")[0];
+      if (!pid || shared("pipeline.homeBoot") === pid) return;
+      setShared("pipeline.homeBoot", pid);
+      this.go("home", "home");
+      cx.notify();
+    });
     cx.timer.every(20000, (cx) => checkAlive(cx));
     cx.timer.every(2 * 60 * 1000, (cx) => this.readStandup(cx));
     cx.timer.every(60000, (cx) => cx.notify()); // "time in stage"
@@ -1293,6 +1303,7 @@ export default class PipelineBoard extends View {
     // Needs you counts the bots' ✋s (every board) and any Claude session waiting on Dylan.
     const sessNeeds = sessionNeeds().length;
     const PLACES = [
+      ["home", "Home", "pipeline-board/icons/home", 0, false, () => go("home", "home")],
       // (Needs you isn't a place: the top bar's pill opens what's waiting as a dropdown.)
       ["tickets", "My issues", "pipeline-board/icons/ticket", sd.needCount ?? 0, (sd.needCount ?? 0) > 0, () => go("all", "board")],
       ["prs", "Reviews", "pr-review/icons/pr", prs.length, false, () => go("prs", "review")],
@@ -1307,7 +1318,8 @@ export default class PipelineBoard extends View {
     const orders = shared("pipeline.navOrder");
     const saved = Array.isArray(orders?.places) ? orders.places : [];
     const home = Object.fromEntries(PLACES.map(([k], i) => [k, i]));
-    const rank = (k) => (saved.indexOf(k) >= 0 ? saved.indexOf(k) : saved.length + home[k]);
+    // (Home is always first.)
+    const rank = (k) => (k === "home" ? -1 : saved.indexOf(k) >= 0 ? saved.indexOf(k) : saved.length + home[k]);
     PLACES.sort((a, b) => rank(a[0]) - rank(b[0]));
     // The rows the remote walks (remote.js), in order; the one it's on is ringed while the nav has the keyboard.
     const mine = props()?.part === "sidebar";
@@ -1411,6 +1423,7 @@ export default class PipelineBoard extends View {
         const body = place === "agents" ? sessionsPage(this, this.renderCx, { mode: "list" })
           : place === "tickets" ? this.ticketsNav()
           : place === "prs" ? reviewsPage(this, this.renderCx, { mode: "list" })
+          : place === "home" ? div()
           : v_flex().gap(2).children(rows.length ? rows : [div().px(12).py(8).text_size(T.sm).text_color(O.mutedFg).child("It's all on the page.")]);
       return { listed, body };
     };
@@ -1825,6 +1838,7 @@ export default class PipelineBoard extends View {
   // which scope Needs you is filtered to ("pipeline.needsScope").
   scopeOf() {
     const v = this.currentView(), names = this.hiveNames();
+    if (v === "home") return "home";
     if (v === "needs") return "needs";
     if (v === "settings") return "settings";
     if (v === "projects") return "projects";
@@ -1837,6 +1851,7 @@ export default class PipelineBoard extends View {
 
   pageOf() {
     const v = this.currentView();
+    if (v === "home") return "home";
     if (v === "needs") return "needs";
     if (v === "settings") return "settings";
     if (v === "projects") return "projects";
@@ -1864,9 +1879,8 @@ export default class PipelineBoard extends View {
   go(scope, page) {
     // Going anywhere from the nav leaves an open ticket page (My issues shows its board again).
     if (shared("pipeline.ticketOpen")) setShared("pipeline.ticketOpen", null);
-    // Home: Dylan's own inbox (desk), outside the boards.
-    // (The old Inbox: anything still asking for it lands on Needs you.)
-    if (scope === "home") return this.go("all", "board");
+    // Home: the bento of boxes Dylan picks (bento.js), where Hive opens.
+    if (scope === "home") { this.islandMenu = null; return this.pickTab("home"); }
     // Needs you: a dropdown from the top bar (no longer a page), and the page a past run was on
     // gives way to the board.
     if (scope === "needs") { this.islandMenu = null; this.openNeedsMenu(); return this.tab === "needs" ? this.go("all", "board") : undefined; }
@@ -3149,7 +3163,7 @@ export default class PipelineBoard extends View {
     // (Needs you is a dropdown now, not a page: a stale "needs" / "inbox" view, or anything unknown, is the board.
     // The dropdown's own pane copy still draws it.)
     if (props()?.part === "pane" && (v === "needs" || v === "inbox")) return v;
-    if (["settings", "projects", "reviews", "board", "bots", "assistants", "unsorted"].includes(v) || (names ?? this.hiveNames()).includes(v)) return v;
+    if (["home", "settings", "projects", "reviews", "board", "bots", "assistants", "unsorted"].includes(v) || (names ?? this.hiveNames()).includes(v)) return v;
     return "board";
   }
 
@@ -3234,14 +3248,14 @@ export default class PipelineBoard extends View {
   // A place's colour (its backdrop's tint), for squiggles and accents outside the nav.
   placeTint(key) { return BACKDROP_TINT[this.backdropOf(key)] ?? O.fg; }
 
-  scopeName(scope) { return scope === "needs" ? "Needs you" : scope === "settings" ? "Settings" : scope === "prs" ? "Reviews" : scope === "projects" ? "Projects" : scope === "agents" ? "Chats" : scope === "all" ? "My issues" : scope === "unsorted" ? "No project" : scope.split(":")[0]; }
+  scopeName(scope) { return scope === "home" ? "Home" : scope === "needs" ? "Needs you" : scope === "settings" ? "Settings" : scope === "prs" ? "Reviews" : scope === "projects" ? "Projects" : scope === "agents" ? "Chats" : scope === "all" ? "My issues" : scope === "unsorted" ? "No project" : scope.split(":")[0]; }
 
   // The board you're in, as a circle: its backdrop (the round -dot picture: Herdr clips to rectangles)
   // with its initial; All boards shows layers, No project the backlog circle.
   scopeCircle(size, scope = this.scopeOf()) {
     const bd = this.backdropOf(scope === "all" ? "board" : scope);
     const glyph = Math.round(size * 0.42);
-    const special = ["needs", "settings", "prs", "projects", "agents", "all", "unsorted"].includes(scope);
+    const special = ["home", "needs", "settings", "prs", "projects", "agents", "all", "unsorted"].includes(scope);
     const lin = !special && linearEmoji(this.linearIcon(scope)?.icon) ? this.linearIcon(scope) : null;
     return div().size(size).flex_none().relative().rounded_full().border(2).border_color("#ffffff40")
       .when(Boolean(lin), (el) => el.bg(lin.color))
@@ -3502,7 +3516,7 @@ export default class PipelineBoard extends View {
   backdropOf(board) {
     // Each place's colour is fixed now (accents only: the window has one background), so an old saved
     // pick doesn't recolour it. My issues is blue.
-    const PLACE = { board: "ocean", assistants: "sunset", needs: "rose", prs: "plum", projects: "grass", agents: "lime" };
+    const PLACE = { home: "lagoon", board: "ocean", assistants: "sunset", needs: "rose", prs: "plum", projects: "grass", agents: "lime" };
     if (PLACE[board]) return PLACE[board];
     try { const saved = localStorage.getItem(`backdrop:${board}`); if (saved && BACKDROPS.includes(saved)) return saved; } catch {}
     let h = 0;
@@ -3564,6 +3578,7 @@ export default class PipelineBoard extends View {
 
   mainView(t, cards, mine, hiveNeeds, phases) {
     const view = this.currentView();
+    if (view === "home") return this.homeView();
     if (view === "projects") return this.projectsView();
     if (view === "settings") return this.settingsView();
     if (view === "reviews") return reviewsPage(this, this.renderCx, { mode: this.listOffPage() ? "detail" : "both" });
@@ -4437,7 +4452,9 @@ export default class PipelineBoard extends View {
     // back while a session fills the view: back to the page under it.
     const h = navHist();
     if (h.list[h.i - 1]) return navGo(-1);
-    if (["dash", "agent"].includes(findNode(herdrLayout(), STACK)?.active)) showBoard();
+    if (["dash", "agent"].includes(findNode(herdrLayout(), STACK)?.active)) return showBoard();
+    // Nowhere further back: Home.
+    if (this.currentView() !== "home") this.go("home", "home");
   }
   forward() { navGo(1); }
 
@@ -5358,4 +5375,4 @@ export default class PipelineBoard extends View {
 }
 
 // Pages and pieces kept in their own files, as methods on the board.
-Object.assign(PipelineBoard.prototype, assistantsMethods, projectsMethods, needsPageMethods, topbarMethods, rightTabsMethods, allTicketsMethods, panelCtlMethods, lookMethods, codeTabMethods, remoteMethods, liveMethods, islandMethods, weatherMethods);
+Object.assign(PipelineBoard.prototype, assistantsMethods, projectsMethods, needsPageMethods, topbarMethods, rightTabsMethods, allTicketsMethods, panelCtlMethods, lookMethods, codeTabMethods, remoteMethods, liveMethods, islandMethods, weatherMethods, bentoMethods);
