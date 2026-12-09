@@ -686,12 +686,103 @@ def build(text, today):
 
 # ---------------------------------------------------------------- main
 
+# ---------------------------------------------------------------- via Claude's Google Calendar connector
+# Chalkboard's Google Workspace has no secret iCal address, so with none in the keychain the meetings
+# come through Claude: a headless Haiku with the Google Calendar connector (as desk reads Slack), run in
+# the background every 15 minutes; `cal` itself only ever reads its cache, so it stays instant.
+VIA = os.path.expanduser("~/.claude/pipeline/cal-via-claude.json")
+VIA_LOCK = VIA + ".lock"
+VIA_EVERY, VIA_STUCK = 15 * 60, 6 * 60
+VIA_TOOLS = "mcp__claude_ai_Google_Calendar__list_events mcp__claude_ai_Google_Calendar__list_calendars"
+VIA_PROMPT = """Use the Google Calendar tools only. Output ONLY one JSON object, no prose, no code fences.
+List the events on my primary calendar from the start of today ({today}) to the end of tomorrow, in my local time zone ({zone}).
+Leave out cancelled events and events I declined. Shape:
+{{"events": [{{"title": "...", "start": "<ISO 8601 with UTC offset, or YYYY-MM-DD for all-day>", "end": "<same>", "allDay": true|false,
+"location": "...", "join": "<the Google Meet / Zoom / Teams link, or null>", "uid": "<event id>"}}]}}"""
+
+
+def claude_bin():
+    import glob, shutil
+    found = shutil.which("claude") or next(iter(sorted(glob.glob(os.path.expanduser("~/.nvm/versions/node/*/bin/claude")), reverse=True)), None)
+    if not found:
+        raise RuntimeError("claude CLI not found")
+    return found
+
+
+def via_refresh_now():
+    """The background job: ask Claude, keep what it says (or the error, beside the last good copy)."""
+    prev = {}
+    try:
+        with open(VIA) as f:
+            prev = json.load(f)
+    except Exception:
+        pass
+    try:
+        cl = claude_bin()
+        now = dt.datetime.now(LOCAL)
+        prompt = VIA_PROMPT.format(today=now.date().isoformat(), zone=str(getattr(LOCAL, "key", "") or now.tzname()))
+        env = {**os.environ, "PATH": os.path.dirname(cl) + ":" + os.environ.get("PATH", "/usr/bin:/bin")}
+        r = subprocess.run([cl, "-p", prompt, "--no-session-persistence", "--model", "claude-haiku-4-5-20251001",
+                            "--allowedTools", *VIA_TOOLS.split(), "--output-format", "text"],
+                           capture_output=True, text=True, timeout=300, env=env, cwd=os.path.expanduser("~"))
+        if r.returncode != 0:
+            raise RuntimeError((r.stderr or r.stdout or "claude failed").strip()[-200:])
+        m = re.search(r"\{.*\}", r.stdout, re.S)
+        data = json.loads(m.group(0)) if m else None
+        if not isinstance(data, dict) or not isinstance(data.get("events"), list):
+            raise RuntimeError(r.stdout.strip()[:200] or "no answer")
+        data = {"events": data["events"], "at": time.time(), "day": now.date().isoformat()}
+    except Exception as e:
+        data = {**prev, "error": str(e)[:200]}
+    tmp = VIA + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(data, f)
+    os.replace(tmp, VIA)
+    try:
+        os.unlink(VIA_LOCK)
+    except OSError:
+        pass
+
+
+def via_connector(now):
+    """What `cal` prints without an iCal address: the cached meetings, starting a refresh when they're old."""
+    data = None
+    try:
+        with open(VIA) as f:
+            data = json.load(f)
+    except Exception:
+        pass
+    old = not data or data.get("day") != now.date().isoformat() or time.time() - (data.get("at") or 0) > VIA_EVERY
+    running = os.path.exists(VIA_LOCK) and time.time() - os.path.getmtime(VIA_LOCK) < VIA_STUCK
+    if old and not running:
+        with open(VIA_LOCK, "w") as f:
+            f.write(str(os.getpid()))
+        subprocess.Popen([sys.executable, os.path.realpath(__file__), "--refresh-connector"],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        running = True
+    result = {"connected": True, "via": "claude", "now": now.replace(microsecond=0).isoformat()}
+    if data and isinstance(data.get("events"), list):
+        result["events"] = data["events"]
+        if old:
+            result["stale"] = True
+    elif data and data.get("error") and not running:
+        result["error"] = "Google Calendar through Claude: " + data["error"]
+    else:
+        result["loading"] = True
+    if data and data.get("error"):
+        result["stale"] = True
+    out(result)
+
+
 def main(argv):
     args = argv[1:]
     if args[:1] == ["--set"]:
         cmd_set(args[1] if len(args) > 1 else "")
     if args[:1] == ["--clear"]:
         cmd_clear()
+    if args[:1] == ["--refresh-connector"]:
+        via_refresh_now()
+        return
 
     now = dt.datetime.now(LOCAL)
     if "--today" in args:
@@ -712,7 +803,7 @@ def main(argv):
     else:
         url = keychain_get()
         if not url:
-            out({"connected": False})
+            via_connector(now)
         text, stale, err = load_ics(url)
         if text is None:
             out({"connected": True, "error": "could not fetch calendar: %s" % err})

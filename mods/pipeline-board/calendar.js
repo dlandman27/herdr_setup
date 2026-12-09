@@ -1,6 +1,6 @@
-// Today, on the right panel's New tab page: today's meetings from Dylan's Google Calendar (its secret
-// iCal address, read by `cal` every 5 minutes), the next one marked, a Join on calls about to start.
-// Not connected yet: a field to paste the address (it goes to the keychain, never into the mod).
+// Today, on the right panel's New tab page: today's meetings from Dylan's Google Calendar (`cal`: through
+// Claude's Google Calendar connector, refreshed every 15 minutes, or a secret iCal address when one is set),
+// the next one marked, a Join on calls about to start. With an address unset and no connector: a field to paste one.
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { exec, home } from "herdr";
@@ -22,7 +22,8 @@ export const calendarMethods = {
       let d = null;
       try { d = JSON.parse(r?.stdout ?? ""); } catch {}
       this.cal = d ?? { connected: true, error: "Couldn't read the calendar." };
-      this.calAt = Date.now(); this.calBusy = false;
+      // (Still reading through Claude: look again in 20 s rather than 5 min.)
+      this.calAt = this.cal.loading ? Date.now() - EVERY + 20000 : Date.now(); this.calBusy = false;
       cx.notify();
     });
   },
@@ -59,6 +60,7 @@ export const calendarMethods = {
             .child(Input.new(this.calInput).flex_1().h_full().text_size(T.sm).text_color(O.fg)))
           .when(Boolean(this.calErr), (el) => el.child(div().text_size(T.sm).text_color(O.failed).child(this.calErr))));
     }
+    if (c.loading) return v_flex().gap(4).child(head()).child(div().px(10).py(6).text_size(T.sm).text_color(O.passive).child("Reading your calendar… (the first time takes a minute)"));
     const now = new Date(), today = ymdOf(now);
     const evs = (c.events ?? []).filter((e) => String(e.start).slice(0, 10) <= today && String(e.end).slice(0, 10) >= today);
     const allDay = evs.filter((e) => e.allDay);
