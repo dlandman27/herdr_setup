@@ -2775,9 +2775,12 @@ export default class PipelineBoard extends View {
   pageIn(content) {
     // Back on the board (not just redrawn while a session fills the centre): the centre holds a page again.
     if (props()?.part === "main" && shared("pipeline.center") && findNode(herdrLayout(), STACK)?.active === "board") setShared("pipeline.center", null);
-    const key = `${this.scopeOf()}|${this.pageOf()}|${this.boardViewOf(this.scopeOf())}`;
+    const scope = this.scopeOf();
+    const key = `${scope}|${this.pageOf()}|${this.boardViewOf(scope)}`;
     if (key !== this.pageKey) {
-      const first = this.pageKey === undefined && props()?.part === "main";
+      // Switching tabs within one project (or a board's view) cuts straight to it: the fade read as a blank flash.
+      const sameScope = this.pageKey !== undefined && this.pageKey.split("|")[0] === scope;
+      const first = (this.pageKey === undefined && props()?.part === "main") || sameScope;
       this.pageKey = key;
       this.pageShown = first;
       if (!first) this.pageTimer = this.renderCx.timer.after(16, (cx) => { this.pageShown = true; cx.notify(); });
