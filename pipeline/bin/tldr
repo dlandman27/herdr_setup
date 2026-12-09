@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""tldr: a PR at a glance, for Hive's PR view (its TLDR button).
+
+  tldr <pr-url>           what the PR does, in a few short lines (Claude Haiku reads its title, body and diff)
+  tldr <pr-url> --fresh   ask again, even if it's been summed up before
+
+Kept per commit (~/.claude/pipeline/tldr/), so a PR seen before answers at once until it gets new commits.
+"""
+import glob, hashlib, json, os, shutil, subprocess, sys
+
+ROOT = os.path.join(os.path.expanduser("~"), ".claude", "pipeline", "tldr")
+MAX_DIFF = 60000
+PROMPT = """Give a TLDR of this pull request for an engineer glancing at it before reviewing.
+
+Write plain text, no markdown headings, no preamble. First one sentence on what it does and why. Then
+2 to 4 short lines starting with "- " for the notable changes (what moved, new behaviour, anything risky
+or worth a closer look). Name files or functions only when it helps. Under 90 words.
+
+Title: {title}
+Branch: {head} -> {base}
+
+Description:
+{body}
+
+Diff ({files} files, +{add} -{dele}){cut}:
+{diff}
+"""
+
+
+def claude_bin():
+    found = shutil.which("claude") or next(iter(sorted(glob.glob(os.path.expanduser("~/.nvm/versions/node/*/bin/claude")), reverse=True)), None)
+    if not found:
+        raise RuntimeError("claude CLI not found")
+    return found
+
+
+def main():
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    if not args:
+        print(__doc__.strip())
+        sys.exit(2)
+    url, fresh = args[0], "--fresh" in sys.argv
+    v = subprocess.run(["gh", "pr", "view", url, "--json", "title,body,headRefName,baseRefName,headRefOid,additions,deletions,changedFiles"],
+                       capture_output=True, text=True, timeout=60)
+    if v.returncode != 0:
+        sys.exit((v.stderr or "gh pr view failed").strip())
+    pr = json.loads(v.stdout)
+    os.makedirs(ROOT, exist_ok=True)
+    cache = os.path.join(ROOT, hashlib.sha1(f"{url}@{pr['headRefOid']}".encode()).hexdigest()[:16] + ".txt")
+    if not fresh and os.path.exists(cache):
+        print(open(cache).read().strip())
+        return
+    d = subprocess.run(["gh", "pr", "diff", url], capture_output=True, text=True, timeout=60)
+    diff = d.stdout if d.returncode == 0 else ""
+    cut = f" (first {MAX_DIFF} characters)" if len(diff) > MAX_DIFF else ""
+    prompt = PROMPT.format(title=pr["title"], head=pr["headRefName"], base=pr["baseRefName"], body=(pr.get("body") or "(none)")[:4000],
+                           files=pr["changedFiles"], add=pr["additions"], dele=pr["deletions"], cut=cut, diff=diff[:MAX_DIFF])
+    cl = claude_bin()
+    env = {**os.environ, "PATH": os.path.dirname(cl) + ":" + os.environ.get("PATH", "/usr/bin:/bin")}
+    r = subprocess.run([cl, "-p", "--no-session-persistence", "--model", "claude-haiku-4-5-20251001", "--output-format", "text"],
+                       input=prompt, capture_output=True, text=True, timeout=180, env=env, cwd=os.path.expanduser("~"))
+    if r.returncode != 0 or not r.stdout.strip():
+        sys.exit((r.stderr or r.stdout or "claude failed").strip()[-300:])
+    text = r.stdout.strip()
+    with open(cache, "w") as f:
+        f.write(text)
+    print(text)
+
+
+if __name__ == "__main__":
+    main()

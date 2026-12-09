@@ -7,7 +7,7 @@ import { v_flex, h_flex, Input, Textarea } from "gpui-base";
 import { exec, shared, setShared } from "herdr";
 import { O, T, R, MONO, N as NEUTRAL } from "./look.js";
 import * as ui from "./ui.js";
-import { wavyOutline } from "./squiggle.js";
+import { wavyOutline, squiggled } from "./squiggle.js";
 import { navSearch, navAction, navTabs, navTop, navList, navHeading, navRow, navTitle, navMeta, navNote } from "./navlist.js";
 import { DESK, loadDesk } from "./home.js";
 import { markdown } from "./md.js";
@@ -82,7 +82,7 @@ export function loadPr(view, item, cx, drawing = false) {
   const key = prKey(item);
   view.prCache ??= {};
   const have = view.prCache[key];
-  view.pr = have ? { ...have, id: key, item, refreshing: true } : { id: key, item, loading: true };
+  view.pr = have?.data ? { ...have, id: key, item, refreshing: true } : { id: key, item, loading: true, files: have?.files };
   if (!drawing) cx.notify();
   const cur = () => view.pr?.id === key;
   cx.spawn(async (cx) => {
@@ -100,6 +100,58 @@ export function loadPr(view, item, cx, drawing = false) {
     if (cur() && view.pr.data) { view.pr = { ...view.prCache[key], refreshing: false }; cx.notify(); }
     else if (cur()) { view.pr = { ...view.pr, files }; }
   });
+}
+
+// Read a PR ahead (the pointer's on its row), into the cache loadPr opens from: a click shows it at once.
+export function prefetchPr(view, item) {
+  const key = prKey(item);
+  view.prCache ??= {}; view.prAhead ??= new Set();
+  if (!item?.url || view.prCache[key] || view.prAhead.has(key)) return;
+  view.prAhead.add(key);
+  exec("gh", ["pr", "view", item.url, "--json", FIELDS], { timeout: 60000 }).then((v) => {
+    if (v.code === 0 && !view.prCache[key]?.data) { try { view.prCache[key] = { ...(view.prCache[key] ?? {}), id: key, item, data: JSON.parse(v.stdout), at: Date.now() }; } catch {} }
+  }).catch(() => {}).finally(() => view.prAhead.delete(key));
+  exec("gh", ["pr", "diff", item.url], { timeout: 60000 }).then((d) => {
+    if (d.code === 0 && view.prCache[key]?.files == null) view.prCache[key] = { ...(view.prCache[key] ?? {}), id: key, item, files: parseDiff(d.stdout) };
+  }).catch(() => {});
+}
+
+// TLDR: the PR at a glance (pipeline/bin/tldr: Claude Haiku reads it; kept per commit, so it's
+// instant the second time). view.prTldr[key] = { busy, text, error }; view.prTldrOn: shown or not.
+const TLDR_BIN = `${DESK.replace(/desk$/, "tldr")}`;
+const BLUE = "#4c9aff";
+function askTldr(view, cx, pr, fresh = false) {
+  const key = prKey(pr);
+  view.prTldr ??= {};
+  if (view.prTldr[key]?.busy) return;
+  view.prTldr[key] = { ...(view.prTldr[key] ?? {}), busy: true, error: null };
+  cx.spawn(async (cx) => {
+    const r = await exec(TLDR_BIN, [pr.url, ...(fresh ? ["--fresh"] : [])], { timeout: 240000 }).catch((e) => ({ code: 1, stderr: String(e) }));
+    view.prTldr[key] = r.code === 0 ? { text: r.stdout.trim() } : { error: (r.stderr || "Couldn't sum it up").trim().split("\n").pop() };
+    cx.notify();
+  });
+}
+function tldrButton(view, pr) {
+  const on = Boolean(view.prTldrOn);
+  const btn = h_flex().id("pr-tldr").h(28).px(14).gap(6).flex_none().items_center().rounded_full().cursor_pointer()
+    .bg(BLUE + (on ? "40" : "26")).hover((st) => st.bg(BLUE + "4d"))
+    .text_size(T.sm).font_semibold().text_color(BLUE)
+    .on_click((_e, cx) => { view.prTldrOn = !on; if (!on && !view.prTldr?.[prKey(pr)]?.text) askTldr(view, cx, pr); cx.notify(); })
+    .child("TLDR");
+  return squiggled(btn, "pr-tldr", (view.tldrSz ??= {}), BLUE, { r: 14, inset: 1, amp: 1.1, period: 10 });
+}
+function tldrCard(view, cx, pr) {
+  const tl = view.prTldr?.[prKey(pr)] ?? {};
+  const bone = (w) => div().w(w).h(11).rounded(R.sm).bg(BLUE + "26");
+  return v_flex().id("pr-tldr-card").w_full().max_w(932).mx_auto().p(14).gap(8).rounded(R.lg).bg(BLUE + "14").border(1).border_color(BLUE + "40")
+    .child(h_flex().gap(8).items_center()
+      .child(div().text_size(T.xs).font_semibold().text_color(BLUE).child("TLDR"))
+      .child(div().flex_1())
+      .when(Boolean(tl.text) && !tl.busy, (el) => el.child(div().id("pr-tldr-again").text_size(T.xs).text_color(O.mutedFg).cursor_pointer()
+        .hover((st) => st.text_color(O.fg)).on_click((_e, cx2) => { askTldr(view, cx2, pr, true); cx2.notify(); }).child("Again"))))
+    .when(Boolean(tl.busy), (el) => el.child(v_flex().gap(7).child(bone("85%")).child(bone("70%")).child(bone("78%"))))
+    .when(!tl.busy && Boolean(tl.error), (el) => el.child(div().text_size(T.sm).text_color(O.failed).child(tl.error)))
+    .when(!tl.busy && Boolean(tl.text), (el) => el.child(markdown(tl.text, `tldr-${prKey(pr)}`)));
 }
 
 // A grey bar of the skeleton (the PR's shape while it loads).
@@ -331,6 +383,7 @@ function listPane(view, lists, tab, sel) {
         setShared("pipeline.prSel", r.id); view.prTab = "overview";
       };
       kids.push(navRow(`prr-${r.id}`, { on, lead: prIcon(r.group), go: pick })
+        .on_hover((h) => { if (h) prefetchPr(view, r); })
         .on_click((_e, cx) => { pick(); cx.notify(); })
         .child(navTitle(r.title, { on }))
         // Waiting on your review: a dot, as the nav marks what needs you.
@@ -415,6 +468,7 @@ function detailPane(view, cx, pr, mine) {
       h_flex().id(`prdt-${k}`).h(30).px(13).items_center().rounded_full().cursor_pointer().text_size(T.sm).font_medium()
         .when(tab === k, (el) => el.bg(O.fg + "14").text_color(O.fg)).when(tab !== k, (el) => el.text_color(O.mutedFg).hover((st) => st.bg(O.hover)))
         .on_click((_e, cx) => { view.prTab = k; cx.notify(); }).child(l)))
+    .child(div().w(4)).child(tldrButton(view, pr))
     .child(div().flex_1())
     .when(Boolean(view.prError), (el) => el.child(div().max_w(260).truncate().text_size(T.xs).text_color(O.failed).child(view.prError)))
     .when(Boolean(action), (el) => el.child(action));
@@ -435,7 +489,9 @@ function detailPane(view, cx, pr, mine) {
 
   return v_flex().flex_1().min_w(0).h_full().min_h(0)
     .child(bar).child(tabs)
-    .child(v_flex().id("pr-scroll").flex_1().min_h(0).overflow_y_scrollbar().child(body))
+    .child(v_flex().id("pr-scroll").flex_1().min_h(0).overflow_y_scrollbar()
+      .when(Boolean(view.prTldrOn), (el) => el.child(div().w_full().px(16).pt(10).child(tldrCard(view, cx, pr))))
+      .child(body))
     .when(Boolean(reviewBox), (el) => el.child(h_flex().flex_none().w_full().justify_center().px(16).mb(14).child(reviewBox)));
 }
 

@@ -27,6 +27,42 @@ const BOARD = () => ({ dim: O.passive, muted: O.mutedFg, foreground: O.fg, borde
 
 const ROOT = `${home()}/.claude/pipeline`;
 const LINEAR_KEYCHAIN = "herdr-linear";
+
+// Tickets read from Linear, kept for the session: a ticket opens at once with what was read last (or
+// when the pointer rested on it: prefetchIssue), then refreshes. The key is read from the keychain once.
+const ISSUES = new Map(), INFLIGHT = new Map();
+let linearKey = null;
+const ISSUE_QUERY = `query($id: String!) { issue(id: $id) { identifier title description url priorityLabel estimate
+  priority state { name color type } assignee { name } cycle { number } project { name } projectMilestone { name } team { name }
+  labels(first: 12) { nodes { name color } }
+  attachments(first: 20) { nodes { title subtitle url sourceType createdAt } }
+  children(first: 30) { nodes { identifier title state { name type color } } }
+  relations(first: 20) { nodes { type relatedIssue { identifier title state { name type color } } } }
+  inverseRelations(first: 20) { nodes { type issue { identifier title state { name type color } } } }
+  comments(first: 50) { nodes { id body createdAt parent { id } user { name } botActor { name } externalUser { name } } }
+  history(first: 30) { nodes { createdAt actor { name } botActor { name } fromState { name } toState { name }
+    addedLabels { name } removedLabels { name } fromCycle { number } toCycle { number } } } } }`;
+export function linearIssue(id, fresh = false) {
+  if (!fresh && ISSUES.has(id)) return Promise.resolve({ issue: ISSUES.get(id) });
+  if (INFLIGHT.has(id)) return INFLIGHT.get(id);
+  const p = (async () => {
+    try {
+      if (!linearKey) linearKey = (await exec("security", ["find-generic-password", "-s", LINEAR_KEYCHAIN, "-w"])).stdout.trim();
+      const res = await fetch("https://api.linear.app/graphql", { method: "POST", headers: { "Content-Type": "application/json", Authorization: linearKey },
+        body: JSON.stringify({ query: ISSUE_QUERY, variables: { id } }) });
+      const j = await res.json();
+      const issue = j.data?.issue ?? null;
+      if (issue) ISSUES.set(id, issue);
+      return { issue, error: j.errors?.[0]?.message ?? null };
+    } catch (e) {
+      return { issue: ISSUES.get(id), error: ISSUES.has(id) ? null : String(e?.message ?? e) };
+    } finally { INFLIGHT.delete(id); }
+  })();
+  INFLIGHT.set(id, p);
+  return p;
+}
+// Read a ticket ahead (the pointer's on it), so opening it shows it straight away.
+export const prefetchIssue = (id) => { if (id && !ISSUES.has(id) && !INFLIGHT.has(id)) linearIssue(id).catch(() => {}); };
 const ROLES = { shepherd: "Shepherd", builder: "Builder", qa: "QA", mobile: "Mobile QA", release: "Release captain", monitor: "Prod monitor" };
 const NARROW = 760;
 const slug = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
@@ -64,7 +100,7 @@ export class Overview {
     this.id = props.ticket;
     this.props = props;
     this.ticket = null;
-    this.issue = null;
+    this.issue = ISSUES.get(props.ticket) ?? null; // (read before: shown at once, refreshed below)
     this.stages = {};
     this.repos = {};
     this.width = 1000;
@@ -175,29 +211,9 @@ export class Overview {
 
   fetchLinear(cx) {
     cx.spawn(async (cx) => {
-      try {
-        const key = (await exec("security", ["find-generic-password", "-s", LINEAR_KEYCHAIN, "-w"])).stdout.trim();
-        const query = `query($id: String!) { issue(id: $id) { identifier title description url priorityLabel estimate
-          priority state { name color type } assignee { name } cycle { number } project { name } projectMilestone { name } team { name }
-          labels(first: 12) { nodes { name color } }
-          attachments(first: 20) { nodes { title subtitle url sourceType createdAt } }
-          children(first: 30) { nodes { identifier title state { name type color } } }
-          relations(first: 20) { nodes { type relatedIssue { identifier title state { name type color } } } }
-          inverseRelations(first: 20) { nodes { type issue { identifier title state { name type color } } } }
-          comments(first: 50) { nodes { id body createdAt parent { id } user { name } botActor { name } externalUser { name } } }
-          history(first: 30) { nodes { createdAt actor { name } botActor { name } fromState { name } toState { name }
-            addedLabels { name } removedLabels { name } fromCycle { number } toCycle { number } } } } }`;
-        const res = await fetch("https://api.linear.app/graphql", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: key },
-          body: JSON.stringify({ query, variables: { id: this.id } }),
-        });
-        const j = await res.json();
-        this.issue = j.data?.issue ?? null;
-        this.linearError = j.errors?.[0]?.message ?? null;
-      } catch (e) {
-        this.linearError = String(e?.message ?? e);
-      }
+      const r = await linearIssue(this.id, true);
+      if (r.issue !== undefined) this.issue = r.issue;
+      this.linearError = r.error ?? null;
       cx.notify();
     });
   }

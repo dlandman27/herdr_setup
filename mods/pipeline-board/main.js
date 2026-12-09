@@ -19,7 +19,7 @@ import { layoutGraph, chain, CARD } from "./graph.js";
 import * as ui from "./ui.js";
 import { blob, statusOf as blobStatus } from "./blob.js";
 import { loadDesk, HSEND } from "./home.js";
-import { prList, prPage, prItems, reviewsPage, prPanel } from "./prs.js";
+import { prList, prPage, prItems, reviewsPage, prPanel, prefetchPr } from "./prs.js";
 import { linearEmoji } from "./linear-icons.js";
 import { markdown } from "./md.js";
 import { watchShows, showPage, showHead, SHOWS, ID_RE } from "./shows.js";
@@ -43,7 +43,7 @@ import { quickLinksMethods } from "./quicklinks.js";
 import { setNavKb } from "./navlist.js";
 import { setPageKb } from "./ui.js";
 import { calendarMethods } from "./calendar.js";
-import { Overview as TicketOverview } from "./ticket/overview.js";
+import { Overview as TicketOverview, prefetchIssue } from "./ticket/overview.js";
 import { islandMethods, clock24 } from "./island.js";
 import { weatherMethods, weatherHex, weatherTint, weatherIsLight } from "./weather.js";
 import { openLink } from "./links.js";
@@ -2615,7 +2615,17 @@ export default class PipelineBoard extends View {
         .child(div().flex_none().h(44).border_b(1).border_color(O.border)
           .child(this.ticketBar({ ...to.ticket, hasSession: to.overview?.hasSession, hasDiff: to.overview?.hasDiff }, true)))
         .child(ready ? div().flex_1().min_h(0).child(this.ticketEnt.render(theme()))
-          : div().px(16).py(14).text_size(T.sm).text_color(O.mutedFg).child("Opening…")));
+          : this.ticketSkeleton()));
+  }
+
+  // The ticket page's shape while it opens (a frame or two; longer only the first time).
+  ticketSkeleton() {
+    const bone = (w, h = 12) => div().w(w).h(h).flex_none().rounded(R.sm).bg(O.fg + "12");
+    return h_flex().flex_1().min_h(0).items_start()
+      .child(v_flex().flex_1().min_w(0).items_center().px(32).pt(28)
+        .child(v_flex().w_full().max_w(860).gap(14).child(bone("60%", 22)).child(div().h(6)).child(bone("92%")).child(bone("84%")).child(bone("70%"))
+          .child(div().h(10)).child(bone(140, 14)).child(bone("88%")).child(bone("76%"))))
+      .child(v_flex().w(320).flex_none().p(20).gap(14).children([0, 1, 2, 3, 4].map(() => h_flex().gap(10).child(bone(70)).child(bone(120)))));
   }
 
   // (The ticket stack, kept short: 20 deep.)
@@ -3624,6 +3634,7 @@ export default class PipelineBoard extends View {
     const row = (c) => (this.kbPush(c, "list"), h_flex()).id(`lr-${c.id}`).h(44).px(12).gap(10).items_center().rounded(R.md).cursor_pointer()
       .hover((st) => st.bg(O.hover))
       .when(this.kbRing(c), (el) => squiggled(el.bg(O.fg + "1f"), `kb-lr-${c.id}`, (this.kbSz ??= {}), O.fg + "d9", { r: 9, inset: 1, amp: 1, period: 10 }))
+      .on_hover((h) => { if (h) prefetchIssue(c.id); })
       .on_click(() => this.openTicket(c))
       .child(div().w(10).flex_none().child(c.you ? ui.dot(O.needs, 7) : div()))
       .child(div().w(76).flex_none().font_family(MONO).text_size(T.sm).text_color(O.mutedFg).child(c.id))
@@ -4502,7 +4513,7 @@ export default class PipelineBoard extends View {
       const rv = gh?.state === "OPEN" ? review[gh.reviewDecision] : null;
       const repo = pr.url.split("/")[4];
       return this.pageItem(`pr-${i}`, () => this.openPr(c, pr), h_flex().id(`pr-${i}`).h(44).px(12).gap(10).items_center().rounded(R.md).cursor_pointer()
-        .hover((st) => st.bg(O.hover)).on_click(() => this.openPr(c, pr))
+        .hover((st) => st.bg(O.hover)).on_hover((h) => { if (h) prefetchPr(this, pr); }).on_click(() => this.openPr(c, pr))
         .child(svg(`mods/pr-review/icons/${k === "CLOSED" ? "pr-closed" : "pr"}.svg`).size(14).flex_none().text_color(color))
         .child(div().w(76).flex_none().font_family(MONO).text_size(T.sm).text_color(O.mutedFg).child(c.id))
         .child(div().flex_1().min_w(0).truncate().text_size(T.base).child(gh?.title ?? c.title))
@@ -5335,7 +5346,8 @@ export default class PipelineBoard extends View {
       .when(this.kbRing(c), (el) => squiggled(el, `kb-card-${c.id}`, (this.kbSz ??= {}), O.fg + "e6", { r: 14, inset: 1.5, amp: 1.1, period: 11 })).flex_none().px(12).pt(10).pb(10).gap(6).rounded(14).bg(isLight() ? NEUTRAL[900] : NEUTRAL[700])
       .border(1).border_color(c.you ? "#00000000" : O.cardEdge)
       .cursor_pointer().hover((s) => s.bg(isLight() ? NEUTRAL[700] : "#4d4d4d"))
-      .on_hover((h, cx) => { if (h ? this.cardHover !== c.id : this.cardHover === c.id) { this.cardHover = h ? c.id : null; cx.notify(); } })
+      // (Pointing at it reads the ticket ahead, so a click opens it filled in.)
+      .on_hover((h, cx) => { if (h) prefetchIssue(c.id); if (h ? this.cardHover !== c.id : this.cardHover === c.id) { this.cardHover = h ? c.id : null; cx.notify(); } })
       .on_click(() => this.openTicket(c))
       .when(c.you, (el) => el.on_size_change((size, cx) => {
         this.cardSz ??= {};
