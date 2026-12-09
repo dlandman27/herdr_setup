@@ -1570,17 +1570,19 @@ export default class PipelineBoard extends View {
           .on_click(() => { run("layout.resize", { id: "hive", px: Math.max(...(findNode(herdrLayout(), "hive")?.snap?.stops ?? [268])) }); run("layout.peek_close"); })
           .child(svg("mods/pipeline-board/icons/expand.svg").size(15).text_color(O.fg + "b3"))));
       // Settings, at the bottom (under the Live area), as in the rail.
-      const settingsRow = this.settingsHover(h_flex().id("navi-settings").h(34).px(10).gap(10).items_center().rounded(R.md).cursor_pointer()
+      const settingsLink = this.settingsHover(h_flex().id("navi-settings").flex_1().min_w(0).h(34).px(10).gap(10).items_center().rounded(R.md).cursor_pointer()
         .when(scope === "settings", (el) => el.bg(O.fg + "1f"))
         .when(scope !== "settings", (el) => el.hover((st) => st.bg(O.hover)))
         .on_click((_e, cx) => { go("settings", "settings"); cx.notify(); })
         .child(svg("mods/workspace-chrome/settings.svg").size(16).flex_none().text_color(scope === "settings" ? O.fg : O.fg + "b3"))
-        .child(div().flex_1().text_size(T.base).font_semibold().text_color(O.fg + "e6").child("Settings"))
-        // Light / dark in one click: the sun or moon at the row's end (the other mode's icon).
-        .child(div().id("navi-mode").size(26).flex_none().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
+        .child(div().flex_1().text_size(T.base).font_semibold().text_color(O.fg + "e6").child("Settings")));
+      // Light / dark in one click: the sun or moon beside Settings (the other mode's icon). Its own
+      // button, outside the Settings link, so a click never opens Settings.
+      const settingsRow = h_flex().w_full().gap(4).items_center().child(settingsLink)
+        .child(div().id("navi-mode").size(34).flex_none().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
           .hover((st) => st.bg(O.fg + "1f")).tooltip(isLight() ? "Dark mode" : "Light mode")
           .on_click((_e, cx) => { cx.stop_propagation(); this.setAppearance(isLight() ? "dark" : "light", cx); cx.notify(); })
-          .child(svg(`mods/pipeline-board/icons/${isLight() ? "moon" : "sun"}.svg`).size(15).text_color(O.fg + "b3"))));
+          .child(svg(`mods/pipeline-board/icons/${isLight() ? "moon" : "sun"}.svg`).size(15).text_color(O.fg + "b3")));
       const title = PLACES.find(([k]) => k === place)?.[1] ?? (scope === "settings" ? "Settings" : "");
       this.navTint = tintOf(place);
       const { listed, body } = listOf(place);
