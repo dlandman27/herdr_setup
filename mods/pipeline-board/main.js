@@ -4460,6 +4460,23 @@ export default class PipelineBoard extends View {
       .children(groups.flatMap(([k, l]) => [head(k, l.length), ...(this.prShut.has(k) ? [] : l.map((r) => row(r, n++)))]));
   }
 
+  loadPrs(urls, cx) {
+    this.prLoading = true;
+    this.prState ??= {};
+    const fields = "state,isDraft,title,reviewDecision,statusCheckRollup,additions,deletions,baseRefName,mergedAt";
+    cx.spawn(async (cx) => {
+      for (let i = 0; i < urls.length; i += 4) {
+        await Promise.all(urls.slice(i, i + 4).map(async (url) => {
+          const r = await exec("gh", ["pr", "view", url, "--json", fields], { timeout: 30000 });
+          try { this.prState[url] = { ...JSON.parse(r.stdout), at: Date.now() }; }
+          catch { this.prState[url] = { state: null, title: null, at: Date.now(), error: (r.stderr || "").trim() }; }
+        }));
+      }
+      this.prLoading = false;
+      cx.notify();
+    });
+  }
+
   // A PR from the project's PRs page: Hive's PR view, in a right-panel tab (as every PR link opens).
   openPr(c, pr) {
     const m = /github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/i.exec(pr.url ?? "");
