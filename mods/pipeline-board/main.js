@@ -22,7 +22,7 @@ import { prList, prPage, prItems, reviewsPage } from "./prs.js";
 import { linearEmoji } from "./linear-icons.js";
 import { markdown } from "./md.js";
 import { watchShows, showPage, showHead, SHOWS, ID_RE } from "./shows.js";
-import { sessionsPage, loadSessions, openSession, transcriptPage, bindTerm, sessionTitle, titleOf, killChat, closeQuietChats } from "./sessions.js";
+import { sessionsPage, loadSessions, openSession, transcriptPage, bindTerm, sessionTitle, titleOf, killChat, closeQuietChats, facePicker } from "./sessions.js";
 import { sessionNeeds, pollSessionNeeds } from "./needs.js";
 import { paletteInit, palettePage } from "./palette.js";
 import { recentList, recentCurrent, remember, reopen, favorites, isFavorite, toggleFavorite, navHist, navGo, closeCurrent } from "./recent.js";
@@ -213,7 +213,7 @@ const openPalette = () => {
   setShared("pipeline.palette", openModal({ mod: "pipeline-board", kind: "dialog", frame: "none", width: 680, height: 500, props: { palette: true } }));
 };
 const showDash = () => run("layout.select", { stack: STACK, child: "dash" });
-export const queenIcon = (queen, size, status = "working") => (queen ? blob(queen, status, size)
+export const queenIcon = (queen, size, status = "working") => (queen ? blob(queen, status, size, "queen")
   : svg("mods/pipeline-board/hive/crown.svg").size(size - 2).flex_none().text_color(HIVE.honey));
 // Herdr's confirm dialog (mods/confirm): Enter or Confirm runs the command, Esc cancels.
 const confirmClose = (title, detail, command) => openOverlay({ mod: "confirm", kind: "dialog", width: 420, height: 170, props: { title, detail, command } });
@@ -1759,12 +1759,11 @@ export default class PipelineBoard extends View {
       .child(div().font_family(MONO).text_size(T.xs).text_color(tint(p.base)).child(`${prLabel(p.url)} → ${p.base ?? "?"}`)));
   }
 
-  // An agent's headshot: a queen's (queens/), a robot's (robots/), else none.
+  // An agent's face: its character's (pixel/), else a robot in its job's colour.
   face(a, size) {
     const st = blobStatus({ running: a.live ?? a.running ?? true, waiting: a.waiting, status: a.status, stage: a.stage });
     if (a.role === "queen") return queenIcon(a.queen, size, st);
-    const name = a.robot ?? a.who;
-    return name ? blob(name, st, size) : null;
+    return blob(a.robot ?? a.who ?? a.key ?? a.addr, st, size, a.role);
   }
 
   // The strip's ×: what ending this agent means, then Herdr's confirm dialog runs terminal.kill.
@@ -2770,25 +2769,13 @@ export default class PipelineBoard extends View {
   narrow() { return this.cw() < 720; }
   tiny() { return this.cw() < 480; }
 
-  // A page's content eases in when you move to it (another page, or another board): drawn a little low
-  // and clear, then risen and faded in, so the switch isn't a jump cut.
+  // A page's content, as it is (no easing in: pages switch straight over).
   pageIn(content) {
     // Back on the board (not just redrawn while a session fills the centre): the centre holds a page again.
     if (props()?.part === "main" && shared("pipeline.center") && findNode(herdrLayout(), STACK)?.active === "board") setShared("pipeline.center", null);
-    const scope = this.scopeOf();
-    const key = `${scope}|${this.pageOf()}|${this.boardViewOf(scope)}`;
-    if (key !== this.pageKey) {
-      // Switching tabs within one project (or a board's view) cuts straight to it: the fade read as a blank flash.
-      const sameScope = this.pageKey !== undefined && this.pageKey.split("|")[0] === scope;
-      const first = (this.pageKey === undefined && props()?.part === "main") || sameScope;
-      this.pageKey = key;
-      this.pageShown = first;
-      if (!first) this.pageTimer = this.renderCx.timer.after(16, (cx) => { this.pageShown = true; cx.notify(); });
-    }
-    return v_flex().flex_1().min_h(0).relative().top(this.pageShown ? 0 : 10).opacity(this.pageShown ? 1 : 0)
-      .transition("top", { duration: 220, easing: "ease-out" }).transition("opacity", { duration: 200, easing: "ease-out" })
-      .child(content);
+    return v_flex().flex_1().min_h(0).child(content);
   }
+
 
   // One backdrop for the whole app, whatever place or board you're in: the one picked in Settings (or
   // the board switcher), else Tickets' old one. Places and projects keep their own colours for their
@@ -2937,6 +2924,8 @@ export default class PipelineBoard extends View {
         .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); onClick(); }).child(svg(icon).size(14));
       return h_flex().size_full().pl(14).pr(6).gap(8).items_center().rounded_t(18).font_family(SANS).text_color(O.fg)
         .bg(NEUTRAL[900]).border_b(1).border_color(O.border)
+        // A chat's face (click to pick another) before its title.
+        .when(view.kind === "session", (el) => el.child(facePicker(this, view.id, this.sessionFace(view.id, 22))))
         .child(div().flex_1().text_size(T.md).font_semibold().child(div().truncate().child(view.kind === "session" ? view.title ?? "Session" : view.kind === "agents" ? "Agents" : view.kind === "prs" ? "PRs to review" : "Chats")))
         .child(b("pb-close", "mods/workspace-chrome/x.svg", "Close", () => this.closeSide(side)));
     }
@@ -4683,7 +4672,7 @@ export default class PipelineBoard extends View {
         .when(Boolean(r.answer), (el) => el.cursor_pointer().hover((st) => st.bg(O.hover))
           .on_click((_e, cx) => { open[r.id] = !expanded; cx.notify(); }))
         .child(h_flex().gap(8).items_center().min_w(0)
-          .child(blob(r.scout, running ? "working" : r.status === "failed" ? "off" : "working", 26))
+          .child(blob(r.scout, running ? "working" : r.status === "failed" ? "off" : "working", 26, "scout"))
           .child(div().flex_none().text_size(T.sm).font_semibold().text_color(JOB_COLOR.scout).child(r.scout))
           .when(Boolean(r.ticket), (el) => el.child(div().flex_none().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(r.ticket)))
           .child(div().flex_1())
