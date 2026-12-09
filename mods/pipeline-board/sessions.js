@@ -93,6 +93,7 @@ function saveRename(view, cx, keep = true) {
 }
 // The title, or (being renamed) a box in its place. `look` styles both alike: size, weight, colour.
 export function sessionTitle(view, id, title, look) {
+  title = title || "New chat"; // (a new chat has no title yet)
   if (view.renaming === id && view.renameBox) {
     return div().id(`ren-${id}`).flex_1().min_w(0)
       .on_key_down((e, cx) => { if (e.key === "escape") { cx.stop_propagation(); saveRename(view, cx, false); } })
