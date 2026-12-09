@@ -1387,7 +1387,7 @@ export default class PipelineBoard extends View {
       .cursor_pointer().min_w(0)
       .when(on, (el) => el.bg(O.fg + "1f"))
       .when(!on, (el) => el.hover((st) => st.bg(O.hover)))
-      .when(kb(`nav-${id}`), (el) => el.border(1).border_color(O.fg + "66"))
+      .when(kb(`nav-${id}`), (el) => squiggled(el, `kb-nav-${id}`, (this.kbSz ??= {}), O.fg + "d9", { r: 9, inset: 1, amp: 1, period: 10 }))
       .on_click((_e, cx) => { if (this.navDrag?.moving || this.navDragJust) return; onClick(); cx.notify(); })
       .when(Boolean(lead), (el) => el.child(on ? lead.text_color(tint) : lead))
       .child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(on ? O.fg : O.fg + "cc").child(label))
@@ -1560,7 +1560,7 @@ export default class PipelineBoard extends View {
       const kbItem = (id, goTo, el, on = false) => {
         if (!this.navNext) return el;
         this.navNext.push({ id, go: goTo, on });
-        return kb(id) ? el.relative().child(div().absolute().top(0).left(0).size_full().rounded(R.md).border(1.5).border_color(O.fg + "b3")) : el;
+        return kb(id) ? squiggled(el, `kb-${id}`, (this.kbSz ??= {}), O.fg + "d9", { r: 9, inset: 1, amp: 1, period: 10 }) : el;
       };
       setNavKb(kbItem);
       if (props()?.part === "sidebar" && shared("pipeline.navWide") !== true) setShared("pipeline.navWide", true);
@@ -1597,7 +1597,7 @@ export default class PipelineBoard extends View {
       const settingsRow = (() => {
         // (Registered after the list and the timer, below: it's last.)
         this.navSettings = { id: "navi-settings", go: () => go("settings", "settings"), on: scope === "settings" };
-        return kb("navi-settings") ? settingsLink.relative().child(div().absolute().top(0).left(0).size_full().rounded(R.md).border(1.5).border_color(O.fg + "b3")) : settingsLink;
+        return kb("navi-settings") ? squiggled(settingsLink, "kb-navi-settings", (this.kbSz ??= {}), O.fg + "d9", { r: 9, inset: 1, amp: 1, period: 10 }) : settingsLink;
       })();
       const title = PLACES.find(([k]) => k === place)?.[1] ?? (scope === "settings" ? "Settings" : "");
       this.navTint = tintOf(place);
@@ -1643,7 +1643,7 @@ export default class PipelineBoard extends View {
         const row = h_flex().id(`nav-${key}`).relative().h(34).px(10).gap(10).items_center().rounded(R.md).cursor_pointer()
           .when(sel, (el) => el.bg(O.fg + "1f"))
           .when(!sel, (el) => el.hover((st) => st.bg(O.hover)))
-          .when(kb(`nav-${key}`), (el) => el.border(1).border_color(O.fg + "66"))
+          .when(kb(`nav-${key}`), (el) => squiggled(el, `kb-nav-${key}`, (this.kbSz ??= {}), O.fg + "d9", { r: 9, inset: 1, amp: 1, period: 10 }))
           // An accordion's heading only opens or shuts it, never goes anywhere: a row inside does.
           .when(true, grab(key))
           .when(drag?.moving && drag.key === key, (el) => el.opacity(0.5))
@@ -2804,7 +2804,7 @@ export default class PipelineBoard extends View {
     if (!this.pageNext || !go) return el;
     this.pageNext.push({ id, go });
     if (!(this.pageOn && this.pageCur === id && this.zoneFocus?.is_focused())) return el;
-    return el.relative().child(div().absolute().top(0).left(0).size_full().rounded(R.md).border(1.5).border_color(O.fg + "d9"));
+    return squiggled(el, `kb-${id}`, (this.kbSz ??= {}), O.fg + "d9", { r: 9, inset: 1, amp: 1, period: 10 });
   }
 
   pageIn(content) {
@@ -3566,7 +3566,7 @@ export default class PipelineBoard extends View {
     };
     const row = (c) => (this.kbPush(c, "list"), h_flex()).id(`lr-${c.id}`).h(44).px(12).gap(10).items_center().rounded(R.md).cursor_pointer()
       .hover((st) => st.bg(O.hover))
-      .when(this.kbRing(c), (el) => el.bg(O.fg + "1f").border(1.5).border_color(O.fg + "b3"))
+      .when(this.kbRing(c), (el) => squiggled(el.bg(O.fg + "1f"), `kb-lr-${c.id}`, (this.kbSz ??= {}), O.fg + "d9", { r: 9, inset: 1, amp: 1, period: 10 }))
       .on_click(() => this.openTicket(c))
       .child(div().w(10).flex_none().child(c.you ? ui.dot(O.needs, 7) : div()))
       .child(div().w(76).flex_none().font_family(MONO).text_size(T.sm).text_color(O.mutedFg).child(c.id))
@@ -5202,7 +5202,7 @@ export default class PipelineBoard extends View {
     this.kbPush(c, COLUMN_OF[c.phase] ?? "other");
     return v_flex().id(`card-${c.id}`).relative()
       // The keyboard's cursor: a ring drawn over the card (the card sets its own border).
-      .when(this.kbRing(c), (el) => el.child(div().absolute().top(0).left(0).size_full().rounded(14).border(2).border_color(O.fg + "d9"))).flex_none().px(12).pt(10).pb(10).gap(6).rounded(14).bg(isLight() ? NEUTRAL[900] : NEUTRAL[700])
+      .when(this.kbRing(c), (el) => squiggled(el, `kb-card-${c.id}`, (this.kbSz ??= {}), O.fg + "e6", { r: 14, inset: 1.5, amp: 1.1, period: 11 })).flex_none().px(12).pt(10).pb(10).gap(6).rounded(14).bg(isLight() ? NEUTRAL[900] : NEUTRAL[700])
       .border(1).border_color(c.you ? "#00000000" : O.cardEdge)
       .cursor_pointer().hover((s) => s.bg(isLight() ? NEUTRAL[700] : "#4d4d4d"))
       .on_hover((h, cx) => { if (h ? this.cardHover !== c.id : this.cardHover === c.id) { this.cardHover = h ? c.id : null; cx.notify(); } })
