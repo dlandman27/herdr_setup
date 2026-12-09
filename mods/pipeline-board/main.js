@@ -1149,6 +1149,19 @@ export default class PipelineBoard extends View {
         else if (op.op === "chat") this.popChat(op.view.agent, { wide: op.side === "wide" });
       });
     }
+    // "Chat with the bot that did this ticket" (the PR view): its builder (else its latest bot), its
+    // chat in the right panel; you stay on the page you're on.
+    const chatAsk = shared("pipeline.chatTicket");
+    if (props()?.part === "main" && chatAsk?.at && chatAsk.at > (this.chatTkSeen ?? this.bornAt ?? 0)) {
+      this.chatTkSeen = chatAsk.at;
+      this.renderCx.timer.after(0, (cx) => {
+        const mine = this.agentData(this.cards()).filter((a) => a.ticket === chatAsk.id);
+        const rank = (a) => (a.role === chatAsk.role ? 0 : a.role === "builder" ? 1 : 2) * 10 + (a.live ? 0 : 1);
+        const a = mine.filter((x) => x.live || this.sessionOf(x)?.id).sort((x, y) => rank(x) - rank(y))[0];
+        if (a) this.openAgent(a, shared("pipeline.side"), cx, { stay: true });
+        else notify({ title: "No bot to talk to", body: `${chatAsk.id} has no bot with a chat yet.`, level: "info" });
+      });
+    }
     const pickAsk = shared("pipeline.pickSide");
     if (props()?.part === "main" && pickAsk?.at && pickAsk.at > (this.pickSeen ?? this.bornAt ?? 0)) { this.pickSeen = pickAsk.at; this.islandMenu = `pick-${pickAsk.side}`; }
     const swapAsk = shared("pipeline.swap");
@@ -1840,7 +1853,7 @@ export default class PipelineBoard extends View {
   // An agent opens like any Claude Code session (the Agents look): running, its live chat in the centre
   // under the session header; not running, its conversation on Agents. (A queen with no session yet is
   // started; a bot with none falls back to its chat tab.)
-  openAgent(a, side, cx) {
+  openAgent(a, side, cx, { stay = false } = {}) {
     const addr = a.role === "queen" ? side?.projects?.find((p) => p.name === a.project)?.lead ?? a.addr : a.addr;
     const sess = this.sessionOf(a);
     const title = `${NAME(a)} · ${a.ticket ?? (a.project ?? "").split(":")[0] ?? JOB(a.role)}`;
@@ -1850,7 +1863,7 @@ export default class PipelineBoard extends View {
     const live = Boolean(addr && liveBots().has(addr));
     if (a.project && this.hiveNames().includes(a.project) && (sess?.id || live)) {
       if (sess?.id && live) bindTerm(sess.id, addr);
-      if (this.scopeOf() !== a.project) this.go(a.project, "agents");
+      if (this.scopeOf() !== a.project && !stay) this.go(a.project, "agents");
       return this.openSide("right", sess?.id ? { kind: "session", id: sess.id, title } : { kind: "chat", agent: as });
     }
     // With a session: its conversation on Agents, like any other session (the box talks to its terminal

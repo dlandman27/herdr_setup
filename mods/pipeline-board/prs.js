@@ -513,6 +513,7 @@ function detailPane(view, cx, pr, mine) {
       .when(add != null && wide, (el) => el.child(h_flex().flex_none().gap(5).font_family(MONO).text_size(T.xs)
         .child(div().text_color(GREEN).child(`+${add}`)).child(div().text_color(O.failed).child(`−${del}`))))
       .child(tldrButton(view, pr))
+      .when(Boolean(ticket), (el) => el.child(botButton(ticket)))
       .child(linkMenu(view, pr, ticket))
       .child(ui.button("pr-gh", "GitHub", { variant: "ghost", size: "xs", onClick: () => exec("open", [pr.url]) }))
       .when(Boolean(reviewMenu), (el) => el.child(reviewMenu))
@@ -538,6 +539,19 @@ function detailPane(view, cx, pr, mine) {
     .on_size_change((size, cx) => { if (Math.abs((view.prW ?? 0) - size.width) > 20) { view.prW = size.width; cx.notify(); } })
     .child(header)
     .child(v_flex().id("pr-scroll").flex_1().min_h(0).overflow_y_scrollbar().child(body));
+}
+
+// Talk to the bot that did the ticket (its builder): its chat opens in the right panel. Named and with
+// its face when it's running.
+function botButton(ticket) {
+  const live = ((shared("pipeline.side") ?? {}).agents ?? []).filter((a) => a.ticket === ticket);
+  const b = live.find((a) => a.role === "builder") ?? live[0];
+  return h_flex().id("pr-bot").h(28).px(10).gap(6).flex_none().items_center().rounded_full().cursor_pointer()
+    .border(1).border_color(O.border).hover((st) => st.bg(O.fg + "10")).tooltip(`Chat with the bot that built ${ticket}`)
+    .on_click(() => setShared("pipeline.chatTicket", { id: ticket, role: "builder", at: Date.now() }))
+    .child(svg(ICON("pipeline-board/icons/chat")).size(13).text_color(O.mutedFg))
+    .child(div().text_size(T.sm).text_color(O.fg).child(b?.who ? `Ask ${b.who}` : "Ask the builder"))
+    .when(Boolean(b && b.status === "working"), (el) => el.child(div().size(6).rounded_full().bg(O.working)));
 }
 
 // The link button: a dropdown to copy the PR's link or its ticket's (Linear) link.
