@@ -142,6 +142,8 @@ function loadTranscript(view, id, cx) {
     if (view.tr?.id !== id) return;
     // Nothing new (the same answer as last time): no redraw. A live chat is read every few seconds.
     if (r?.code === 0 && view.tr?.raw === r.stdout && view.tr?.data) { view.tr = { ...view.tr, at: Date.now(), loading: false }; return; }
+    // Something new since the last read (not the first read): what "working" goes by when Herdr doesn't say.
+    if (view.tr?.raw != null) (view.trChangedAt ??= {})[id] = Date.now();
     view.tr = { id, at: Date.now(), raw: r?.code === 0 ? r.stdout : null, data: r?.code === 0 ? JSON.parse(r.stdout) : null, error: r?.code === 0 ? null : (r?.stderr || "couldn't read it").trim() };
     cx.notify();
   });
@@ -765,8 +767,15 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
   flushThink();
   const busy = view.sessBusy === id;
   const tail = items[items.length - 1];
-  const working = Boolean(s.active || herdrTerm(id)) && !isSub && Boolean(tail) && !view.tr?.loading
+  // Working: Herdr's own word for its terminal when it says "working"; otherwise a guess from the thread's
+  // last item (a tool call, a thought, your message), believed only while the thread changed in the last
+  // 30s or a message was just sent. (The guess alone showed "Noodling…" on chats long finished.)
+  const termNow = herdrTerm(id);
+  const termWorking = Boolean(termNow) && agents().some((a) => a.address === termNow.address && a.status === "working");
+  const guess = Boolean(s.active || termNow) && !isSub && Boolean(tail) && !view.tr?.loading
     && (Boolean(tail.tools) || Boolean(tail.thought) || Boolean(tail.pending) || (tail.role === "user" && tail.kind !== "command"));
+  const fresh = Boolean(tail?.pending) || Date.now() - (view.trChangedAt?.[id] ?? 0) < 30000;
+  const working = !isSub && (termWorking || (guess && fresh));
   // What it's doing (reading, editing, running, delegating, waiting on you), for the animation under the
   // thread; Herdr's "blocked" on its terminal means a prompt is waiting. A turn that just ended shows Done briefly.
   const liveTerm = herdrTerm(id);
