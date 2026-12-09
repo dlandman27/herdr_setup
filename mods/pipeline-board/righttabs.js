@@ -468,10 +468,14 @@ export const rightTabsMethods = {
               else this.ntError = "The browser needs the new Herdr: quit Herdr (⌘Q) and open it again.";
               c.notify();
             }))
-            .child(card("nt-sim", "over9k-preview/icons/smartphone", "Simulator", false, () => open({ kind: "sim" }))))
+            .child(card("nt-sim", "over9k-preview/icons/smartphone", "Simulator", false, () => open({ kind: "sim" })))
+            // Google Calendar, in this tab.
+            .child(card("nt-cal", "pipeline-board/icons/calendar", "Calendar", false, (c) => {
+              if (canWeb()) open({ kind: "web", url: "https://calendar.google.com/calendar/u/0/r/day", n: Date.now() });
+              else exec("open", ["https://calendar.google.com/calendar/u/0/r/day"]);
+              c.notify();
+            })))
           .when(Boolean(this.ntError), (e2) => e2.child(div().text_size(T.sm).text_color(O.failed).child(this.ntError)))
-          // Today's meetings (calendar.js).
-          .child(this.calendarSection(cx))
           // Pinned links (quicklinks.js): open in this tab.
           .child(div().pt(6).text_size(T.sm).text_color(O.mutedFg).child("Links"))
           .child(this.quickLinks((url) => (canWeb() ? open({ kind: "web", url, n: Date.now() }) : exec("open", [url]))))
