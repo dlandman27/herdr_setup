@@ -27,12 +27,19 @@ LOG = os.path.join(ROOT, "guard.log")
 GB = 1024 ** 3
 
 # Thresholds: free memory % (macOS memorystatus level) and swap in use. macOS never gives swap back
-# until a restart, so swap only counts while it's still growing (SWAP_RISING GB in the last
-# SWAP_WINDOW seconds): old swap with plenty free is not pressure.
-TIGHT = {"free": 25, "swap_gb": 4}
-CRITICAL = {"free": 12, "swap_gb": 8}
-SWAP_RISING = 0.5
+# until a restart and pages idle apps out even with lots free, so swap only counts when it's growing
+# fast (SWAP_RISING GB in the last SWAP_WINDOW seconds) *and* free memory is already low-ish
+# (SWAP_FREE_BELOW %): old or wobbling swap with plenty free is not pressure. Swap alone never makes
+# it critical; only free memory does (critical is what stops and pauses things).
+TIGHT = {"free": 20, "swap_gb": 8}
+CRITICAL = {"free": 10}
+SWAP_RISING = 2.0
 SWAP_WINDOW = 600
+SWAP_FREE_BELOW = 30
+# An episode ends only after this long back at ok, and a new one doesn't notify or audit again within
+# QUIET of the last: no flapping between ok and tight every few minutes.
+SETTLE = 600
+QUIET = 1800
 SAMPLES = os.path.join(ROOT, "swap-samples.json")
 # Heavy programs bots start, by what's on their command line. Matched against the full argv.
 HEAVY = [
@@ -89,10 +96,9 @@ def memory():
 
 
 def level(m):
-    # Swap counts while it grows (no growth figure: assume it does).
-    swapping = m.get("swap_growth_gb", SWAP_RISING) >= SWAP_RISING
-    if m["free_pct"] < CRITICAL["free"] or (swapping and m["swap_gb"] >= CRITICAL["swap_gb"]):
+    if m["free_pct"] < CRITICAL["free"]:
         return "critical"
+    swapping = m.get("swap_growth_gb", 0) >= SWAP_RISING and m["free_pct"] < SWAP_FREE_BELOW
     if m["free_pct"] < TIGHT["free"] or (swapping and m["swap_gb"] >= TIGHT["swap_gb"]):
         return "tight"
     return "ok"
@@ -204,6 +210,10 @@ def tell(addr, text):
     sh(os.path.join(os.path.dirname(os.path.realpath(__file__)), "hsend"), addr, text)
 
 
+def state_level_of():
+    return load_state().get("level", "ok")
+
+
 def load_state():
     try:
         return json.load(open(STATE))
@@ -218,20 +228,29 @@ def main():
     dry = "--dry" in sys.argv
     m = memory()
     lv = level(m)
+    t = time.time()
+    # Still in an episode: stay in it (as tight at least) until it's been ok for SETTLE.
+    if lv == "ok" and state_level_of() != "ok":
+        if t - load_state().get("bad_at", t) < SETTLE:
+            lv = "tight"
     procs = processes()
     roots = bot_roots()
     heavy = heavy_bot_processes(procs, roots)
     state = load_state()
     acted = []
+    if level(m) != "ok":
+        state["bad_at"] = t
+    fresh = t - state.get("episode_at", 0) >= QUIET  # a new episode, not the last one flapping back
 
     # Reserve mode: the Mac just went short. Audit what to stop (cleanup); the notch opens on it and
     # asks Dylan what to stop. Once per episode.
-    if lv != "ok" and state.get("level", "ok") == "ok" and not dry:
+    if lv != "ok" and state.get("level", "ok") == "ok" and fresh and not dry:
+        state["episode_at"] = t
         subprocess.Popen([os.path.join(os.path.dirname(os.path.abspath(__file__)), "cleanup"), "--trigger", "guard"],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         acted.append("audited what to stop (cleanup)")
 
-    if lv != "ok" and not state.get("told"):
+    if lv != "ok" and not state.get("told") and fresh:
         # Once per episode: every bot holds off on new heavy work.
         for r in roots.values():
             if not dry:
