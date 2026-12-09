@@ -7,6 +7,7 @@ import { run, shared, setShared, props, home } from "herdr";
 import { readFile } from "fs/promises";
 import { div } from "gpui-kit";
 import { O, R, isLight } from "./look.js";
+import { squiggled } from "./squiggle.js";
 import { editLayout, hiveHidden, toggleHive } from "./main.js";
 import { rightTabs, activeWeb } from "./righttabs.js";
 import { openSession, archived } from "./sessions.js";
@@ -101,7 +102,9 @@ export const remoteMethods = {
   zoneGlow(el, area) {
     // While moving (the keys hold an area, not a box), that area keeps a softer outline.
     const z = shared("pipeline.zone");
-    if (z && z.zone === area && !z.quiet && !z.into && el?.child) return el.relative().child(div().absolute().top(0).left(0).size_full().rounded(18).border(2).border_color(O.fg).opacity(0.5));
+    // (Wavy, like every selection in Hive: the area the keys are on is outlined with a squiggle.)
+    const wavy = (color) => squiggled(el, `zone-${area}`, (this.zoneSz ??= {}), color, { r: 18, inset: 2, amp: 1.3, period: 14 });
+    if (z && z.zone === area && !z.quiet && !z.into && el?.child) return wavy(O.fg + "80");
     const lit = shared("pipeline.zoneLit");
     if (!lit || lit.zone !== area || !el?.child) return el;
     const age = Date.now() - lit.at;
@@ -110,10 +113,8 @@ export const remoteMethods = {
       this.glowAt = lit.at;
       this.glowT = [this.renderCx?.timer.after(GLOW_MS, (cx) => cx.notify()), this.renderCx?.timer.after(GLOW_MS + 650, (cx) => cx.notify())];
     }
-    const on = age < GLOW_MS;
-    // A soft white edge (the theme's own text colour), not a coloured one.
-    return el.relative().child(div().absolute().top(0).left(0).size_full().rounded(18).border(2).border_color(O.fg)
-      .opacity(on ? 0.75 : 0).transition("opacity", { duration: 500, easing: "ease-out" }));
+    // A soft white edge (the theme's own text colour), not a coloured one; gone once the moment's over.
+    return age < GLOW_MS ? wavy(O.fg + "bf") : el;
   },
 
   // The nav's keyboard row (the sidebar copy): `this.navRows` ([{ id, go }], built by sidebar()), `this.navCur`
@@ -153,8 +154,9 @@ export const remoteMethods = {
       return this.navKeyDown(e, cx);
     }
     if (!this.zoneFocus?.is_focused()) return;
-    // On a board, the keys can go into it and walk its tickets (boardKeys).
-    if (area === "main" && this.boardKeyDown(e, cx)) { cx.stop_propagation(); return cx.notify(); }
+    // On a board, the keys can go into it and walk its tickets (boardKeys); on any other page, through
+    // its tabs, buttons and rows (pageKeyDown).
+    if (area === "main" && (this.boardKeyDown(e, cx) || this.pageKeyDown(e, cx))) { cx.stop_propagation(); return cx.notify(); }
     if (e.key === "left") this.zoneKey("zone-left");
     else if (e.key === "right") this.zoneKey("zone-right");
     else if (e.key === "up") this.zoneKey("zone-up");
@@ -201,6 +203,30 @@ export const remoteMethods = {
       i = ni; j = Math.min(j, cols[i].cards.length - 1);
     } else return true;
     this.kbCard = cols[i].cards[j].id;
+    return true;
+  },
+
+  // Any page: Enter or ↓ goes in (the first stop ringed), ↑/↓ (and ←/→) step through its stops in the
+  // order drawn, Enter presses one; Esc, or ↑ from the first, steps back out to the page as a whole.
+  pageKeyDown(e, cx) {
+    if (this.kbOn) return false; // (the board's tickets have the keys)
+    const rows = this.pageRows ?? [];
+    if (!rows.length) { this.pageOn = false; return false; }
+    const out = () => { this.pageOn = false; this.zoneBorder("main"); return true; };
+    if (!this.pageOn) {
+      if (e.key !== "enter" && e.key !== "down") return false;
+      this.pageOn = true;
+      if (!rows.some((r) => r.id === this.pageCur)) this.pageCur = rows[0].id;
+      return true;
+    }
+    let i = rows.findIndex((r) => r.id === this.pageCur);
+    if (i < 0) { this.pageCur = rows[0].id; return true; }
+    if (e.key === "escape") return out();
+    if (e.key === "enter" || e.key === "space") { rows[i].go(cx); return true; }
+    if (e.key === "up" || e.key === "left") { if (i === 0) return out(); i -= 1; }
+    else if (e.key === "down" || e.key === "right") i = Math.min(rows.length - 1, i + 1);
+    else return true;
+    this.pageCur = rows[i].id;
     return true;
   },
 

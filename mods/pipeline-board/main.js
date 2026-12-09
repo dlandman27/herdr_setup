@@ -40,6 +40,7 @@ import { liveMethods } from "./live.js";
 import { systemMethods } from "./system.js";
 import { quickLinksMethods } from "./quicklinks.js";
 import { setNavKb } from "./navlist.js";
+import { setPageKb } from "./ui.js";
 import { calendarMethods } from "./calendar.js";
 import { Overview as TicketOverview } from "./ticket/overview.js";
 import { islandMethods, clock24 } from "./island.js";
@@ -2792,7 +2793,16 @@ export default class PipelineBoard extends View {
   tiny() { return this.cw() < 480; }
 
   // A page's content, as it is (no easing in: pages switch straight over).
+  // One stop on the page's keyboard walk: recorded in order, ringed while the keys are on it.
+  pageItem(id, go, el) {
+    if (!this.pageNext || !go) return el;
+    this.pageNext.push({ id, go });
+    if (!(this.pageOn && this.pageCur === id && this.zoneFocus?.is_focused())) return el;
+    return el.relative().child(div().absolute().top(0).left(0).size_full().rounded(R.md).border(1.5).border_color(O.fg + "d9"));
+  }
+
   pageIn(content) {
+    if (this.pageNext) { setPageKb(null); this.pageRows = this.pageNext; this.pageNext = null; }
     // Back on the board (not just redrawn while a session fills the centre): the centre holds a page again.
     if (props()?.part === "main" && shared("pipeline.center") && findNode(herdrLayout(), STACK)?.active === "board") setShared("pipeline.center", null);
     return v_flex().flex_1().min_h(0).child(content);
@@ -3406,10 +3416,10 @@ export default class PipelineBoard extends View {
     const ap = this.appearanceNow();
     const setAppearance = (mode, cx) => this.setAppearance(mode, cx);
     const seg = h_flex().gap(4).p(4).rounded(R.lg).bg(NEUTRAL[800]).self_start()
-      .children([["system", "System"], ["light", "Light"], ["dark", "Dark"]].map(([k, l]) => h_flex().id(`ap-${k}`).h(32).px(14).items_center().rounded(R.md).cursor_pointer()
+      .children([["system", "System"], ["light", "Light"], ["dark", "Dark"]].map(([k, l]) => this.pageItem(`ap-${k}`, (cx) => setAppearance(k, cx), h_flex().id(`ap-${k}`).h(32).px(14).items_center().rounded(R.md).cursor_pointer()
         .text_size(T.base).font_medium()
         .when(ap === k, (el) => el.bg(O.card).text_color(O.fg).shadow_sm()).when(ap !== k, (el) => el.text_color(O.mutedFg).hover((st) => st.text_color(O.fg)))
-        .on_click((_e, cx) => setAppearance(k, cx)).child(l)));
+        .on_click((_e, cx) => setAppearance(k, cx)).child(l))));
     // The app's one background (big preview tiles), then each project's colour (its card strip, circle and accents).
     // Backgrounds are dropdowns: a button with the pick's swatch and name; open, its menu (inline, under
     // it) has every backdrop in groups as small swatches. Light and dark mode each have one.
@@ -3456,10 +3466,10 @@ export default class PipelineBoard extends View {
           .child(v_flex().w_full()
             .child(section("appearance", "Appearance", "System follows your Mac's Light or Dark appearance.", seg))
             .child(section("clock", "Clock", "The time in the top bar's middle.", h_flex().gap(4).p(4).rounded(R.lg).bg(NEUTRAL[800]).self_start()
-              .children([[true, "24-hour"], [false, "12-hour"]].map(([k, l]) => h_flex().id(`clk-${k ? 24 : 12}`).h(32).px(14).items_center().rounded(R.md).cursor_pointer()
+              .children([[true, "24-hour"], [false, "12-hour"]].map(([k, l]) => this.pageItem(`clk-${k ? 24 : 12}`, () => setShared("pipeline.clock24", k), h_flex().id(`clk-${k ? 24 : 12}`).h(32).px(14).items_center().rounded(R.md).cursor_pointer()
                 .text_size(T.base).font_medium()
                 .when(clock24() === k, (el) => el.bg(O.card).text_color(O.fg).shadow_sm()).when(clock24() !== k, (el) => el.text_color(O.mutedFg).hover((st) => st.text_color(O.fg)))
-                .on_click((_e, cx) => { setShared("pipeline.clock24", k); cx.notify(); }).child(l)))))
+                .on_click((_e, cx) => { setShared("pipeline.clock24", k); cx.notify(); }).child(l))))))
             .child(section("background", "Background", "One background behind every place and board, one for each mode.", big))
             // The Mac's memory, CPU, disk and battery, and what's using them (system.js).
             .child(section("system", "System", "Your Mac right now, every 3 seconds while Settings is open. Quit asks first.", this.systemBody())))));
@@ -3647,6 +3657,12 @@ export default class PipelineBoard extends View {
   }
 
   mainView(t, cards, mine, hiveNeeds, phases) {
+    // The keyboard's walk through the page (remote.js pageKeyDown): tabs, buttons and rows register as
+    // they're drawn (ui.pageKb, or pageItem here); pageIn closes the list.
+    if (props()?.part === "main") {
+      this.pageNext = [];
+      setPageKb((id, go, el) => this.pageItem(id, go, el));
+    }
     const view = this.currentView();
     if (view === "projects") return this.projectsView();
     if (view === "settings") return this.settingsView();
@@ -3731,7 +3747,8 @@ export default class PipelineBoard extends View {
       const [label, color] = stat(a);
       return h_flex().id(`ag-${a.key}`).gap(10).items_center().h(38).px(6).rounded(R.sm)
         .when(i > 0, (el) => el.border_t(1).border_color(O.border))
-        .when(a.live || Boolean(this.sessionOf(a)?.id), (el) => el.cursor_pointer().hover((st) => st.bg(O.hover)).on_click((_e, cx) => this.openAgent(a, shared("pipeline.side"), cx)))
+        .when(a.live || Boolean(this.sessionOf(a)?.id), (el) => this.pageItem(`ag-${a.addr ?? a.key ?? a.who}`, (cx) => this.openAgent(a, shared("pipeline.side"), cx),
+          el.cursor_pointer().hover((st) => st.bg(O.hover)).on_click((_e, cx) => this.openAgent(a, shared("pipeline.side"), cx))))
         .when(!a.live, (el) => el.opacity(0.55))
         .child(head(a))
         .child(div().w(this.narrow() ? 96 : 120).flex_none().truncate().text_size(T.base).font_medium().text_color(JOB_COLOR[a.role] ?? O.fg).child(NAME(a)))
@@ -4368,9 +4385,9 @@ export default class PipelineBoard extends View {
         .children(rows.map(({ c, pr, gh }, i) => {
           const ck = checks(gh);
           const repo = pr.url.split("/")[4];
-          return h_flex().id(`pr-${i}`).gap(10).items_center().h(40).px(6).rounded(R.sm).cursor_pointer()
+          return this.pageItem(`pr-${i}`, () => this.openPr(c, pr), h_flex().id(`pr-${i}`).gap(10).items_center().h(40).px(6).rounded(R.sm).cursor_pointer()
             .when(i > 0, (el) => el.border_t(1).border_color(O.border)).hover((s) => s.bg(O.hover))
-            .on_click(() => this.openPr(c, pr))
+            .on_click(() => this.openPr(c, pr)))
             .child(div().w(this.tiny() ? 60 : 84).flex_none().child(ui.badge(state({ gh }) ? state({ gh }).toLowerCase() : "…", tone[state({ gh })] ?? "outline")))
             .child(v_flex().flex_1().min_w(0)
               .child(div().truncate().text_size(T.base).child(gh?.title ?? c.title))

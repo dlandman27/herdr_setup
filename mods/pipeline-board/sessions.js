@@ -4,7 +4,7 @@
 // quiet session (claude --resume) in a Herdr terminal and opens it in the centre chat view.
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, Textarea, Popup } from "gpui-base";
-import { exec, shared, setShared, terminals, agents, home } from "herdr";
+import { exec, shared, setShared, terminals, agents, home, props } from "herdr";
 import { O, T, R, MONO, N as NEUTRAL, isLight, SQ } from "./look.js";
 import * as ui from "./ui.js";
 import { DESK, HSEND } from "./home.js";
@@ -1014,6 +1014,21 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
   const card = v_flex().id("ss-compose-card").flex_none().rounded(R.lg)
     .bg(NEUTRAL[900] + "f2")
     .key_context(matches?.length ? "HiveCmdList" : "HiveCompose")
+    // Ctrl pressed and let go on its own: out of the box, back to moving around (the keys walk the
+    // area it's in, which lights up). Ctrl with a key (Ctrl+A…) doesn't count.
+    .on_modifiers_changed((e, cx) => {
+      const m = e.modifiers ?? {};
+      if (m.control && !m.shift && !m.alt && !m.platform && !m.function) { view.ctrlSolo = Date.now(); return; }
+      const solo = !m.control && view.ctrlSolo && Date.now() - view.ctrlSolo < 800;
+      view.ctrlSolo = null;
+      if (!solo) return;
+      const zone = props()?.part === "session" && props()?.side === "right" ? "right" : "main";
+      view.zoneFocus?.focus?.();
+      setShared("pipeline.zone", { zone, at: Date.now(), quiet: true });
+      view.zoneBorder?.(zone);
+      cx.notify();
+    })
+    .on_key_down(() => { view.ctrlSolo = null; })
     .children([cmdMenu, tray].filter(Boolean))
     .child(composeRow);
   // Escape (no / menu open): stop the session mid-turn, as Esc does in its terminal; the box keeps focus for the next message.

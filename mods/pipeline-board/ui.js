@@ -20,7 +20,7 @@ export function button(id, label, { variant = "secondary", size = "sm", onClick 
     gold: { bg: O.gold, fg: O.goldFg, border: O.gold, hover: O.goldHover },
     destructive: { bg: "#ff646733", fg: O.failed, border: "#ff646766", hover: "#ff64674d" },
   }[variant] ?? {};
-  return Button.new(id).flex_none().h(HEIGHT[size]).px(PAD[size] + 2).rounded_full().flex().items_center().justify_center().gap(6)
+  return pageKb(id, onClick, Button.new(id).flex_none().h(HEIGHT[size]).px(PAD[size] + 2).rounded_full().flex().items_center().justify_center().gap(6)
     .text_size(TEXT[size]).font_medium().text_color(look.fg)
     .when(Boolean(look.bg), (el) => el.bg(look.bg))
     .when(Boolean(look.border), (el) => el.border(1).border_color(look.border))
@@ -28,7 +28,7 @@ export function button(id, label, { variant = "secondary", size = "sm", onClick 
     .when(Boolean(onClick), (el) => el.cursor_pointer().hover((s) => s.bg(look.hover)).on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); }))
     .when(!onClick, (el) => el.opacity(0.5).when(Boolean(why), (el) => el.tooltip(why)))
     .when(Boolean(children), (el) => el.children(children))
-    .child(label);
+    .child(label));
 }
 
 // Badge: default, secondary, outline, and the board's status tones (needs, warning, success, info).
@@ -64,10 +64,16 @@ export const cardTitle = (text) => div().text_size(T.md).font_semibold().line_he
 export const cardDescription = (text) => div().text_size(T.base).line_height(1.45).text_color(O.mutedFg).child(text);
 export const label = (text) => div().text_size(T.xs).font_medium().text_color(O.mutedFg).child(text);
 
+// The keyboard's walk through the page (main.js sets the hook while the page draws): tabs, buttons and
+// rows that pass what Enter does are recorded in the order drawn, and the one the keys are on is ringed.
+let pageHook = null;
+export const setPageKb = (fn) => { pageHook = fn; };
+export const pageKb = (id, go, el) => (pageHook && go ? pageHook(id, go, el) : el);
+
 // Tabs list: a muted rail, the picked tab raised. items: [[value, text, {dot}]]
 export function tabs(id, items, selected, onPick, { size = "sm" } = {}) {
   return Tabs.new(id).flex().items_center().gap(4).h(HEIGHT[size] + 6)
-    .children(items.map(([value, text, extra = {}], i) => Tab.new(`${id}-${i}`).selected(selected === value)
+    .children(items.map(([value, text, extra = {}], i) => pageKb(`${id}-${i}`, (cx) => onPick(value, cx), Tab.new(`${id}-${i}`).selected(selected === value)
       .h(HEIGHT[size]).flex_none().px(PAD[size] + 2).rounded_full().flex().items_center().gap(6).text_size(TEXT[size]).font_medium().cursor_pointer()
       // Selected: a lighter pill with a faint outline and bolder words (O.pill alone vanished on a card).
       .when(selected === value, (el) => el.bg(O.fg + "24").border(1).border_color(O.fg + "33").text_color(O.fg).font_semibold())
@@ -77,7 +83,7 @@ export function tabs(id, items, selected, onPick, { size = "sm" } = {}) {
       .child(text)
       // A count after the label, as a small badge (red when `alert`).
       .when(Boolean(extra.count), (el) => el.child(div().flex_none().min_w(18).h(18).px(5).rounded_full().flex().items_center().justify_center()
-        .bg(extra.alert ? O.needs : O.fg + "14").text_size(T.xs).font_semibold().text_color(extra.alert ? "#ffffff" : O.mutedFg).child(String(extra.count))))));
+        .bg(extra.alert ? O.needs : O.fg + "14").text_size(T.xs).font_semibold().text_color(extra.alert ? "#ffffff" : O.mutedFg).child(String(extra.count)))))));
 }
 
 // Progress: a muted track and a filled indicator, announced as `pct`.

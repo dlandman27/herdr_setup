@@ -108,7 +108,7 @@ export const projectsMethods = {
       const pct = Math.round(100 * (lp.progress ?? p.done / Math.max(1, p.total)));
       const leading = p.state === "leading";
       const confirm = this.pjConfirm === p.name;
-      return h_flex().id(`pl-${slug}`).h(48).px(12).gap(8).items_center().cursor_pointer().hover((st) => st.bg(O.hover))
+      return ui.pageKb(`pl-${slug}`, () => this.go(p.name, "overview"), h_flex().id(`pl-${slug}`).h(48).px(12).gap(8).items_center().cursor_pointer().hover((st) => st.bg(O.hover))
         .when(!last, (el) => el.border_b(1).border_color(O.border))
         .on_click((_e, cx) => { this.go(p.name, "overview"); cx.notify(); })
         // Name: the project's circle, its name, then its current milestone and what's waiting on you.
@@ -139,7 +139,7 @@ export const projectsMethods = {
         .when(!confirm, (el) => el.child(div().id(`pc-rm-${slug}`).size(28).flex_none().rounded(R.md).flex().items_center().justify_center()
           .cursor_pointer().hover((st) => st.bg(O.muted)).tooltip(p.queen ? `Archive: off the board, and ${p.queen} stops` : "Archive: off the board")
           .on_click((_e, cx) => { cx.stop_propagation(); this.pjConfirm = p.name; cx.notify(); })
-          .child(svg("mods/pipeline-board/icons/archive.svg").size(14).text_color(O.passive))));
+          .child(svg("mods/pipeline-board/icons/archive.svg").size(14).text_color(O.passive)))));
     };
     const removed = (this.hives ?? []).filter((h) => h.removed).map((h) => h.project);
     const gone = new Set(this.removedNames());
