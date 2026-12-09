@@ -638,7 +638,27 @@ function reviewBox(view, pr) {
         onClick: busy ? null : (cx) => { prAct(view, cx, kind); view.prReview = null; } })));
 }
 
-// The Checks tab: failing, running, then passed (folded) and skipped; each opens its page.
+// A failed check's log (GitHub Actions: the failed steps' output, its last 80 lines), shown under it.
+function loadCheckLog(view, cx, pr, x) {
+  const job = /\/job\/(\d+)/.exec(x.detailsUrl ?? "")?.[1];
+  const key = job ?? checkName(x);
+  view.prLogs ??= {};
+  if (!job) { view.prLogs[key] = { error: "Not a GitHub Actions job: open it to see its log." }; return; }
+  view.prLogs[key] = { busy: true };
+  cx.spawn(async (cx) => {
+    const r = await exec("gh", ["run", "view", "--job", job, "--log-failed", "-R", repoOf(pr.url)], { timeout: 60000 }).catch((e) => ({ code: 1, stderr: String(e) }));
+    // Lines are "job<TAB>step<TAB>time text": keep the step's name once, then the text.
+    const lines = (r.stdout ?? "").split("\n").map((l) => l.split("\t")).filter((c) => c.length >= 3)
+      .map((c) => [c[1], c.slice(2).join("\t").replace(/^\S+Z\s?/, "").replace(/\x1b\[[0-9;]*m/g, "")]);
+    view.prLogs[key] = r.code !== 0 ? { error: (r.stderr || "Couldn't read the log").trim().split("\n").pop() }
+      : !lines.length ? { error: "No failed steps in its log (it may have been cancelled)." }
+      : { step: lines[lines.length - 1][0], text: lines.slice(-80).map((l) => l[1]).join("\n") };
+    cx.notify();
+  });
+}
+
+// The Checks tab: failing, running, then passed (folded) and skipped. A failing one opens its log
+// here (Enter or a click); the others open their page.
 function checksView(view, cx, pr, d) {
   const runs = d?.statusCheckRollup ?? [];
   if (!runs.length) return div().p(24).text_size(T.sm).text_color(O.passive).child("No checks on this PR.");
@@ -659,12 +679,32 @@ function checksView(view, cx, pr, d) {
       .when(k === "fail" && runIdsOf(list).length > 0, (el) => el.child(ui.button("pck-rerun", view.prBusy === "rerun" ? "Working…" : "Re-run failed", { variant: "outline", size: "xs",
         onClick: view.prBusy ? null : (cx) => prDo(view, cx, pr, "rerun", runIdsOf(list).map((id) => ["run", "rerun", id, "--failed", "-R", repo])) }))));
     if (shut) continue;
-    list.forEach((x, i) => kids.push(h_flex().id(`pc-${k}-${i}`).h(40).pl(34).pr(12).gap(10).items_center().rounded(R.md).cursor_pointer().hover((st) => st.bg(O.hover))
-      .on_click(() => { const u = x.detailsUrl ?? x.targetUrl; if (u) exec("open", [u]); })
-      .child(checkMark(k === "fail" ? "fail" : k === "run" ? "pending" : k === "pass" ? "pass" : null) ?? div().size(14))
-      .child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(O.fg).child(checkName(x)))
-      .when(Boolean(x.workflowName), (el) => el.child(div().flex_none().text_size(T.xs).text_color(O.passive).child(x.workflowName)))
-      .child(div().w(60).flex_none().text_right().text_size(T.xs).text_color(O.passive).child(x.completedAt ? age(x.completedAt) : ""))));
+    list.forEach((x, i) => {
+      const key = /\/job\/(\d+)/.exec(x.detailsUrl ?? "")?.[1] ?? checkName(x);
+      const logOpen = k === "fail" && view.prLogOpen === key, log = view.prLogs?.[key];
+      const go = (cx) => {
+        if (k !== "fail") { const u = x.detailsUrl ?? x.targetUrl; if (u) exec("open", [u]); return; }
+        view.prLogOpen = logOpen ? null : key;
+        if (!logOpen && !log?.text) loadCheckLog(view, cx, pr, x);
+        cx.notify();
+      };
+      kids.push(ui.pageKb(`pc-${k}-${i}`, go, h_flex().id(`pc-${k}-${i}`).h(40).pl(34).pr(12).gap(10).items_center().rounded(R.md).cursor_pointer()
+        .when(logOpen, (el) => el.bg(O.fg + "0d")).hover((st) => st.bg(O.hover))
+        .on_click((_e, cx) => go(cx))
+        .child(checkMark(k === "fail" ? "fail" : k === "run" ? "pending" : k === "pass" ? "pass" : null) ?? div().size(14))
+        .child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(O.fg).child(checkName(x)))
+        .when(Boolean(x.workflowName), (el) => el.child(div().flex_none().text_size(T.xs).text_color(O.passive).child(x.workflowName)))
+        .when(k === "fail", (el) => el.child(div().flex_none().text_size(T.xs).text_color(O.mutedFg).child(logOpen ? "Hide log" : "Log")))
+        .child(div().w(60).flex_none().text_right().text_size(T.xs).text_color(O.passive).child(x.completedAt ? age(x.completedAt) : ""))));
+      if (logOpen) kids.push(v_flex().id(`pcl-${i}`).ml(34).mr(12).mb(8).rounded(R.md).bg(NEUTRAL[950]).border(1).border_color(O.failed + "40").overflow_hidden()
+        .child(h_flex().h(32).px(10).gap(8).items_center().border_b(1).border_color(O.border)
+          .child(div().flex_1().min_w(0).truncate().text_size(T.xs).text_color(O.mutedFg).child(log?.step ? `Failed in: ${log.step}` : "Log"))
+          .child(ui.button(`pcl-open-${i}`, "Open on GitHub", { variant: "ghost", size: "xs", onClick: () => { const u = x.detailsUrl ?? x.targetUrl; if (u) exec("open", [u]); } })))
+        .child(log?.busy ? div().p(12).text_size(T.xs).text_color(O.passive).child("Reading the log…")
+          : log?.error ? div().p(12).text_size(T.sm).text_color(O.mutedFg).child(log.error)
+          : div().id(`pcl-txt-${i}`).max_h(360).overflow_y_scrollbar().p(10).font_family(MONO).text_size(T.xs).line_height(1.5).text_color(O.fg + "d9")
+            .children(String(log?.text ?? "").split("\n").map((l) => div().min_h(16).child(l || " ")))));
+    });
   }
   return v_flex().w_full().px(14).py(12).gap(2).children(kids);
 }
