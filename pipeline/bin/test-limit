@@ -1,0 +1,37 @@
+#!/usr/bin/env python3
+"""Claude Code hook (PreToolUse Bash, the pipeline bots only: bot-settings.json): test runs stay small.
+
+Jest's default is a worker per core but one: 13 here, ~500 MB each, so one bot's test run took ~6 GB and
+the Mac crawled. A jest / vitest run without a worker cap is turned back with the command to use instead
+(at most 2 workers, each recycled past 512 MB); the bot runs that. Runs that already cap themselves
+(--maxWorkers, -w, --runInBand, -i) go through untouched.
+"""
+import json, re, sys
+
+FLAGS = "--maxWorkers=2 --workerIdleMemoryLimit=512MB"
+TEST = re.compile(r"(^|[\s;&|(])((npx|pnpm|yarn|bunx)\s+)?(jest|vitest)\b|\b(npm|pnpm|yarn)\s+(run\s+)?test(:[\w:-]+)?\b")
+CAPPED = re.compile(r"--maxWorkers\b|--max-workers\b|(^|\s)-w(\s|=)|--runInBand\b|(^|\s)-i(\s|$)|--poolOptions|--no-file-parallelism")
+
+
+def main():
+    try:
+        data = json.load(sys.stdin)
+    except Exception:
+        return
+    if data.get("tool_name") != "Bash":
+        return
+    cmd = (data.get("tool_input") or {}).get("command") or ""
+    if not TEST.search(cmd) or CAPPED.search(cmd):
+        return
+    npm = re.search(r"\b(npm|pnpm|yarn)\s+(run\s+)?test", cmd) and not re.search(r"\b(jest|vitest)\b", cmd)
+    if re.search(r"\bvitest\b", cmd):
+        flags, how = "--maxWorkers=2", "`npx vitest run <the test files you changed> --maxWorkers=2`"
+    else:
+        flags, how = FLAGS, (f"`npm test -- {FLAGS}`" if npm else f"`npx jest <the test files you changed> {FLAGS}`")
+    reason = (f"Test runs on this Mac are capped (it's shared by many bots, and jest's default of 13 workers took ~6 GB). "
+              f"Run it again with {flags}, e.g. {how}. Run just the test files you touched unless you need the whole suite.")
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}}))
+
+
+if __name__ == "__main__":
+    main()
