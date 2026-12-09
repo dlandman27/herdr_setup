@@ -53,9 +53,11 @@ export const systemMethods = {
     const tile = (id, title, big, sub, extra = null) => v_flex().id(id).flex_1().min_w(narrow ? 140 : 180).p(14).gap(8)
       .rounded(R.lg).bg(NEUTRAL[800]).border(1).border_color(O.cardEdge)
       .child(ui.label(title.toUpperCase()))
-      .child(div().font_family(MONO).text_size(T.xl).text_color(O.fg).child(big))
-      .when(Boolean(extra), (el) => el.child(extra))
-      .child(div().text_size(T.sm).text_color(O.mutedFg).child(sub));
+      .child(div().truncate().font_family(MONO).text_size(T.xl).text_color(O.fg).child(big))
+      // Every tile has the same slots, so they're all one height: the bar or chart sits in a 28px slot
+      // (empty on the tiles without one).
+      .child(v_flex().h(28).flex_none().justify_end().when(Boolean(extra), (el) => el.child(extra)))
+      .child(div().truncate().text_size(T.sm).text_color(O.mutedFg).child(sub));
     let tiles = div();
     if (d) {
       const m = d.memory, [pl, pc] = PRESSURE[m.pressure] ?? PRESSURE.normal;
