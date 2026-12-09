@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""The Mac's vitals for Hive's System page, as one JSON line: memory (as Activity Monitor counts it),
+CPU, disk, battery, uptime, and the processes using the most memory (Claude sessions named by folder).
+Runs in well under a second; Hive calls it every few seconds while the page is open."""
+import json, os, re, subprocess, time
+
+def sh(*cmd):
+    try: return subprocess.run(cmd, capture_output=True, text=True, timeout=5).stdout
+    except Exception: return ""
+
+def sysctl(name):
+    return sh("sysctl", "-n", name).strip()
+
+def memory():
+    total = int(sysctl("hw.memsize") or 0)
+    out = sh("vm_stat")
+    page = int((re.search(r"page size of (\d+)", out) or [0, 4096])[1])
+    def pages(label):
+        m = re.search(rf"{label}:\s+(\d+)", out)
+        return int(m.group(1)) * page if m else 0
+    # Activity Monitor's "Memory Used": app memory + wired + compressed.
+    app = pages("Anonymous pages") - pages("Pages purgeable")
+    wired, compressed = pages("Pages wired down"), pages("Pages occupied by compressor")
+    used = max(0, app + wired + compressed)
+    swap = sysctl("vm.swapusage")
+    def mb(k):
+        m = re.search(rf"{k} = ([\d.]+)M", swap)
+        return float(m.group(1)) * 1024 * 1024 if m else 0
+    level = {"1": "normal", "2": "warning", "4": "critical"}.get(sysctl("kern.memorystatus_vm_pressure_level"), "normal")
+    return {"total": total, "used": used, "app": app, "wired": wired, "compressed": compressed,
+            "swapUsed": mb("used"), "swapTotal": mb("total"), "pressure": level}
+
+def cpu_and_procs():
+    ncpu = int(sysctl("hw.ncpu") or 1)
+    rows = []
+    for line in sh("ps", "-axo", "pid=,rss=,%cpu=,etime=,comm=").splitlines():
+        parts = line.split(None, 4)
+        if len(parts) < 5: continue
+        pid, rss, pcpu, etime, comm = parts
+        try: rows.append({"pid": int(pid), "rss": int(rss) * 1024, "cpu": float(pcpu), "age": etime_secs(etime), "path": comm})
+        except ValueError: continue
+    busy = min(100.0, sum(r["cpu"] for r in rows) / ncpu)
+    return busy, ncpu, rows
+
+def etime_secs(e):
+    days, _, rest = e.rpartition("-")
+    bits = [int(x) for x in rest.split(":")]
+    while len(bits) < 3: bits.insert(0, 0)
+    return (int(days) if days else 0) * 86400 + bits[0] * 3600 + bits[1] * 60 + bits[2]
+
+def app_name(path):
+    # /Applications/Google Chrome.app/Contents/... → "Google Chrome"; a bare binary → its name.
+    m = re.search(r"/([^/]+)\.app/", path)
+    return m.group(1) if m else os.path.basename(path)
+
+def cwds(pids):
+    if not pids: return {}
+    out = sh("lsof", "-a", "-d", "cwd", "-Fn", "-p", ",".join(map(str, pids)))
+    found, pid = {}, None
+    for line in out.splitlines():
+        if line.startswith("p"): pid = int(line[1:])
+        elif line.startswith("n") and pid: found[pid] = line[1:]
+    return found
+
+def processes(rows, mine):
+    # Apps: every process of an .app summed under its name (Chrome's helpers count as Chrome).
+    claude = [r for r in rows if os.path.basename(r["path"]) == "claude"]
+    where = cwds([r["pid"] for r in claude])
+    out, apps = [], {}
+    for r in rows:
+        if r["pid"] == mine: continue
+        if os.path.basename(r["path"]) == "claude":
+            folder = os.path.basename(where.get(r["pid"], "") or "") or "?"
+            out.append({"kind": "claude", "name": f"Claude · {folder}", "pids": [r["pid"]], "rss": r["rss"], "cpu": r["cpu"], "age": r["age"]})
+            continue
+        name = app_name(r["path"])
+        a = apps.setdefault(name, {"kind": "app" if ".app/" in r["path"] else "proc", "name": name, "pids": [], "rss": 0, "cpu": 0.0, "age": 0})
+        a["pids"].append(r["pid"]); a["rss"] += r["rss"]; a["cpu"] += r["cpu"]; a["age"] = max(a["age"], r["age"])
+    out += apps.values()
+    out.sort(key=lambda p: -p["rss"])
+    return out[:20]
+
+def disk():
+    lines = sh("df", "-k", "/System/Volumes/Data").splitlines()
+    if len(lines) < 2: return None
+    f = lines[1].split()
+    return {"total": int(f[1]) * 1024, "used": int(f[2]) * 1024, "free": int(f[3]) * 1024}
+
+def battery():
+    out = sh("pmset", "-g", "batt")
+    m = re.search(r"(\d+)%;\s*([^;]+);", out)
+    if not m: return None
+    return {"pct": int(m.group(1)), "state": m.group(2).strip(), "ac": "AC Power" in out}
+
+def uptime():
+    m = re.search(r"sec = (\d+)", sysctl("kern.boottime"))
+    return int(time.time()) - int(m.group(1)) if m else None
+
+busy, ncpu, rows = cpu_and_procs()
+print(json.dumps({"at": int(time.time()), "memory": memory(), "cpu": {"busy": round(busy, 1), "cores": ncpu},
+                  "disk": disk(), "battery": battery(), "uptime": uptime(), "procs": processes(rows, os.getpid())}))

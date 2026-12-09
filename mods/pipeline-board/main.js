@@ -37,6 +37,7 @@ import { lookMethods } from "./point.js";
 import { codeTabMethods } from "./codetab.js";
 import { remoteMethods } from "./remote.js";
 import { liveMethods } from "./live.js";
+import { systemMethods } from "./system.js";
 import { Overview as TicketOverview } from "./ticket/overview.js";
 import { islandMethods, clock24 } from "./island.js";
 import { weatherMethods, weatherHex, weatherTint, weatherIsLight } from "./weather.js";
@@ -1297,7 +1298,7 @@ export default class PipelineBoard extends View {
     const scope = this.scopeOf(), page = this.pageOf();
     const names = this.hiveNames();
     const go = (sc, pg) => setShared("pipeline.goScope", { scope: sc, page: pg, at: Date.now() });
-    const here = names.includes(scope) || scope === "unsorted" ? "projects" : scope === "all" ? (page === "assistants" ? "assistants" : "tickets") : scope;
+    const here = names.includes(scope) || scope === "unsorted" ? "projects" : scope === "all" ? (page === "assistants" || page === "system" ? page : "tickets") : scope;
     // The rail's hover panel lists the place whose icon the pointer is on ("pipeline.peekPlace").
     // (Shutting, it keeps the list it had while it slides away.)
     const place = props()?.part !== "peek" ? here : peeking() || !this.peekLast ? (this.peekLast = shared("pipeline.peekPlace") ?? here) : this.peekLast;
@@ -1314,6 +1315,8 @@ export default class PipelineBoard extends View {
       ["agents", "Chats", "pipeline-board/icons/chat", agents.length, waitingAgents > 0, () => { setShared("pipeline.sessSel", null); go("agents", "running"); }],
       // Assistants: scheduled helpers (the standup draft); a dot while today's draft is waiting.
       ["assistants", "Assistants", "pipeline-board/icons/bot", sd.standupNew ? 1 : 0, Boolean(sd.standupNew), () => go("all", "assistants")],
+      // System: the Mac's memory, CPU, disk and battery, and what's using them (system.js).
+      ["system", "System", "workspace-chrome/monitor", 0, false, () => go("all", "system")],
     ];
     // Dylan's order (dragged in the nav; shared, so it's saved and the rail follows). Places it doesn't
     // name yet keep their default spot after the ones it does.
@@ -1334,18 +1337,23 @@ export default class PipelineBoard extends View {
     // Dragging a place: a press on its heading (or rail icon) arms it; moving 5px picks it up, and the
     // place under the pointer shows a line where it will land; letting go there moves it.
     const drag = this.navDrag;
-    const grab = (key) => (el) => el.on_mouse_down("left", (e) => { this.navDrag = { key, y0: e.position.y, moving: false, over: null, after: false }; });
-    const dropZone = (key) => (el) => el.on_mouse_move((e, cx) => {
+    const grab = (key) => (el) => el.on_mouse_down("left", (e) => { this.navDrag = { key, x0: e.position.x, y0: e.position.y, moving: false, over: null, after: false }; });
+    // { horizontal: true } for a row (the icon header): before/after and the 5px pick-up go by x, not y.
+    const dropZone = (key, { horizontal = false } = {}) => (el) => el.on_mouse_move((e, cx) => {
       const d = this.navDrag;
       if (!d) return;
-      if (!d.moving && Math.abs(e.position.y - d.y0) < 5) return;
-      const after = (e.local_position?.y ?? 0) > (e.bounds?.height ?? 0) / 2;
+      if (!d.moving && Math.abs(horizontal ? e.position.x - (d.x0 ?? e.position.x) : e.position.y - d.y0) < 5) return;
+      const after = horizontal ? (e.local_position?.x ?? 0) > (e.bounds?.width ?? 0) / 2
+        : (e.local_position?.y ?? 0) > (e.bounds?.height ?? 0) / 2;
       if (d.moving && d.over === key && d.after === after) return;
       d.moving = true; d.over = key; d.after = after;
       cx.notify();
     });
     const dropLine = (key, after) => (drag?.moving && drag.over === key && drag.after === after && drag.key !== key
       ? div().h(2).mx(6).rounded_full().bg(tintOf(drag.key)) : null);
+    // The same, for a row: a short upright line at the icon's left or right edge (absolute, so the row doesn't shift).
+    const dropBar = (key, after) => (drag?.moving && drag.over === key && drag.after === after && drag.key !== key
+      ? div().absolute().top(6).w(2).h(24).rounded_full().bg(tintOf(drag.key)).when(after, (el) => el.right(-2)).when(!after, (el) => el.left(-2)) : null);
     const endDrag = (cx) => {
       const d = this.navDrag;
       this.navDrag = null;
@@ -1389,6 +1397,7 @@ export default class PipelineBoard extends View {
       // PRs: just the place; the PRs page has the lists (Created / To review).
       prs: () => [],
       assistants: () => [],
+      system: () => [],
       // Projects: just the place; its page lists every project.
       projects: () => [],
       // Chats: just the place; the Chats page lists them (no list in the nav or the rail's hover menu).
@@ -1446,9 +1455,9 @@ export default class PipelineBoard extends View {
     const railIcon = (key, icon, n, alert, onClick) => div().id(`nav-${key}`).size(46).relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
       // On an icon, the hover panel lists that place; on the rail between icons, the place you're on.
       // (Assistants has no list: hovering it shuts the hover panel rather than opening an empty one.)
-      .when(key === "assistants", (el) => el.tooltip("Assistants"))
+      .when(key === "assistants" || key === "system", (el) => el.tooltip(key === "system" ? "System" : "Assistants"))
       .on_hover((h, cx) => {
-        if (h && key === "assistants") { this.iconOver = null; run("layout.peek_close"); return; }
+        if (h && (key === "assistants" || key === "system")) { this.iconOver = null; run("layout.peek_close"); return; }
         if (h) { this.iconOver = key; if (shared("pipeline.peekPlace") !== key) setShared("pipeline.peekPlace", key); return; }
         if (this.iconOver === key) this.iconOver = null;
         this.iconT = cx.timer.after(60, () => { if (!this.iconOver && this.railOver && shared("pipeline.peekPlace") != null) setShared("pipeline.peekPlace", null); });
@@ -1537,16 +1546,22 @@ export default class PipelineBoard extends View {
     if (this.navIcons()) {
       const peek = peeking();
       if (props()?.part === "sidebar" && shared("pipeline.navWide") !== true) setShared("pipeline.navWide", true);
+      // Drag an icon along the row to reorder the places (as in the list nav and the rail).
       const head = h_flex().id("nav-icons").flex_none().px(6).pb(8).gap(2).items_center().flex_wrap()
+        .on_mouse_up("left", (_e, cx) => endDrag(cx)).on_hover((h, cx) => { if (!h && this.navDrag) { this.navDrag = null; cx.notify(); } })
         .children(PLACES.map(([key, label, icon, n, alert, onClick]) => {
           const on = place === key;
           return div().id(`navi-${key}`).size(36).relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer().tooltip(label)
+            .when(true, grab(key)).when(true, dropZone(key, { horizontal: true }))
+            .when(drag?.moving && drag.key === key, (el) => el.opacity(0.5))
             .when(on, (el) => el.bg(tintOf(key) + "1f").child(wavyOutline(36, 36, tintOf(key) + "d9", { r: 8, inset: 1.5, amp: 1, period: 9 })))
             .when(!on, (el) => el.hover((st) => st.bg(O.fg + "12")))
-            .on_click((_e, cx) => { onClick(); cx.notify(); })
+            .on_click((_e, cx) => { if (dragging()) return; onClick(); cx.notify(); })
             .child(svg(`mods/${icon}.svg`).size(17).text_color(on ? tintOf(key) : O.fg + "b3"))
             // Only Needs you carries a dot (something's waiting on you); the other places' counts are on their lists.
-            .when(key === "needs" && n > 0, (el) => el.child(div().absolute().top(3).right(3).child(ui.dot(O.needs, 6))));
+            .when(key === "needs" && n > 0, (el) => el.child(div().absolute().top(3).right(3).child(ui.dot(O.needs, 6))))
+            .when(Boolean(dropBar(key, false)), (el) => el.child(dropBar(key, false)))
+            .when(Boolean(dropBar(key, true)), (el) => el.child(dropBar(key, true)));
         }))
         .child(div().flex_1())
         // Hovered open: a pin keeps it open (the nav at its full width).
@@ -1574,7 +1589,10 @@ export default class PipelineBoard extends View {
           .when(peek, (el) => el.on_mouse_up("left", (_e, cx) => { this.peekT = cx.timer.after(120, () => run("layout.peek_close")); })))
         // The Live area (the focus timer), at the bottom.
         // (Not in the rail's hover panel: the rail has its own clock.)
-        .when(props()?.part !== "peek", (el) => el.child(v_flex().flex_none().px(4).pb(10).gap(4).child(this.liveArea()).child(settingsRow)));
+        .when(props()?.part !== "peek", (el) => el.child(v_flex().flex_none().px(4).pb(10).gap(4)
+          // A line over the bottom section (the timer and Settings), apart from the list above.
+          .child(div().flex_none().h(1).mx(4).mb(4).bg(O.border))
+          .child(this.liveArea()).child(settingsRow)));
     }
     if (props()?.part === "sidebar" && shared("pipeline.navWide") !== false) setShared("pipeline.navWide", false);
     return v_flex().id("nav").size_full().min_w(220).pl(8).pr(4).pt(10).pb(10).gap(2).overflow_y_scrollbar().text_color(O.fg)
@@ -1917,7 +1935,7 @@ export default class PipelineBoard extends View {
     }
     const proj = this.hiveNames().includes(scope);
     // Pages under All besides its listed ones: Assistants (its own place in the nav) and the bots dashboard.
-    const extras = proj ? PROJECT_PAGES.map(([k]) => k) : scope === "all" ? [...ALL_PAGES.map(([k]) => k), "assistants", "bots"] : [];
+    const extras = proj ? PROJECT_PAGES.map(([k]) => k) : scope === "all" ? [...ALL_PAGES.map(([k]) => k), "assistants", "bots", "system"] : [];
     if (page !== "needs" && page !== "board" && !extras.includes(page)) page = "board";
     this.islandMenu = null;
     // (A project's "waiting on you": the Needs you dropdown, not the old page.)
@@ -3184,7 +3202,7 @@ export default class PipelineBoard extends View {
     // (Needs you is a dropdown now, not a page: a stale "needs" / "inbox" view, or anything unknown, is the board.
     // The dropdown's own pane copy still draws it.)
     if (props()?.part === "pane" && (v === "needs" || v === "inbox")) return v;
-    if (["settings", "projects", "reviews", "board", "bots", "assistants", "unsorted"].includes(v) || (names ?? this.hiveNames()).includes(v)) return v;
+    if (["settings", "projects", "reviews", "board", "bots", "assistants", "system", "unsorted"].includes(v) || (names ?? this.hiveNames()).includes(v)) return v;
     return "board";
   }
 
@@ -3537,7 +3555,7 @@ export default class PipelineBoard extends View {
   backdropOf(board) {
     // Each place's colour is fixed now (accents only: the window has one background), so an old saved
     // pick doesn't recolour it. My issues is blue.
-    const PLACE = { board: "ocean", assistants: "sunset", needs: "rose", prs: "plum", projects: "grass", agents: "lime" };
+    const PLACE = { board: "ocean", assistants: "sunset", needs: "rose", prs: "plum", projects: "grass", agents: "lime", system: "slate" };
     if (PLACE[board]) return PLACE[board];
     try { const saved = localStorage.getItem(`backdrop:${board}`); if (saved && BACKDROPS.includes(saved)) return saved; } catch {}
     let h = 0;
@@ -3624,6 +3642,7 @@ export default class PipelineBoard extends View {
     // (With the icon header, the open sidebar has the list: the centre shows just the open one.)
     if (view === "bots") return v_flex().flex_1().min_h(0).child(sessionsPage(this, this.renderCx, { mode: this.listOffPage() ? "detail" : "both" }));
     if (view === "assistants") return this.assistantsView();
+    if (view === "system") return this.systemView();
     if (this.hiveNames().includes(view)) return this.projectView(t, view, cards);
     if (view === "needs") return this.needsPage(t, mine, hiveNeeds);
     // Needs you, in its scope: everything (All), one project's, or tickets with no project.
@@ -5396,4 +5415,4 @@ export default class PipelineBoard extends View {
 }
 
 // Pages and pieces kept in their own files, as methods on the board.
-Object.assign(PipelineBoard.prototype, assistantsMethods, projectsMethods, needsPageMethods, topbarMethods, rightTabsMethods, allTicketsMethods, panelCtlMethods, lookMethods, codeTabMethods, remoteMethods, liveMethods, islandMethods, weatherMethods);
+Object.assign(PipelineBoard.prototype, assistantsMethods, projectsMethods, needsPageMethods, topbarMethods, rightTabsMethods, allTicketsMethods, panelCtlMethods, lookMethods, codeTabMethods, remoteMethods, liveMethods, islandMethods, weatherMethods, systemMethods);

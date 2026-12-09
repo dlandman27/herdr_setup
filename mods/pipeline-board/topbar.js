@@ -43,16 +43,16 @@ export const topbarMethods = {
     const ICON = { needs: "pr-review/icons/status-review", prs: "pr-review/icons/pr", projects: "pr-review/icons/project", agents: "pipeline-board/icons/chat",
       settings: "workspace-chrome/settings" };
     const proj = this.hiveNames().includes(scope);
-    const title = scope === "all" && page === "assistants" ? "Assistants" : scope === "all" && page === "bots" ? "Agents"
+    const title = scope === "all" && page === "assistants" ? "Assistants" : scope === "all" && page === "system" ? "System" : scope === "all" && page === "bots" ? "Agents"
       : proj && page !== "overview" && page !== "board" ? `${this.scopeName(scope)} · ${(PROJECT_PAGES.find(([k]) => k === page) ?? [0, page])[1]}` : this.scopeName(scope);
-    const icon = scope === "all" ? (page === "assistants" || page === "bots" ? "pipeline-board/icons/bot" : "pipeline-board/icons/ticket") : ICON[scope] ?? "pr-review/icons/project";
+    const icon = scope === "all" ? (page === "system" ? "workspace-chrome/monitor" : page === "assistants" || page === "bots" ? "pipeline-board/icons/bot" : "pipeline-board/icons/ticket") : ICON[scope] ?? "pr-review/icons/project";
     return { key: `place:${scope}:${page}`, kind: "place", title, icon, open: { place: { scope, page } } };
   },
 
   // A recent entry's colour: its place's tint, as the nav uses (a chat → Chats, a ticket → My issues, a PR → Reviews).
   recentTint(e) {
     const o = e.open ?? {};
-    const key = o.place ? (o.place.scope === "all" ? (o.place.page === "assistants" ? "assistants" : "board") : o.place.scope)
+    const key = o.place ? (o.place.scope === "all" ? (o.place.page === "assistants" || o.place.page === "system" ? o.place.page : "board") : o.place.scope)
       : o.ticket ? "board" : o.pr ? "prs" : "agents";
     return key === "settings" ? O.fg : BACKDROP_TINT[this.backdropOf(key)] ?? O.fg;
   },
