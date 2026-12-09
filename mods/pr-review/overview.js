@@ -578,7 +578,7 @@ export class Overview {
         .child(svg(`mods/pr-review/icons/${this.statusIcon(issue?.state)}.svg`).size(20).text_color(issue?.state?.color ?? t.muted));
     const tab = this.tab ?? "overview";
     const meta = [issue?.project?.name?.split(":")[0], issue?.projectMilestone?.name?.split(":")[0], where].filter(Boolean);
-    if (p.page) return [v_flex().id("head").flex_none().pl(32).pr(24).pt(28).pb(14)
+    if (p.page) return [v_flex().id("head").flex_none().pt(28).pb(14)
       .child(div().max_w(860).text_size(26).font_semibold().line_height(1.25).text_color(O.fg).child(issue?.title ?? k?.title ?? p.title ?? ""))];
     return [
       v_flex().id("head").flex_none().px(24).pt(20).pb(12).gap(14)
@@ -746,11 +746,12 @@ export class Overview {
         .child(v_flex().px(16).py(12).gap(14).children([...main.slice(0, n),
           v_flex().p(16).gap(20).rounded(R.lg).bg(N[900]).border(1).border_color(O.cardEdge).children(this.sidebar(t)), ...main.slice(n)])));
     }
+    // As a page, the title goes in the main column, which is centred (Linear's issue page).
     return root
-      .children(this.header(t))
+      .children(this.props.page ? [] : this.header(t))
       .child(h_flex().flex_1().min_h(0)
         .child(v_flex().id("ticket-main").flex_1().min_w(0).h_full().overflow_y_scrollbar().pl(20).pr(10).pt(4).pb(20).gap(14)
-          .when(Boolean(this.props.page), (el) => el.pl(32).pr(24).gap(10).child(v_flex().w_full().max_w(860).gap(10).children(this.main(t))))
+          .when(Boolean(this.props.page), (el) => el.px(32).gap(10).child(v_flex().w_full().max_w(860).mx_auto().gap(10).children(this.header(t)).children(this.main(t))))
           .when(!this.props.page, (el) => el.children(this.main(t))))
         // The sidebar: one rounded card beside the main column, as the PR page and Overview draw theirs.
         .child(v_flex().id("ticket-side").w(320).flex_none().h_full().pl(10).pr(20).pt(4).pb(20)
