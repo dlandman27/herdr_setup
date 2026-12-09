@@ -1788,6 +1788,14 @@ export default class PipelineBoard extends View {
     const sess = this.sessionOf(a);
     const title = `${NAME(a)} · ${a.ticket ?? (a.project ?? "").split(":")[0] ?? JOB(a.role)}`;
     const as = sess?.id ? { ...a, addr, key: `sess-${sess.id}`, session: sess.id, who: title, cwd: sess.cwd } : { ...a, addr };
+    // A project's bot (its queen, a builder…): you stay on the project (its page as it was, or its
+    // Agents) and the bot's chat opens in the right panel, never off on Chats.
+    const live = Boolean(addr && liveBots().has(addr));
+    if (a.project && this.hiveNames().includes(a.project) && (sess?.id || live)) {
+      if (sess?.id && live) bindTerm(sess.id, addr);
+      if (this.scopeOf() !== a.project) this.go(a.project, "agents");
+      return this.openSide("right", sess?.id ? { kind: "session", id: sess.id, title } : { kind: "chat", agent: as });
+    }
     // With a session: its conversation on Agents, like any other session (the box talks to its terminal
     // while it runs).
     if (sess?.id) {
@@ -2189,7 +2197,8 @@ export default class PipelineBoard extends View {
     const plan = this.plans[name];
     return plan?.lead ? { addr: plan.lead, role: "queen", robot: null, queen: plan.queen ?? null, project: name, ticket: null, who: plan.queen ?? "Queen" } : null;
   }
-  popQueen(name) { const a = this.queenAgent(name); if (a) this.popChat(a); }
+  // A queen's chat opens on her project: the project's page in the middle, her chat in the right panel.
+  popQueen(name) { const a = this.queenAgent(name); if (!a) return; if (this.scopeOf() !== name) this.go(name, "overview"); this.popChat(a); }
 
   // A chat as a small window over the bottom right (above the queen button): a header with the face,
   // Full screen, Terminal and close, then Miguel's chat view on the session. Drag it anywhere; each
@@ -4186,8 +4195,10 @@ export default class PipelineBoard extends View {
   openQueen(name, cx, lead = null, queen = null) {
     const plan = this.plans[name] ?? (lead ? { lead, queen } : null);
     if (!plan?.lead || this.queenState(plan) === "idle") return this.startQueen(name);
-    // (Was a tab in the terminal dashboard with her panel beside it: now her chat in the right panel.)
+    // (Was a tab in the terminal dashboard with her panel beside it: now her chat in the right panel,
+    // over her project's page.)
     const qa = this.queenAgent?.(name);
+    if (this.hiveNames().includes(name) && this.scopeOf() !== name) this.go(name, "overview");
     return this.popChat(qa ?? { key: `queen-${name}`, addr: plan.lead, role: "queen", project: name, queen: plan.queen ?? queen, who: plan.queen ?? queen ?? "Queen" });
     showDash();
     const space = spaces().find((x) => x.active);
