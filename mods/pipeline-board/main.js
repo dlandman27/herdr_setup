@@ -1430,7 +1430,8 @@ export default class PipelineBoard extends View {
             .hover((st) => st.bg(O.fg + "1f")).tooltip(open ? "Hide its pages" : "Show its pages")
             .on_click((_e, cx) => { cx.stop_propagation(); const set = on ? this.projShut : this.projOpen; if (set.has(n)) set.delete(n); else set.add(n); cx.notify(); })
             .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(12).text_color(O.fg + "80"));
-          const head = sub(`np-${slug}`, n.split(":")[0], false, () => { this.projShut.delete(n); go(n, "overview"); }, chev, this.scopeCircle(16, n));
+          // Its name as in Linear (whole), and Linear's icon in Linear's colour when it has one.
+          const head = sub(`np-${slug}`, n, false, () => { this.projShut.delete(n); go(n, "overview"); }, chev, this.linearMark(n, 16) ?? this.scopeCircle(16, n)).tooltip(n);
           if (!open) return [head];
           return [head, ...[["overview", "Overview"], ["board", "Board"], ["agents", "Agents"], ["prs", "PRs"], ["releases", "Releases"]].map(([k, l]) =>
             sub(`np-${slug}-${k}`, l, on && ((shared("pipeline.projTabs") ?? {})[n] ?? "overview") === k, () => go(n, k), null, ico(PAGE_ICONS[k] ?? "pr-review/icons/project")).pl(46))];
@@ -3360,6 +3361,18 @@ export default class PipelineBoard extends View {
             : li?.icon ? el.child(svg("mods/pr-review/icons/project.svg").size(glyph).text_color("#ffffff"))
             : el.child([...scope][0].toUpperCase());
         }));
+  }
+
+  // A project's mark as Linear draws it in its sidebar: its icon (as emoji; Linear's own artwork isn't
+  // published) or, for one we can't match, the project glyph, in the project's colour. Null when Linear
+  // has neither for it (then Hive's own circle).
+  linearMark(name, size) {
+    const li = this.linearIcon(name);
+    if (!li?.icon && !li?.color) return null;
+    const emoji = linearEmoji(li.icon);
+    return div().size(size).flex_none().flex().items_center().justify_center()
+      .child(emoji ? div().text_size(Math.round(size * 0.85)).line_height(1).child(emoji)
+        : svg("mods/pr-review/icons/project.svg").size(size - 2).text_color(li.color ?? O.mutedFg));
   }
 
   // A project's icon and colour in Linear ({ icon, color } or null), for its circle. Every project's
