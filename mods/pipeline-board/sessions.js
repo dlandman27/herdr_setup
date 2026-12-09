@@ -723,7 +723,8 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
   const all = [...read, ...view.sentPending[id].map((p) => ({ role: "user", text: p.text, at: new Date(p.sentAt).toISOString(), images: p.images, pending: true }))];
   // The latest 80 messages (Load earlier adds 80 more); runs of tool calls fold into one line.
   view.trShow ??= {};
-  const shown = view.trShow[id] ?? 80;
+  // The last 30 to start (each a message drawn every redraw: 80 ran past Herdr's time for one); ↑ Load earlier adds more.
+  const shown = view.trShow[id] ?? 30;
   const msgs = all.slice(-shown);
   const items = [];
   // Thinking isn't a message: it joins the run of tool calls next to it (its time on the chip, a line
