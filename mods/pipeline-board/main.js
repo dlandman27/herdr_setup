@@ -3765,12 +3765,15 @@ export default class PipelineBoard extends View {
       .children([[0, "Idea"], [1, "PRD"], [2, "Tech plan"], [3, "Breakdown"]].map(([i]) => this.stepDetail(t, plan, i, { 1: plan.docs?.prd, 2: plan.docs?.tech, 3: plan.docs?.breakdown }, false)))
       // The breakdown's tickets, by milestone (once a view on the Board page).
       .child(ui.card("ptickets").p(16).gap(8).child(ui.label("TICKETS")).child(this.ticketsByMilestone(plan)));
-    // The Overview carries the page tabs inside its own panel (Linear's project header).
-    else return this.overview(t, name, plan, state, cards,
-      h_flex().flex_none().h(44).px(12).items_center().border_b(1).border_color(O.border)
-        .child(div().id("proj-pages-in").w_full().min_w(0).overflow_x_scroll()
-          .child(ui.tabs(`proj-pages-${projectSlug(name)}`, pages, "overview", (k, cx) => { this.go(name, k); cx.notify(); }).flex_none())));
-    return v_flex().flex_1().min_h(0).child(head).child(body);
+    // Every page but the Board is one full-height panel with the page tabs along its top, as the
+    // Overview is (Linear's project header).
+    const tabsBar = h_flex().flex_none().h(44).px(12).items_center().border_b(1).border_color(O.border)
+      .child(div().id("proj-pages-in").w_full().min_w(0).overflow_x_scroll()
+        .child(ui.tabs(`proj-pages-${projectSlug(name)}`, pages, body ? tab : "overview", (k, cx) => { this.go(name, k); cx.notify(); }).flex_none()));
+    if (!body) return this.overview(t, name, plan, state, cards, tabsBar);
+    return div().flex_1().min_h(0).flex().flex_col().px(12).py(4)
+      .child(v_flex().id(`pp-panel-${tab}`).flex_1().min_h(0).w_full().rounded(R.box).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_hidden()
+        .child(tabsBar).child(body));
   }
 
   // The Agents page's type filter: "" (all) or a role; remembered. The types offered are the jobs of
