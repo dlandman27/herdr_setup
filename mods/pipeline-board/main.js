@@ -2555,7 +2555,8 @@ export default class PipelineBoard extends View {
     const now = shared("pipeline.ticketOpen");
     const from = now?.from ?? this.currentView();
     const prev = now && now.ticket?.id !== t.id ? now : now?.prev ?? null;
-    setShared("pipeline.ticketOpen", { ticket: t, overview, at: Date.now(), from, prev: this.trimStack(prev) });
+    const fromTab = now?.fromTab ?? (this.hiveNames().includes(from) ? this.projTab?.[from] ?? "overview" : null);
+    setShared("pipeline.ticketOpen", { ticket: t, overview, at: Date.now(), from, fromTab, prev: this.trimStack(prev) });
     if (from === "board" && this.tab !== "board") this.pickTab("board"); else showBoard(); // (the page, not a chat, in the centre)
     return Promise.resolve();
     setShared("pipeline.center", { kind: "ticket", ticket: t });
@@ -2611,7 +2612,7 @@ export default class PipelineBoard extends View {
     const ready = this.ticketEntFor === to.at && this.ticketEnt;
     return v_flex().flex_1().min_h(0).px(12).pt(4).pb(12)
       .child(v_flex().id("ticket-page").flex_1().min_h(0).rounded(R.box).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_hidden()
-        .child(div().flex_none().h(48).border_b(1).border_color(O.border)
+        .child(div().flex_none().h(44).border_b(1).border_color(O.border)
           .child(this.ticketBar({ ...to.ticket, hasSession: to.overview?.hasSession, hasDiff: to.overview?.hasDiff }, true)))
         .child(ready ? div().flex_1().min_h(0).child(this.ticketEnt.render(theme()))
           : div().px(16).py(14).text_size(T.sm).text_color(O.mutedFg).child("Opening…")));
@@ -2624,6 +2625,22 @@ export default class PipelineBoard extends View {
   ticketBack() {
     const now = shared("pipeline.ticketOpen");
     setShared("pipeline.ticketOpen", now?.prev ? { ...now.prev, at: Date.now() } : null);
+  }
+
+  // The breadcrumb that stands in for a project's page tabs once something is open on top (a ticket, a
+  // PR): Project › Page › what's open. Each earlier part is a chip that goes back to it.
+  // parts: [[label, go?]…], the last is what's open (not a link).
+  crumbParts(parts) {
+    const out = [];
+    parts.forEach(([label, go], i) => {
+      if (i) out.push(svg("mods/workspace-chrome/chevron-right.svg").size(13).flex_none().text_color(O.passive));
+      const last = i === parts.length - 1;
+      out.push(last ? div().flex_1().min_w(0).truncate().text_size(T.base).font_semibold().text_color(O.fg).child(label)
+        : this.pageItem(`crumb-${i}`, go, div().id(`crumb-${i}`).h(28).px(10).flex_none().rounded_full().flex().items_center().cursor_pointer()
+          .text_size(T.sm).font_medium().text_color(O.mutedFg).hover((st) => st.bg(O.fg + "14").text_color(O.fg))
+          .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); go(cx); cx.notify(); }).child(label)));
+    });
+    return out;
   }
 
   // The bar over a ticket in the main panel.
@@ -2639,14 +2656,19 @@ export default class PipelineBoard extends View {
     return h_flex().id("ticket-head").size_full().pl(10).pr(8).gap(10).items_center().rounded_t(18).font_family(SANS).text_color(O.fg)
       // (Straight back to the page: back() would shut the right panel first.)
       .child(btn("tb-back", "mods/workspace-chrome/chevron-left.svg", "Back", () => (shared("pipeline.ticketOpen") ? this.ticketBack() : showBoard())))
-      // Linear's breadcrumb: where it was opened (the project, or My issues) › ID title. The first part
-      // goes straight back to that page.
-      .when(crumb, (el) => el.child(div().id("tb-crumb").flex_none().text_size(T.base).text_color(O.mutedFg).cursor_pointer().hover((st) => st.text_color(O.fg))
-        .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); setShared("pipeline.ticketOpen", null); cx.notify(); })
-        .child(((f) => (f && f !== "board" && this.hiveNames().includes(f) ? f : f === "reviews" ? "Reviews" : f === "projects" ? "Projects" : "My issues"))(shared("pipeline.ticketOpen")?.from)))
-        .child(svg("mods/workspace-chrome/chevron-right.svg").size(13).flex_none().text_color(O.passive)))
-      .child(div().flex_none().font_family(MONO).text_size(T.sm).text_color(crumb ? O.fg : O.mutedFg).child(t.id))
-      .child(div().flex_1().min_w(0).overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(T.base).font_semibold().child(t.title || ""))
+      // The breadcrumb, where it was opened: Project › Board › ID title (or My issues › ID title).
+      .when(crumb, (el) => el.children((() => {
+        const to = shared("pipeline.ticketOpen") ?? {}, f = to.from;
+        const shut = () => setShared("pipeline.ticketOpen", null);
+        const here = `${t.id}  ${t.title || ""}`;
+        if (f && this.hiveNames().includes(f)) {
+          const pg = to.fromTab ?? "overview";
+          return this.crumbParts([[f, () => { shut(); this.go(f, "overview"); }], [{ overview: "Overview", board: "Board", agents: "Agents", prs: "PRs", releases: "Releases" }[pg] ?? "Overview", () => { shut(); this.go(f, pg); }], [here]]);
+        }
+        return this.crumbParts([[f === "reviews" ? "Reviews" : f === "projects" ? "Projects" : "My issues", shut], [here]]);
+      })()))
+      .when(!crumb, (el) => el.child(div().flex_none().font_family(MONO).text_size(T.sm).text_color(O.mutedFg).child(t.id))
+        .child(div().flex_1().min_w(0).overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(T.base).font_semibold().child(t.title || "")))
       .when(Boolean(t.hasSession), (el) => el.child(pill("tb-sess", "Session", () => setShared("pipeline.openTicket", { id: t.id, session: true }))))
       .when(Boolean(t.hasDiff), (el) => el.child(pill("tb-diff", "Changes", () => setShared("pipeline.openTicket", { id: t.id, diff: true }))))
       .when(Boolean(t.url), (el) => el.child(pill("tb-linear", "Open in Linear", () => openLink(t.url))))
@@ -3891,9 +3913,22 @@ export default class PipelineBoard extends View {
     else if (tab === "tickets") body = v_flex().flex_1().min_h(0).px(20).py(16).overflow_y_scrollbar().child(ui.card("ptickets").p(16).child(this.ticketsByMilestone(plan)));
     // Every page but the Board is one full-height panel with the page tabs along its top, as the
     // Overview is (Linear's project header).
-    const tabsBar = h_flex().flex_none().h(44).px(12).items_center().border_b(1).border_color(O.border)
+    let tabsBar = h_flex().flex_none().h(44).px(12).items_center().border_b(1).border_color(O.border)
       .child(div().id("proj-pages-in").w_full().min_w(0).overflow_x_scroll()
         .child(ui.tabs(`proj-pages-${projectSlug(name)}`, pages, body ? tab : "overview", (k, cx) => { this.go(name, k); cx.notify(); }).flex_none()));
+    // A PR open on the PRs page: the tabs give way to a breadcrumb (Project › PRs › #123 title).
+    const prOpen = tab === "prs" && this.projPrSel?.[name];
+    if (prOpen) {
+      const r = this.prsOf(name, cards).find((x) => x.pr.url === prOpen);
+      const back = () => { delete this.projPrSel[name]; };
+      tabsBar = h_flex().flex_none().h(44).pl(10).pr(12).gap(6).items_center().border_b(1).border_color(O.border)
+        .child(this.pageItem("tb-back", back, div().id("ppr-back").size(28).flex_none().rounded_full().flex().items_center().justify_center()
+          .cursor_pointer().hover((st) => st.bg(O.fg + "14")).tooltip("Back to the PRs")
+          .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); back(); cx.notify(); })
+          .child(svg("mods/workspace-chrome/chevron-left.svg").size(15).text_color(O.fg + "b3"))))
+        .children(this.crumbParts([[name, () => { back(); this.go(name, "overview"); }], ["PRs", back],
+          [`${prLabel(prOpen)}  ${r?.gh?.title ?? r?.c?.title ?? ""}`]]));
+    }
     if (!body) return this.overview(t, name, plan, state, cards, tabsBar);
     return div().flex_1().min_h(0).flex().flex_col().px(12).py(4)
       .child(v_flex().id(`pp-panel-${tab}`).flex_1().min_h(0).w_full().rounded(R.box).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_hidden()
@@ -4429,10 +4464,8 @@ export default class PipelineBoard extends View {
     const sel = (this.projPrSel ??= {})[name];
     if (sel) {
       const r = rows.find((x) => x.pr.url === sel), m = /github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/i.exec(sel);
-      const back = (cx2) => { delete this.projPrSel[name]; cx2?.notify?.(); };
+      // (The page's breadcrumb, over it, goes back: projectView.)
       return v_flex().flex_1().min_h(0)
-        .child(h_flex().flex_none().h(40).px(10).items_center().border_b(1).border_color(O.border)
-          .child(ui.button("ppr-back", "← All PRs", { variant: "ghost", size: "xs", onClick: back })))
         .child(prPanel(this, cx, { url: sel, repo: m?.[1], number: Number(m?.[2]), title: r?.gh?.title ?? r?.c?.title }));
     }
     const stale = rows.filter((r) => !r.gh || Date.now() - r.gh.at > 600000).map((r) => r.pr.url);
