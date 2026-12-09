@@ -562,6 +562,10 @@ export default class PipelineBoard extends View {
     this.plans = {}; // project name -> `pipe project` plan
     this.planErrors = {};
     this.queenStarted = new Set();
+    // The right panel's light pages (New tab, Calendar, a PR, a shown doc, code) draw from what the board
+    // shares: they skip the board's chores (Linear every minute, the plans, health, the ticket watcher…),
+    // which each copy ran, each step redrawing it.
+    if (["newtab", "calendar", "pr", "show", "code"].includes(props()?.part)) return;
     this.reload(cx);
     // pipe is a node script: make sure Herdr's environment can run it before Start relies on it.
     cx.spawn(async (cx) => {
@@ -576,7 +580,12 @@ export default class PipelineBoard extends View {
     // health.json drives the light in the header. launchd can run it too, independent of Herdr.
     const checkHealth = (cx) => cx.spawn(async (cx) => {
       if (this.owner) await exec(`${ROOT}/bin/guard`, []).catch(() => null);
-      try { this.health = JSON.parse(await fs.readFile(`${ROOT}/health.json`, "utf8")); } catch { this.health = null; }
+      let raw = null;
+      try { raw = await fs.readFile(`${ROOT}/health.json`, "utf8"); } catch {}
+      // (Only a change redraws: it's read every 20s by every copy.)
+      if (raw === this.healthRaw) return;
+      this.healthRaw = raw;
+      try { this.health = JSON.parse(raw); } catch { this.health = null; }
       cx.notify();
     });
     checkHealth(cx);
@@ -780,7 +789,18 @@ export default class PipelineBoard extends View {
 
   // Ledger tickets and Linear issues as one list of cards, each placed in a column.
   cards() {
+    // Kept a second while the tickets, Linear and stages are the same (it's asked for several times a
+    // redraw, by several copies); bots' statuses show within the second.
+    const m = this.cardsMemo;
+    if (m && m.tickets === this.tickets && m.linear === this.linear && m.stages === this.stages && Date.now() - m.at < 1000) return m.cards;
+    const out = this.cardsBuild();
+    this.cardsMemo = { tickets: this.tickets, linear: this.linear, stages: this.stages, at: Date.now(), cards: out };
+    return out;
+  }
+
+  cardsBuild() {
     const { stages } = this.stages;
+    const stagePhase = Object.fromEntries(Object.entries(stages ?? {}).map(([k, v]) => [k, v.phase]));
     const linear = new Map((this.linear?.issues ?? []).map((i) => [i.identifier, i]));
     const live = liveBots();
     // Herdr's own status per session: a bot in "error" (e.g. its reply died on an API error) or
@@ -791,7 +811,6 @@ export default class PipelineBoard extends View {
       // Paused, blocked and waiting-game (alpha or beta QA) keep the column of the last real stage.
       const phase = st.phase ?? [...(t.history ?? [])].reverse().map((h) => stages[h.stage]?.phase).find(Boolean) ?? "build";
       // Sent back to rework after alpha or later: stays in the furthest column it reached.
-      const stagePhase = Object.fromEntries(Object.entries(stages).map(([k, v]) => [k, v.phase]));
       const again = st.phase === "build" ? ledgerPhase(t, stagePhase) : { phase, rework: false };
       const since = [...(t.history ?? [])].reverse().find((h) => h.stage === t.stage)?.at ?? t.updated;
       const agents = Object.values(t.agents ?? {});
@@ -2952,7 +2971,8 @@ export default class PipelineBoard extends View {
     const live = (shared("pipeline.side")?.agents ?? []).find((x) => x.addr === a?.addr) ?? a;
     if (live?.status !== "working") return quiet ? null : div().w(w).h(1).mt(3).rounded_full().bg(O.border);
     return div().relative().w(w).h(6).overflow_hidden()
-      .child(svg("mods/pipeline-board/hive/squiggle-h.svg").absolute().top(-1).w(3000).h(8).text_color(color).loop("left", { from: -12, to: 0, period: 900 }));
+      // (Still: a loop per working bot woke the whole sidebar 30 times a second.)
+      .child(svg("mods/pipeline-board/hive/squiggle-h.svg").absolute().top(-1).w(3000).h(8).text_color(color));
   }
 
   // The Agents panel: Running (waiting on you, working, idle) then History (ended, newest first). A
@@ -5354,7 +5374,7 @@ export default class PipelineBoard extends View {
         const o = this.cardSz[c.id];
         if (!o || Math.abs(o.w - size.width) > 0.5 || Math.abs(o.h - size.height) > 0.5) { this.cardSz[c.id] = { w: size.width, h: size.height }; cx.notify(); }
       }))
-      .when(Boolean(sz), (el) => el.child(wavyOutline(sz.w, sz.h, O.needs + "cc", { r: 14, inset: 2, amp: 1.5, period: 12, sway: 1600 })))
+      .when(Boolean(sz), (el) => el.child(wavyOutline(sz.w, sz.h, O.needs + "cc", { r: 14, inset: 2, amp: 1.5, period: 12 })))
       .child(top)
       .child(div().text_size(T.base).font_semibold().line_height(1.35).max_h(54).overflow_hidden().text_color(O.fg).child(twoLines(c.title, 120)))
       .child(div().h(1).bg(O.border))

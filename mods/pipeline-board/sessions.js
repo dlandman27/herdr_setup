@@ -136,11 +136,13 @@ export function loadSessions(view, cx, force = false) {
 }
 
 function loadTranscript(view, id, cx) {
-  view.tr = { id, loading: !view.tr || view.tr.id !== id, data: view.tr?.id === id ? view.tr.data : null };
+  view.tr = { id, loading: !view.tr || view.tr.id !== id, data: view.tr?.id === id ? view.tr.data : null, raw: view.tr?.id === id ? view.tr.raw : null };
   cx.spawn(async (cx) => {
     const r = await exec(DESK, ["transcript", id, "250"], { timeout: 60000 }).catch(() => null);
     if (view.tr?.id !== id) return;
-    view.tr = { id, at: Date.now(), data: r?.code === 0 ? JSON.parse(r.stdout) : null, error: r?.code === 0 ? null : (r?.stderr || "couldn't read it").trim() };
+    // Nothing new (the same answer as last time): no redraw. A live chat is read every few seconds.
+    if (r?.code === 0 && view.tr?.raw === r.stdout && view.tr?.data) { view.tr = { ...view.tr, at: Date.now(), loading: false }; return; }
+    view.tr = { id, at: Date.now(), raw: r?.code === 0 ? r.stdout : null, data: r?.code === 0 ? JSON.parse(r.stdout) : null, error: r?.code === 0 ? null : (r?.stderr || "couldn't read it").trim() };
     cx.notify();
   });
 }
@@ -689,7 +691,16 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
   // Load on open; an active session refreshes every 5 s while it's shown.
   const every = Date.now() - (view.trFast ?? 0) < 120000 ? 1500 : 5000;
   // While it's live, wake again after `every` to look for new messages (a page nobody touches redraws on its own).
-  if (cx && (s.active || herdrTerm(id)) && !view.trPoll) view.trPoll = cx.timer.after(every, (cx) => { view.trPoll = null; cx.notify(); });
+  // (It reads the chat itself, which redraws only when something's new: not a redraw every 1.5s.)
+  // It re-arms itself while this chat is still the one shown and live (no redraw needed to keep going).
+  view.trShownId = id;
+  const poll = (cx) => {
+    view.trPoll = null;
+    if (view.trShownId !== id || !((view.sessions ?? []).find((x) => x.id === id)?.active || herdrTerm(id))) return;
+    if (view.tr?.id === id && !view.tr?.loading) loadTranscript(view, id, cx);
+    view.trPoll = cx.timer.after(Date.now() - (view.trFast ?? 0) < 120000 ? 1500 : 5000, poll);
+  };
+  if (cx && (s.active || herdrTerm(id)) && !view.trPoll) view.trPoll = cx.timer.after(every, poll);
   if (cx && (view.tr?.id !== id || ((s.active || herdrTerm(id)) && Date.now() - (view.tr?.at ?? 0) > every && !view.tr?.loading)))
     view.trTimer = cx.timer.after(0, (cx) => loadTranscript(view, id, cx)); // (kept: a dropped timer is cancelled)
   const isSub = id.includes("/");
