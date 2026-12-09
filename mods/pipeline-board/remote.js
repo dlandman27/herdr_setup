@@ -258,6 +258,8 @@ export const remoteMethods = {
     }
     let i = rows.findIndex((r) => r.id === this.pageCur);
     if (i < 0) { this.pageCur = rows[0].id; return true; }
+    // An open menu (a project property's): Esc shuts it, back on what opened it.
+    if (e.key === "escape" && this.ovEdit) { this.pageCur = `ovt-${this.ovEdit}`; this.ovEdit = null; return true; }
     if (e.key === "escape") return out();
     if (e.key === "enter" || e.key === "space") { rows[i].go(cx); return true; }
     if (e.key === "up" || e.key === "left") { if (i === 0) return out(); i -= 1; }

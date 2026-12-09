@@ -373,6 +373,8 @@ export default class PipelineBoard extends View {
     if (props()?.part === "session" && props()?.side === "right") this.zoneFocus = cx.focus_handle();
     // A page in the right panel (New tab, Calendar): a plain handle too, for walking it with the keys.
     if ((props()?.part === "newtab" || props()?.part === "calendar") && props()?.side === "right") this.zoneFocus = cx.focus_handle();
+    // The Needs you dropdown: its own handle, taken as it opens, so ↑/↓ walk it straight away.
+    if (props()?.needsMenu) this.zoneFocus = cx.focus_handle();
     if (props()?.part === "session") { this.sessReply = wrapBox("Message this session (Enter to send)…", 1, 8, (cx) => this.sessSend?.(cx), (cx) => this.sessPaste?.(cx), (on, cx) => { this.sessFocus = on; if (on) this.zoneHere(); cx.notify(); }); this.trScroll = ScrollHandle.new(); cx.bind_keys(CMD_KEYS); }
     // A bot's side panel (beside its chat tab): its ticket, crew and history, from the ledger.
     if (props()?.agentPanel) {
@@ -1158,7 +1160,7 @@ export default class PipelineBoard extends View {
     // The bottom bar on its own (under an agent's session in the centre).
     if (props()?.part === "island") return div().id("island-root").size_full().relative().font_family(SANS).text_size(T.base).text_color(O.fg)
       .child(this.island(cards, mine.length + hiveNeeds.length, side));
-    if (props()?.needsMenu) return this.needsMenu(t, mine, hiveNeeds);
+    if (props()?.needsMenu) return this.walkNeedsMenu(t, mine, hiveNeeds);
     // A side panel's page: just that page, on the panel's card.
     if (props()?.part === "pane" && (this.paneW ?? 999) < 170) return v_flex().id("pane-root").relative().size_full().min_h(0).rounded(18).bg(NEUTRAL[900])
       .on_size_change((size, cx) => { if (Math.abs((this.paneW ?? 0) - size.width) > 0.5) { this.paneW = size.width; cx.notify(); } })
@@ -3968,10 +3970,11 @@ export default class PipelineBoard extends View {
       const shut = this.ovFold.has(key);
       return v_flex().w_full().px(20).py(16).gap(10)
         .child(h_flex().gap(6).items_center()
-          .child(h_flex().id(`ovs-${key}`).gap(4).items_center().cursor_pointer().text_size(T.sm).font_medium().text_color(O.mutedFg).hover((st) => st.text_color(O.fg))
+          .child(this.pageItem(`ovs-${key}`, (cx) => { if (shut) this.ovFold.delete(key); else this.ovFold.add(key); cx.notify(); },
+            h_flex().id(`ovs-${key}`).gap(4).items_center().cursor_pointer().text_size(T.sm).font_medium().text_color(O.mutedFg).hover((st) => st.text_color(O.fg))
             .on_click((_e, cx) => { if (shut) this.ovFold.delete(key); else this.ovFold.add(key); cx.notify(); })
             .child(title)
-            .child(svg(`mods/workspace-chrome/chevron-${shut ? "right" : "down"}.svg`).size(11).text_color(O.passive)))
+            .child(svg(`mods/workspace-chrome/chevron-${shut ? "right" : "down"}.svg`).size(11).text_color(O.passive))))
           .child(div().flex_1()).when(Boolean(right), (el) => el.child(right)))
         .when(!shut, (el) => el.child(body));
     };
@@ -3983,11 +3986,12 @@ export default class PipelineBoard extends View {
     // Linear's menu: a search field, then 32px rows (icon, name, a tick on the right for what's set),
     // people grouped: who's set, then the project's team, then everyone else.
     const q = (kind) => (this.ovSearch?.[kind]?.value?.() ?? "").trim().toLowerCase();
-    const item = (id, icon, text, on, pick) => h_flex().id(id).h(32).px(8).gap(10).items_center().rounded(R.md).cursor_pointer().hover((st) => st.bg(O.hover))
+    // The open menu's rows join the keyboard walk (right after its trigger); Enter picks and goes back to the trigger.
+    const item = (id, icon, text, on, pick) => (this.ovMenuKey ? ((key) => (el) => this.pageItem(id, (cx) => { pick(); this.pageCur = `ovt-${key}`; cx.notify(); }, el))(this.ovMenuKey) : (el) => el)(h_flex().id(id).h(32).px(8).gap(10).items_center().rounded(R.md).cursor_pointer().hover((st) => st.bg(O.hover))
       .on_click((_e, cx) => { pick(); cx.notify(); })
       .child(div().w(16).flex_none().flex().items_center().justify_center().child(icon ?? div()))
       .child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(O.fg).child(text))
-      .when(Boolean(on), (el) => el.child(svg("mods/pipeline-board/icons/check.svg").size(14).flex_none().text_color(O.mutedFg)));
+      .when(Boolean(on), (el) => el.child(svg("mods/pipeline-board/icons/check.svg").size(14).flex_none().text_color(O.mutedFg))));
     const group = (id, text) => div().id(id).h(28).px(8).flex().items_center().text_size(T.xs).font_medium().text_color(O.mutedFg).child(text);
     const STATUS_ICON = { backlog: "status-backlog", planned: "status-unstarted", started: "status-started", paused: "status-review", completed: "status-completed", canceled: "status-canceled" };
     const match = (kind, ...texts) => !q(kind) || texts.some((x) => String(x ?? "").toLowerCase().includes(q(kind)));
@@ -4022,8 +4026,14 @@ export default class PipelineBoard extends View {
     // `trigger` opens the menu for `kind`; `key` keeps the main column's and the sidebar's apart.
     const editable = (key, kind, trigger) => {
       const search = this.ovSearch?.[kind];
+      const open = this.ovEdit === key && Boolean(lp.id);
+      // By keyboard: Enter on the property opens (or shuts) its menu; its rows follow it in the walk.
+      trigger = this.pageItem(`ovt-${key}`, (cx) => { this.ovEdit = open ? null : key; cx.notify(); }, trigger);
+      this.ovMenuKey = open ? key : null;
+      const rows = menus[kind]();
+      this.ovMenuKey = null;
       return Popover.new(`ovpop-${key}`).anchor("top_left")
-        .open(this.ovEdit === key && Boolean(lp.id))
+        .open(open)
         .on_open_change((o, cx) => { this.ovEdit = o ? key : null; if (o && search) { search.set_value?.(""); search.focus?.(); } cx.notify(); })
         .trigger(trigger.cursor_pointer())
         .content(v_flex().id(`ovmenu-${key}`).w(kind === "start" || kind === "target" ? 252 : 252).mt(4)
@@ -4031,7 +4041,7 @@ export default class PipelineBoard extends View {
           .when(Boolean(search), (el) => el.child(div().flex_none().h(40).px(12).flex().items_center().border_b(1).border_color(O.border).child(Input.new(search).w_full())))
           .child(v_flex().id(`ovlist-${key}`).max_h(320).p(4).gap(0).overflow_y_scrollbar()
             .when(!meta && ["status", "lead", "members"].includes(kind), (el) => el.child(div().p(8).text_size(T.sm).text_color(O.mutedFg).child("Reading Linear…")))
-            .children(menus[kind]())));
+            .children(rows)));
     };
 
     // ── Main column ──
@@ -4040,9 +4050,9 @@ export default class PipelineBoard extends View {
     const head = v_flex().gap(10)
       .child(h_flex().gap(10).items_center().child(badge)
         .child(div().flex_1())
-        .when(waiting > 0, (el) => el.child(h_flex().id("ov-wait").flex_none().h(26).px(10).gap(6).items_center().rounded_full().bg(O.needs).cursor_pointer()
+        .when(waiting > 0, (el) => el.child(this.pageItem("ov-wait", () => this.go(name, "needs"), h_flex().id("ov-wait").flex_none().h(26).px(10).gap(6).items_center().rounded_full().bg(O.needs).cursor_pointer()
           .on_click(() => this.go(name, "needs"))
-          .child(div().text_size(T.sm).font_semibold().text_color("#ffffff").child(`${waiting} waiting on you →`)))))
+          .child(div().text_size(T.sm).font_semibold().text_color("#ffffff").child(`${waiting} waiting on you →`))))))
       .child(div().text_size(24).font_semibold().text_color(O.fg).child(lp.name ?? name))
       .when(Boolean(lp.description), (el) => el.child(div().text_size(T.md).line_height(1.5).text_color(O.mutedFg).child(lp.description)))
       .child(h_flex().gap(2).flex_wrap()
@@ -4056,12 +4066,12 @@ export default class PipelineBoard extends View {
     const resources = v_flex().gap(6).child(label("Resources"))
       .child(h_flex().gap(8).flex_wrap()
         .when(!docs.length, (el) => el.child(div().text_size(T.sm).text_color(O.passive).child("No documents yet")))
-        .children(docs.map(([l, u]) => h_flex().id(`ovr-${l}`).h(30).px(10).gap(8).items_center().rounded(R.md).border(1).border_color(O.border).cursor_pointer()
+        .children(docs.map(([l, u]) => this.pageItem(`ovr-${l}`, () => setShared("pipeline.tabOp", { op: "open", view: { kind: "web", url: u, title: `${l} · ${name.split(":")[0]}`, n: Date.now() }, at: Date.now() }), h_flex().id(`ovr-${l}`).h(30).px(10).gap(8).items_center().rounded(R.md).border(1).border_color(O.border).cursor_pointer()
           // In a web tab in the right panel (its bar has Open in your browser).
           .hover((st) => st.bg(O.hover)).on_click(() => setShared("pipeline.tabOp", { op: "open", view: { kind: "web", url: u, title: `${l} · ${name.split(":")[0]}`, n: Date.now() }, at: Date.now() }))
           .child(svg(`mods/${l === "Linear" ? "pr-review/icons/linear" : "workspace-chrome/file-text"}.svg`).size(14).flex_none().text_color(O.mutedFg))
           .child(div().text_size(T.sm).text_color(O.fg).child(l))
-          .child(div().text_size(T.xs).text_color(O.passive).child("↗")))));
+          .child(div().text_size(T.xs).text_color(O.passive).child("↗"))))));
     const description = v_flex().gap(8).child(label("Description"))
       .when(!lp.content, (el) => el.child(div().text_size(T.base).text_color(O.passive).child(this.linProj?.[name]?.error ? `Couldn't read Linear: ${this.linProj[name].error}` : this.linProj?.[name] ? "No description in Linear." : "Reading Linear…")))
       .when(Boolean(lp.content), (el) => el.child(markdown(lp.content, "ovd")));

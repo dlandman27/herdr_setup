@@ -86,6 +86,23 @@ export const needsPageMethods = {
       ...(at ? { at } : {}), props: { part: "pane", scope: "needs", page: "needs", needsMenu: true, maxH: H } });
   },
 
+  // The dropdown by keyboard: it takes the keys as it opens, on its first stop; ↑/↓ step through each
+  // item's header, links and answers, Enter picks, Esc shuts it (Herdr's own Esc for popups).
+  walkNeedsMenu(t, mine, hiveNeeds) {
+    const el = this.walkPage(() => this.needsMenu(t, mine, hiveNeeds));
+    if (!this.nmKeys && this.zoneFocus && this.renderCx) {
+      this.nmKeys = true;
+      this.renderCx.timer.after(0, (cx) => { try { this.zoneFocus.focus(); } catch {} this.pageOn = true; this.pageCur = this.pageRows?.[0]?.id ?? null; cx.notify(); });
+    }
+    if (!this.zoneFocus) return el;
+    return el.track_focus(this.zoneFocus).on_key_down((e, cx) => {
+      if (e.key === "escape") { cx.stop_propagation(); return closeOverlay(props().overlay); }
+      const rows = this.pageRows ?? [];
+      if ((e.key === "up" || e.key === "left") && rows[0]?.id === this.pageCur) return cx.stop_propagation();
+      if (this.pageKeyDown(e, cx)) { cx.stop_propagation(); cx.notify(); }
+    });
+  },
+
   // The island grown: its own line on top (centred, as in the bar), then what's waiting, compact,
   // with the answers right there. It fades in as it opens.
   needsMenu(t, mine, hiveNeeds) {
@@ -112,24 +129,24 @@ export const needsPageMethods = {
   // In the island: a flat row (no card or edge bar), the asker's line, the question, then the answers
   // and the buttons in one row under it, so nothing runs off the side.
   needItemCompact(id, { edge, face, who, tint, where, title, since, linked, onClick, choices, actions, tools }) {
-    const choice = ([label, fn], i) => h_flex().id(`${id}-c${i}`).w_full().min_h(32).py(6).px(10).gap(10).items_center().rounded(R.md)
+    const choice = ([label, fn], i) => this.pageItem(`${id}-c${i}`, (cx) => fn(cx), h_flex().id(`${id}-c${i}`).w_full().min_h(32).py(6).px(10).gap(10).items_center().rounded(R.md)
       .bg(O.fg + "0d").cursor_pointer().hover((st) => st.bg(O.fg + "1a"))
       .on_click((_e, cx) => { cx.stop_propagation(); fn(cx); })
       .child(div().size(18).flex_none().rounded(R.sm).bg(O.fg + "14").flex().items_center().justify_center().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(String(i + 1)))
-      .child(div().flex_1().min_w(0).text_size(T.sm).font_medium().line_height(1.35).child(label));
+      .child(div().flex_1().min_w(0).text_size(T.sm).font_medium().line_height(1.35).child(label)));
     return v_flex().id(id).w_full().px(10).py(10).gap(8).rounded(16).bg(O.fg + "08")
-      .child(h_flex().id(`${id}-head`).gap(8).items_center().min_w(0).cursor_pointer().on_click((_e, cx) => onClick(cx))
+      .child(this.pageItem(`${id}-head`, (cx) => onClick(cx), h_flex().id(`${id}-head`).gap(8).items_center().min_w(0).cursor_pointer().on_click((_e, cx) => onClick(cx))
         .child(div().size(6).flex_none().rounded_full().bg(edge))
         .when(Boolean(face), (el) => el.child(face))
         .child(div().flex_none().text_size(T.sm).font_semibold().text_color(tint ?? O.fg).child(who))
         .child(div().flex_1().min_w(0).truncate().text_size(T.xs).text_color(O.mutedFg).child(title ? `${where} · ${title}` : where))
-        .when(Boolean(since), (el) => el.child(div().flex_none().text_size(T.xs).text_color(O.passive).child(ago(since)))))
+        .when(Boolean(since), (el) => el.child(div().flex_none().text_size(T.xs).text_color(O.passive).child(ago(since))))))
       .child(div().text_size(T.sm).line_height(1.5).text_color(O.fg).child(linked.text))
       .when(linked.links.length > 0, (el) => el.child(h_flex().gap(6).flex_wrap().children(linked.links.map((l, i) =>
-        h_flex().id(`${id}-link-${i}`).h(24).px(9).gap(6).items_center().rounded_full().cursor_pointer()
+        this.pageItem(`${id}-link-${i}`, () => openLink(l.url), h_flex().id(`${id}-link-${i}`).h(24).px(9).gap(6).items_center().rounded_full().cursor_pointer()
           .bg(O.working + "1f").text_size(T.xs).font_medium().text_color(O.working).hover((st) => st.bg(O.working + "33"))
           .on_click((_e, cx) => { cx.stop_propagation(); openLink(l.url); })
-          .child(l.label).child("↗")))))
+          .child(l.label).child("↗"))))))
       .when(choices.length > 0, (el) => el.child(v_flex().w_full().gap(4).children(choices.map(choice))))
       .when(actions.length + tools.length > 0, (el) => el.child(h_flex().gap(6).flex_wrap().items_center().children([...actions, ...tools])));
   },
@@ -219,30 +236,30 @@ export const needsPageMethods = {
     const linked = linkify(text);
     const tl = tools.filter(Boolean);
     if (this.compactNeeds) return this.needItemCompact(id, { edge, face, who, tint, where, title, since, linked, onClick, choices, actions, tools: tl });
-    const choice = ([label, fn], i) => h_flex().id(`${id}-c${i}`).w_full().min_h(36).py(7).px(10).gap(10).items_center().rounded(R.md)
+    const choice = ([label, fn], i) => this.pageItem(`${id}-c${i}`, (cx) => fn(cx), h_flex().id(`${id}-c${i}`).w_full().min_h(36).py(7).px(10).gap(10).items_center().rounded(R.md)
       .border(1).border_color(O.input).bg(O.bg).cursor_pointer().hover((st) => st.bg(O.muted).border_color(O.borderStrong))
       .on_click((_e, cx) => { cx.stop_propagation(); fn(cx); })
       .child(div().size(20).flex_none().rounded(R.sm).bg(O.muted).flex().items_center().justify_center().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(String(i + 1)))
-      .child(div().flex_1().min_w(0).text_size(T.base).font_medium().line_height(1.35).child(label));
+      .child(div().flex_1().min_w(0).text_size(T.base).font_medium().line_height(1.35).child(label)));
     return ui.card(id, { wash: edge }).w_full()
       .child(h_flex().w_full()
         .child(div().w(3).flex_none().bg(edge))
         .child(v_flex().flex_1().min_w(0).px(16).py(12).gap(10)
-          .child(h_flex().gap(8).items_center().min_w(0).cursor_pointer().on_click((_e, cx) => onClick(cx))
+          .child(this.pageItem(`${id}-head`, (cx) => onClick(cx), h_flex().gap(8).items_center().min_w(0).cursor_pointer().on_click((_e, cx) => onClick(cx))
             .when(Boolean(face), (el) => el.child(face))
             .child(div().flex_none().text_size(T.base).font_semibold().text_color(tint ?? O.fg).child(who))
             .child(div().flex_none().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(where))
             .when(Boolean(title), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(O.mutedFg).child(title)))
             .when(!title, (el) => el.child(div().flex_1()))
             .when(Boolean(since), (el) => el.child(div().flex_none().text_size(T.xs).text_color(O.passive).child(`${ago(since)} ago`)))
-            .children(tl))
+            .children(tl)))
           .child(div().max_w(860).text_size(T.base).line_height(1.55).text_color(O.fg).child(linked.text))
           .when(linked.links.length > 0, (el) => el.child(h_flex().gap(6).flex_wrap().pt(2).children(linked.links.map((l, i) =>
-            h_flex().id(`${id}-link-${i}`).h(26).px(10).gap(6).items_center().rounded_full().cursor_pointer()
+            this.pageItem(`${id}-link-${i}`, () => openLink(l.url), h_flex().id(`${id}-link-${i}`).h(26).px(10).gap(6).items_center().rounded_full().cursor_pointer()
               .bg(O.working + "1f").border(1).border_color(O.working + "4d").text_size(T.sm).font_medium().text_color(O.working)
               .hover((st) => st.bg(O.working + "33"))
               .on_click((_e, cx) => { cx.stop_propagation(); openLink(l.url); })
-              .child(l.label).child(div().text_size(T.xs).child("↗"))))))
+              .child(l.label).child(div().text_size(T.xs).child("↗")))))))
           .when(choices.length > 0, (el) => el.child(v_flex().w_full().max_w(720).gap(6).children(choices.map(choice))))
           .when(actions.length > 0, (el) => el.child(h_flex().gap(8).flex_wrap().children(actions)))));
   },
