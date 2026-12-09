@@ -751,7 +751,7 @@ export class Overview {
       .children(this.props.page ? [] : this.header(t))
       .child(h_flex().flex_1().min_h(0)
         .child(v_flex().id("ticket-main").flex_1().min_w(0).h_full().overflow_y_scrollbar().pl(20).pr(10).pt(4).pb(20).gap(14)
-          .when(Boolean(this.props.page), (el) => el.px(32).gap(10).child(v_flex().w_full().max_w(860).mx_auto().gap(10).children(this.header(t)).children(this.main(t))))
+          .when(Boolean(this.props.page), (el) => el.px(32).gap(10).items_center().child(v_flex().w_full().max_w(860).gap(10).children(this.header(t)).children(this.main(t))))
           .when(!this.props.page, (el) => el.children(this.main(t))))
         // The sidebar: one rounded card beside the main column, as the PR page and Overview draw theirs.
         .child(v_flex().id("ticket-side").w(320).flex_none().h_full().pl(10).pr(20).pt(4).pb(20)
