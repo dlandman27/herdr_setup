@@ -336,7 +336,7 @@ export function sessionsPage(view, cx, { mode = "both" } = {}) {
     const isArch = arch.has(s.id), hov = view.chatHover === s.id;
     const repo = repoOf(s.cwd), rc = repoColor(repo);
     // (The nav lists' row: navlist.js.)
-    return navRow(`ss-${s.id}`, { on, two: true, lead: bot ? div().relative().size(22).child(div().size(22).rounded_full().overflow_hidden().child(view.face?.(bot, 22) ?? div()))
+    return navRow(`ss-${s.id}`, { on, two: true, go: () => openSession({ ...s, title: titleFor(s) }), lead: bot ? div().relative().size(22).child(div().size(22).rounded_full().overflow_hidden().child(view.face?.(bot, 22) ?? div()))
           .when(live, (el) => el.child(div().absolute().bottom(-2).right(-2).size(9).rounded_full().border(2).border_color(NEUTRAL[900]).bg(O.ready)))
           : div().size(8).rounded_full().bg(live ? O.ready : O.fg + "33") })
       .on_hover((h, cx) => { if (h ? view.chatHover !== s.id : view.chatHover === s.id) { view.chatHover = h ? s.id : null; cx.notify(); } })
