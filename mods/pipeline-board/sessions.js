@@ -315,10 +315,18 @@ export function sessionsPage(view, cx, { mode = "both" } = {}) {
   const liveList = list.filter((s) => !needIds.has(s.id) && !pins.has(s.id) && isLive(s));
   const rest = list.filter((s) => !needIds.has(s.id) && !pins.has(s.id) && !isLive(s));
   // Earlier stops at 40 until "Show earlier" (212 rows in one draw is slow).
-  const earlierAll = rest.filter((x) => day(x.at) === "Earlier");
+  // The dated groups share the cap (bots start chats all day: This week alone ran to dozens of rows,
+  // and the list's redraw ran past Herdr's time for one, "interrupted"). Show earlier adds 40.
+  const earlierAll = rest; // (every dated chat: "Show earlier" shows while some are past the cap)
   const earlierCap = view.chatEarlier ?? 40;
-  const groups = [["Needs you", needList], ["Pinned", pinnedList], ["Live now", liveList],
-    ...["Today", "Yesterday", "This week"].map((g) => [g, rest.filter((x) => day(x.at) === g)]), ["Earlier", earlierAll.slice(0, earlierCap)]].filter(([, l]) => l.length);
+  let budget = earlierCap;
+  const dated = ["Today", "Yesterday", "This week", "Earlier"].map((g) => {
+    const l = rest.filter((x) => day(x.at) === g), part = l.slice(0, Math.max(0, budget));
+    budget -= part.length;
+    return [g, part, l.length];
+  });
+  const fullCount = Object.fromEntries(dated.map(([g, , n]) => [g, n]));
+  const groups = [["Needs you", needList], ["Pinned", pinnedList], ["Live now", liveList], ...dated.map(([g, l]) => [g, l])].filter(([, l]) => l.length);
   const folded = new Set(shared("pipeline.chatFold") ?? []);
   const folders = [...new Set(all.map((x) => x.cwd).filter(Boolean))].slice(0, 8);
   const tint = SQ.you;
@@ -393,7 +401,7 @@ export function sessionsPage(view, cx, { mode = "both" } = {}) {
       // Each group's header folds it (a chevron, then the name and count); folded groups are kept across restarts.
       .children(groups.flatMap(([g, l]) => {
         const shut = folded.has(g);
-        return [navHeading(`ss-grp-${g}`, g, g === "Earlier" ? earlierAll.length : l.length, { shut, onToggle: () => {
+        return [navHeading(`ss-grp-${g}`, g, fullCount[g] ?? l.length, { shut, onToggle: () => {
             const next = new Set(folded);
             if (shut) next.delete(g); else next.add(g);
             setShared("pipeline.chatFold", [...next]);
