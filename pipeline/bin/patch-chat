@@ -52,6 +52,27 @@ PATCHES = {
     "composer.js": [(
         "  input.set_auto_grow(MIN_ROWS, MAX_ROWS);\n",
         "  input.set_auto_grow(MIN_ROWS, MAX_ROWS);\n  input.set_soft_wrap(true);\n",
+    ), (
+        # Ctrl pressed and let go on its own leaves the box for moving around with the keys (Hive's
+        # remote: the area the chat is in takes them and lights up). Ctrl with a key doesn't count.
+        'import { appHome, exec, hc, home, panes, readTextFile } from "herdr";\n',
+        'import { appHome, exec, hc, home, panes, readTextFile } from "herdr";\n'
+        'import { setShared as hiveZone, props as hiveProps } from "herdr";\n'
+        'let ctrlSolo = 0;\n',
+    ), (
+        "    .key_context(KEY_CONTEXT[s.keys ?? \"text\"]).on_action(SEND_ACTION, on.send);\n",
+        "    .key_context(KEY_CONTEXT[s.keys ?? \"text\"]).on_action(SEND_ACTION, on.send)\n"
+        "    .on_modifiers_changed((e) => {\n"
+        "      const m = e.modifiers ?? {};\n"
+        "      if (m.control && !m.shift && !m.alt && !m.platform && !m.function) { ctrlSolo = Date.now(); return; }\n"
+        "      const solo = !m.control && ctrlSolo && Date.now() - ctrlSolo < 800;\n"
+        "      ctrlSolo = 0;\n"
+        "      if (solo) hiveZone(\"pipeline.zone\", { zone: hiveProps()?.side === \"right\" ? \"right\" : \"main\", at: Date.now() });\n"
+        "    });\n",
+    ), (
+        # (A key while Ctrl is down, Ctrl+A and the like, isn't Ctrl on its own.)
+        '      if (e.keystroke !== "ctrl-enter") return;\n',
+        '      ctrlSolo = 0;\n      if (e.keystroke !== "ctrl-enter") return;\n',
     )],
     "session.js": [(
         "export const wakesTranscript = (paths, transcript) => paths.includes(transcript);",

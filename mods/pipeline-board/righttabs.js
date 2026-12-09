@@ -418,11 +418,12 @@ export const rightTabsMethods = {
     const open = (view) => setShared("pipeline.tabOp", { op: "open", view, at: Date.now() });
     const sessions = [...(this.sessions ?? [])].sort((a, b) => String(b.at ?? b.updated ?? "").localeCompare(String(a.at ?? a.updated ?? "")));
     let collecting = false;
-    const row = (id, lead, text, sub, onClick) => (collecting && (this.ntFirst ??= onClick), h_flex()).id(id).h(40).px(10).gap(10).items_center().rounded(R.md).cursor_pointer()
+    // (Rows and cards join the panel's keyboard walk: pageItem.)
+    const row = (id, lead, text, sub, onClick) => (collecting && (this.ntFirst ??= onClick), this.pageItem(id, onClick, h_flex().id(id).h(40).px(10).gap(10).items_center().rounded(R.md).cursor_pointer()
       .hover((h) => h.bg(O.hover)).on_click((_e, c) => { onClick(); c.notify(); })
       .child(div().w(18).flex_none().flex().items_center().justify_center().child(lead))
       .child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(O.fg).child(text))
-      .when(Boolean(sub), (el) => el.child(div().flex_none().text_size(T.xs).text_color(O.passive).child(sub)));
+      .when(Boolean(sub), (el) => el.child(div().flex_none().text_size(T.xs).text_color(O.passive).child(sub)))));
     const ic = (path) => svg(`mods/${path}.svg`).size(14).text_color(O.mutedFg);
     const chatRow = (s, i) => row(`nt-s-${i}`, ic("pipeline-board/icons/chat"), titleOf(s) ?? "Chat", s.active ? "live" : null,
       () => open({ kind: "session", id: s.id, title: titleOf(s) ?? "Chat" }));
@@ -447,11 +448,11 @@ export const rightTabsMethods = {
       collecting = false;
       if (!this.ntFirst && canWeb()) this.ntFirst = () => open({ kind: "web", url: `https://www.google.com/search?q=${encodeURIComponent((this.ntSearch.value?.() ?? "").trim())}`, n: Date.now() });
     }
-    const card = (id, path, label, busy, onClick) => v_flex().id(id).flex_1().min_w(0).h(88).p(14).gap(10).justify_end().rounded(R.lg).bg(NEUTRAL[800])
+    const card = (id, path, label, busy, onClick) => this.pageItem(id, (c) => { if (!this.ntBusy) onClick(c); }, v_flex().id(id).flex_1().min_w(0).h(88).p(14).gap(10).justify_end().rounded(R.lg).bg(NEUTRAL[800])
       .border(1).border_color(O.cardEdge).cursor_pointer().hover((h) => h.bg(O.hover))
       .on_click((_e, c) => { if (!this.ntBusy) onClick(c); })
       .child(svg(`mods/${path}.svg`).size(16).text_color(O.fg))
-      .child(div().text_size(T.base).text_color(O.fg).child(busy ? "Starting…" : label));
+      .child(div().text_size(T.base).text_color(O.fg).child(busy ? "Starting…" : label)));
     return v_flex().id("nt-page").size_full().min_h(0).font_family(SANS).text_color(O.fg).overflow_y_scrollbar()
       .child(v_flex().w_full().max_w(620).mx_auto().px(20).pt(48).pb(24).gap(18)
         .child(h_flex().h(44).px(14).gap(10).items_center().rounded_full().bg(NEUTRAL[800]).border(1).border_color(O.border)

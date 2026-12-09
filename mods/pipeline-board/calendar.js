@@ -43,17 +43,17 @@ export const calendarMethods = {
     const day = this.calDay ? new Date(this.calDay) : new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const key = ymdOf(day), isToday = key === ymdOf(now);
     const shift = (n) => (cx2) => { const d = new Date(day); d.setDate(d.getDate() + n); this.calDay = n === 0 ? null : d.getTime(); this.calScrolled = false; cx2.notify(); };
-    const navBtn = (id, icon, tip, onClick) => div().id(id).size(28).rounded(R.md).flex().items_center().justify_center().cursor_pointer()
+    const navBtn = (id, icon, tip, onClick) => this.pageItem(id, onClick, div().id(id).size(28).rounded(R.md).flex().items_center().justify_center().cursor_pointer()
       .hover((st) => st.bg(O.fg + "14")).tooltip(tip).on_click((_e, cx2) => onClick(cx2))
-      .child(svg(`mods/workspace-chrome/${icon}.svg`).size(14).text_color(O.mutedFg));
+      .child(svg(`mods/workspace-chrome/${icon}.svg`).size(14).text_color(O.mutedFg)));
     const c = this.cal;
     const head = h_flex().flex_none().h(52).px(14).gap(6).items_center().border_b(1).border_color(O.border)
       .child(v_flex().flex_1().min_w(0)
         .child(div().text_size(T.md).font_semibold().text_color(O.fg).child(isToday ? "Today" : DAYS[day.getDay()]))
         .child(div().text_size(T.xs).text_color(O.mutedFg).child(`${DAYS[day.getDay()]}, ${MONTHS[day.getMonth()]} ${day.getDate()}`)))
-      .when(!isToday, (el) => el.child(div().id("cal-today").h(28).px(10).rounded(R.md).flex().items_center().cursor_pointer()
+      .when(!isToday, (el) => el.child(this.pageItem("cal-today", (cx2) => shift(0)(cx2), div().id("cal-today").h(28).px(10).rounded(R.md).flex().items_center().cursor_pointer()
         .text_size(T.sm).text_color(O.fg).border(1).border_color(O.border).hover((st) => st.bg(O.fg + "14"))
-        .on_click((_e, cx2) => shift(0)(cx2)).child("Today")))
+        .on_click((_e, cx2) => shift(0)(cx2)).child("Today"))))
       .child(navBtn("cal-prev", "chevron-left", "Previous day", shift(-1)))
       .child(navBtn("cal-next", "chevron-right", "Next day", shift(1)));
     const note = (text, color = O.passive) => div().px(16).py(14).text_size(T.sm).text_color(color).child(text);
@@ -87,7 +87,7 @@ export const calendarMethods = {
       const top = yOf(e.s), h = Math.max(22, yOf(e.e) - top - 2), w = lane / e.n;
       const tint = tintOf(e.title), past = e.e < now.getTime(), on = e.s <= now.getTime() && e.e > now.getTime();
       const joinNow = e.join && e.e > now.getTime() && e.s - now.getTime() < 10 * 60000;
-      return v_flex().id(`cal-ev-${i}`).absolute().top(top).left(GUTTER + e.col * w).w(w - 3).h(h).px(8).py(4).gap(2).overflow_hidden()
+      return this.pageItem(`cal-ev-${i}`, () => (joinNow ? exec("open", [e.join]) : e.link && openLink(e.link)), v_flex().id(`cal-ev-${i}`).absolute().top(top).left(GUTTER + e.col * w).w(w - 3).h(h).px(8).py(4).gap(2).overflow_hidden()
         .rounded(R.md).bg(tint + (past ? "1f" : "33")).border_l(3).border_color(tint).cursor_pointer()
         .hover((st) => st.bg(tint + "4d")).tooltip(e.location ? `${e.title} · ${e.location}` : e.title || "Busy")
         .on_click((_e, cx2) => { if (e.link) openLink(e.link); cx2.notify(); })
@@ -97,7 +97,7 @@ export const calendarMethods = {
             .bg(O.ready + (on ? "" : "cc")).text_size(T.xs).font_semibold().text_color("#0b0b0b").cursor_pointer()
             .on_click((_e, cx2) => { cx2.stop_propagation(); exec("open", [e.join]); }).child("Join"))))
         .when(h >= 36, (el) => el.child(div().truncate().font_family(MONO).text_size(T.xs).text_color(O.fg + "99")
-          .child(`${hm(new Date(e.s))} – ${hm(new Date(e.e))}`)));
+          .child(`${hm(new Date(e.s))} – ${hm(new Date(e.e))}`))));
     };
     const hours = Array.from({ length: last - first + 1 }, (_, i) => first + i);
     const grid = div().id("cal-grid").relative().w_full().h((last - first) * HOUR + 12)

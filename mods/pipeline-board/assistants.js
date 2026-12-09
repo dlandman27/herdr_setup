@@ -124,7 +124,8 @@ export const assistantsMethods = {
       const avatar = div().absolute().left(24).top(8 + 120 - AV / 2 - 4).size(AV + 8).rounded_full().bg(NEUTRAL[900]).flex().items_center().justify_center()
         .child(div().size(AV).rounded_full().overflow_hidden().bg(tint + "33").flex().items_center().justify_center()
           .child(a.portrait ? image(`mods/pipeline-board/${a.portrait}`).size(AV) : this.asFace(a, AV - 12)));
-      return v_flex().id(`as-${a.name}`).relative().w(W).h(H).flex_none().overflow_hidden().p(8).rounded(R.lg).bg(O.fg + "0d").border(1).border_color(O.cardEdge).shadow_sm()
+      // (A card joins the page's keyboard walk: Enter opens or shuts it.)
+      return ui.pageKb(`as-${a.name}`, page ? null : (cx) => { if (this.asOpen === a.name) this.closeAs(cx); else { this.asOpen = a.name; cx.notify(); } }, v_flex().id(`as-${a.name}`).relative().w(W).h(H).flex_none().overflow_hidden().p(8).rounded(R.lg).bg(O.fg + "0d").border(1).border_color(O.cardEdge).shadow_sm()
         .when(selected, (el) => el.border_2().border_color(tint + "cc"))
         .when(!page, (el) => el.cursor_pointer().when(!selected, (e2) => e2.hover((st) => st.border_color(tint + "66")))
           .on_click((_e, cx) => { if (this.asOpen === a.name) this.closeAs(cx); else { this.asOpen = a.name; cx.notify(); } }))
@@ -154,7 +155,7 @@ export const assistantsMethods = {
             .child(div().text_size(T.xs).text_color(O.passive).child(a.when ?? "")))
           .child(div().flex_1())
           .child(h_flex().child(stat(runs.length, "Runs")).child(stat(drafted, "Drafted")).child(stat(lastLabel, r?.status ? `Last · ${r.status}` : "Last run"))))
-        .child(avatar);
+        .child(avatar));
     }
   },
 

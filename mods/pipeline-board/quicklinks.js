@@ -60,11 +60,11 @@ export const quickLinksMethods = {
   // (`open`); + pastes a new one; right-click a tile for its ×.
   quickLinks(open) {
     const list = this.qlList();
-    const tile = (id, face, label, tip, onClick) => v_flex().id(id).relative().w(76).h(72).flex_none().gap(8).items_center().justify_center()
+    const tile = (id, face, label, tip, onClick) => this.pageItem(id, (cx) => { this.qlSure = null; onClick(cx); }, v_flex().id(id).relative().w(76).h(72).flex_none().gap(8).items_center().justify_center()
       .rounded(R.lg).cursor_pointer().hover((st) => st.bg(O.hover)).tooltip(tip)
       .on_click((_e, cx) => { this.qlSure = null; onClick(cx); cx.notify(); })
       .child(div().size(36).rounded(R.md).bg(NEUTRAL[800]).border(1).border_color(O.cardEdge).flex().items_center().justify_center().child(face))
-      .child(div().max_w(72).truncate().text_size(T.xs).text_color(O.fg + "cc").child(label));
+      .child(div().max_w(72).truncate().text_size(T.xs).text_color(O.fg + "cc").child(label)));
     const link = (l, i) => {
       const pic = this.qlIcon(l.url), sure = this.qlSure === l.url;
       return tile(`ql-${i}`, pic ? image(pic).size(18) : div().text_size(T.sm).font_semibold().text_color(O.fg + "cc").child(l.name.charAt(0)),

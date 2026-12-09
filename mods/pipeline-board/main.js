@@ -11,6 +11,7 @@ import { wavyLine, wavyOutline, squiggled } from "./squiggle.js";
 import { O, T, R, SANS, MONO, COLUMN_COLOR, JOB_COLOR, statusColor, N as NEUTRAL, applyMode, themeIsLight, isLight } from "./look.js";
 import { ScrollHandle } from "gpui-base";
 import { v_flex, h_flex, Scrollbar, HoverCard, TextareaState, Textarea, TextView, InputState, Input, Popup, Popover } from "gpui-base";
+import * as gpuiBase from "gpui-base";
 import { nextCommand, exec, home, agents, terminals, panes, spaces, focused, layout as herdrLayout, window as herdrWindow, run, theme, props, openOverlay, closeOverlay, watchFolder, shared, setShared, notify, playSound } from "herdr";
 import * as fs from "fs/promises";
 import { layout, phaseOf, fillAsset, projectsOf, projectSlug, milestoneShort, ledgerPhase } from "./hive.js";
@@ -35,7 +36,7 @@ import { allTicketsMethods } from "./alltickets.js";
 import { panelCtlMethods } from "./panelctl.js";
 import { lookMethods } from "./point.js";
 import { codeTabMethods } from "./codetab.js";
-import { remoteMethods } from "./remote.js";
+import { remoteMethods, patchTextBoxes } from "./remote.js";
 import { liveMethods } from "./live.js";
 import { systemMethods } from "./system.js";
 import { quickLinksMethods } from "./quicklinks.js";
@@ -46,6 +47,8 @@ import { Overview as TicketOverview } from "./ticket/overview.js";
 import { islandMethods, clock24 } from "./island.js";
 import { weatherMethods, weatherHex, weatherTint, weatherIsLight } from "./weather.js";
 import { openLink } from "./links.js";
+// (Text boxes note a press in them, so an area's click doesn't take the keys back: remote.js.)
+patchTextBoxes(gpuiBase);
 
 export const ROOT = `${home()}/.claude/pipeline`;
 const TICKETS = `${ROOT}/tickets`;
@@ -368,6 +371,8 @@ export default class PipelineBoard extends View {
     // A session beside the page (the right panel): its reply box, before the copies that return early.
     // A chat in the right panel: a plain handle too, so a click on it (not its box) lets the arrows move.
     if (props()?.part === "session" && props()?.side === "right") this.zoneFocus = cx.focus_handle();
+    // A page in the right panel (New tab, Calendar): a plain handle too, for walking it with the keys.
+    if ((props()?.part === "newtab" || props()?.part === "calendar") && props()?.side === "right") this.zoneFocus = cx.focus_handle();
     if (props()?.part === "session") { this.sessReply = wrapBox("Message this session (Enter to send)…", 1, 8, (cx) => this.sessSend?.(cx), (cx) => this.sessPaste?.(cx), (on, cx) => { this.sessFocus = on; if (on) this.zoneHere(); cx.notify(); }); this.trScroll = ScrollHandle.new(); cx.bind_keys(CMD_KEYS); }
     // A bot's side panel (beside its chat tab): its ticket, crew and history, from the ledger.
     if (props()?.agentPanel) {
@@ -1007,8 +1012,8 @@ export default class PipelineBoard extends View {
     if (props()?.part === "chats") return this.chatList(props().side ?? "right");
     if (props()?.part === "agents") return this.agentsList(props().side ?? "left");
     if (props()?.part === "prs") return prList(this);
-    if (props()?.part === "newtab") return this.newTabPage(cx);
-    if (props()?.part === "calendar") return this.calendarPage(cx);
+    if (props()?.part === "newtab") return this.walkPage(() => this.newTabPage(cx));
+    if (props()?.part === "calendar") return this.walkPage(() => this.calendarPage(cx));
     if (props()?.part === "show") return showPage(this, props().show, props().side);
     if (props()?.part === "code") return this.codePage(cx);
     if (props()?.part === "session") return v_flex().id("session-pane").size_full().min_h(0).bg(NEUTRAL[900]).rounded_b(18).font_family(SANS).text_color(O.fg)
@@ -1144,8 +1149,8 @@ export default class PipelineBoard extends View {
     if (props()?.part === "chats") return this.chatList(props().side ?? "right");
     if (props()?.part === "agents") return this.agentsList(props().side ?? "left");
     if (props()?.part === "prs") return prList(this);
-    if (props()?.part === "newtab") return this.newTabPage(cx);
-    if (props()?.part === "calendar") return this.calendarPage(cx);
+    if (props()?.part === "newtab") return this.walkPage(() => this.newTabPage(cx));
+    if (props()?.part === "calendar") return this.walkPage(() => this.calendarPage(cx));
     if (props()?.part === "show") return showPage(this, props().show, props().side);
     if (props()?.part === "code") return this.codePage(cx);
     if (props()?.part === "session") return v_flex().id("session-pane").size_full().min_h(0).bg(NEUTRAL[900]).rounded_b(18).font_family(SANS).text_color(O.fg)
@@ -2602,13 +2607,14 @@ export default class PipelineBoard extends View {
 
   // The bar over a ticket in the main panel.
   ticketBar(t, crumb = false) {
-    const btn = (id, icon, tip, onClick) => div().id(id).size(28).flex_none().rounded_full().flex().items_center().justify_center()
+    // (Each joins the page's keyboard walk: pageItem.)
+    const btn = (id, icon, tip, onClick) => this.pageItem(id, onClick, div().id(id).size(28).flex_none().rounded_full().flex().items_center().justify_center()
       .cursor_pointer().hover((st) => st.bg(O.fg + "14")).tooltip(tip)
       .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); onClick(); cx.notify(); })
-      .child(svg(icon).size(15).text_color(O.fg + "b3"));
-    const pill = (id, label, onClick) => div().id(id).h(28).px(10).flex_none().rounded_full().flex().items_center().cursor_pointer()
+      .child(svg(icon).size(15).text_color(O.fg + "b3")));
+    const pill = (id, label, onClick) => this.pageItem(id, onClick, div().id(id).h(28).px(10).flex_none().rounded_full().flex().items_center().cursor_pointer()
       .border(1).border_color(O.border).text_size(T.xs).text_color(O.fg).hover((st) => st.bg(O.fg + "10"))
-      .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); onClick(); cx.notify(); }).child(label);
+      .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); onClick(); cx.notify(); }).child(label));
     return h_flex().id("ticket-head").size_full().pl(10).pr(8).gap(10).items_center().rounded_t(18).font_family(SANS).text_color(O.fg)
       // (Straight back to the page: back() would shut the right panel first.)
       .child(btn("tb-back", "mods/workspace-chrome/chevron-left.svg", "Back to the board", () => (shared("pipeline.ticketOpen") ? setShared("pipeline.ticketOpen", null) : showBoard())))
@@ -3621,18 +3627,18 @@ export default class PipelineBoard extends View {
     const SORTS = [["priority", "Priority"], ["recent", "Newest"], ["milestone", "Milestone"]];
     const keys = this.msKeys(cards), open = this.msMenuOpen;
     const msName = (k) => (k ? (k === "none" ? "No milestone" : k) : "All milestones");
-    const ms = keys.length > 1 || this.msFilter ? Popup.new("bc-ms-pop", h_flex().id("bc-ms").h(24).px(10).gap(6).items_center().rounded_full().cursor_pointer()
+    const ms = keys.length > 1 || this.msFilter ? Popup.new("bc-ms-pop", this.pageItem("bc-ms", () => { this.msMenuOpen = !open; }, h_flex().id("bc-ms").h(24).px(10).gap(6).items_center().rounded_full().cursor_pointer()
         .border(1).border_color(this.msFilter ? O.fg + "33" : O.border).bg(this.msFilter ? O.fg + "24" : O.fg + "0a")
         .text_size(T.sm).font_medium().text_color(O.fg).hover((st) => st.bg(O.fg + "14"))
         .on_click((_e, cx) => { this.msMenuOpen = !open; cx.notify(); })
-        .child(msName(this.msFilter)).child(div().text_size(T.xs).text_color(O.mutedFg).child(open ? "▴" : "▾"))).anchor("top_left")
+        .child(msName(this.msFilter)).child(div().text_size(T.xs).text_color(O.mutedFg).child(open ? "▴" : "▾")))).anchor("top_left")
       .when(Boolean(open), (el) => el.content(v_flex().id("bc-ms-menu").mt(6).w(200).p(6).gap(2).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg()
         .on_mouse_down_out((_e, cx) => { this.msMenuOpen = false; cx.notify(); })
-        .children([["", "All milestones"], ...keys.map((k) => [k, msName(k)])].map(([k, l]) => h_flex().id(`bc-ms-${k || "all"}`).h(32).px(8).gap(8).items_center()
+        .children([["", "All milestones"], ...keys.map((k) => [k, msName(k)])].map(([k, l]) => this.pageItem(`bc-ms-${k || "all"}`, () => { this.msFilter = k; this.msMenuOpen = false; try { localStorage.setItem("msFilter", k); } catch {} }, h_flex().id(`bc-ms-${k || "all"}`).h(32).px(8).gap(8).items_center()
           .rounded(R.md).cursor_pointer().hover((st) => st.bg(O.hover))
           .on_click((_e, cx) => { this.msFilter = k; this.msMenuOpen = false; try { localStorage.setItem("msFilter", k); } catch {} cx.notify(); })
           .child(div().flex_1().text_size(T.sm).text_color(O.fg).child(l))
-          .when((this.msFilter ?? "") === k, (e2) => e2.child(div().text_size(T.sm).text_color(O.fg).child("✓")))))))
+          .when((this.msFilter ?? "") === k, (e2) => e2.child(div().text_size(T.sm).text_color(O.fg).child("✓"))))))))
       : null;
     const sep = () => div().w(1).h(16).mx(4).flex_none().bg(O.border);
     return h_flex().flex_none().flex_wrap().gap(6).items_center().px(20).pt(12)

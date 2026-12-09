@@ -8,6 +8,7 @@ import { readFile } from "fs/promises";
 import { div } from "gpui-kit";
 import { O, R, isLight } from "./look.js";
 import { squiggled } from "./squiggle.js";
+import { setPageKb } from "./ui.js";
 import { editLayout, hiveHidden, toggleHive } from "./main.js";
 import { rightTabs, activeWeb } from "./righttabs.js";
 import { openSession, archived } from "./sessions.js";
@@ -25,6 +26,23 @@ const canStyle = () => {
 };
 
 export const zoneNow = () => shared("pipeline.zone")?.zone ?? "main";
+
+// A press inside a text box (Input / Textarea): noted, so the area's own click doesn't take the keyboard
+// back from it. Every text box made through gpui-base notes it (patched once, in main.js).
+let typingAt = 0;
+export const markTyping = () => { typingAt = Date.now(); };
+export function patchTextBoxes(base) {
+  for (const name of ["Input", "Textarea"]) {
+    const C = base?.[name];
+    if (!C?.new || C.new.__hive) continue;
+    const made = C.new;
+    try {
+      const wrapped = (...a) => { const el = made.apply(C, a); return el?.on_mouse_down ? el.on_mouse_down("left", () => markTyping()) : el; };
+      wrapped.__hive = true;
+      C.new = wrapped;
+    } catch {}
+  }
+}
 
 export const remoteMethods = {
   zoneKey(c) {
@@ -157,6 +175,8 @@ export const remoteMethods = {
     // On a board, the keys can go into it and walk its tickets (boardKeys); on any other page, through
     // its tabs, buttons and rows (pageKeyDown).
     if (area === "main" && (this.boardKeyDown(e, cx) || this.pageKeyDown(e, cx))) { cx.stop_propagation(); return cx.notify(); }
+    // A page in the right panel (New tab, Calendar) walks the same way.
+    if (area === "right" && this.pageRows && this.pageKeyDown(e, cx)) { cx.stop_propagation(); return cx.notify(); }
     if (e.key === "left") this.zoneKey("zone-left");
     else if (e.key === "right") this.zoneKey("zone-right");
     else if (e.key === "up") this.zoneKey("zone-up");
@@ -181,6 +201,14 @@ export const remoteMethods = {
     const cols = (this.kbCols ?? []).filter((l) => l.cards.length);
     const onBoard = this.onBoard?.() && this.kbScope === this.scopeOf() && this.boardViewOf(this.scopeOf()) !== "graph" && !shared("pipeline.ticketOpen");
     if (!onBoard || !cols.length) { this.kbOn = false; return false; }
+    // On the board's own controls (view, sort, milestone…): the page walk has them, and ↓ past the last
+    // comes back down onto the tickets.
+    if (!this.kbOn && this.pageOn) {
+      const rows = this.pageRows ?? [], last = rows.length && rows[rows.length - 1].id === this.pageCur;
+      if (!(e.key === "down" && last)) return false;
+      this.pageOn = false; this.kbOn = true;
+      return true;
+    }
     const where = () => { for (let i = 0; i < cols.length; i++) { const j = cols[i].cards.findIndex((c) => c.id === this.kbCard); if (j >= 0) return [i, j]; } return null; };
     if (!this.kbOn) {
       if (e.key !== "enter" && e.key !== "down") return false;
@@ -194,7 +222,10 @@ export const remoteMethods = {
     // moving between areas. It never jumps straight to the next area.
     const out = () => { this.kbOn = false; this.zoneBorder("main"); return true; };
     if (e.key === "escape") return out();
-    if (e.key === "enter" || e.key === "space") { const c = cols[i]?.cards[j]; if (c) this.openTicket(c); this.kbOn = false; return true; }
+    // (Opening it: the ticket page's own stops take the keys; Esc comes back here.)
+    if (e.key === "enter" || e.key === "space") { const c = cols[i]?.cards[j]; if (c) this.openTicket(c); this.kbOn = false; this.pageOn = true; this.pageCur = null; return true; }
+    // ↑ from a column's top ticket: up onto the board's controls (the last one), still inside the board.
+    if (e.key === "up" && j === 0 && (this.pageRows ?? []).length) { this.kbOn = false; this.pageOn = true; this.pageCur = this.pageRows[this.pageRows.length - 1].id; return true; }
     if (e.key === "up") { if (j === 0) return out(); j -= 1; }
     else if (e.key === "down") j = Math.min(cols[i].cards.length - 1, j + 1);
     else if (e.key === "left" || e.key === "right") {
@@ -210,9 +241,15 @@ export const remoteMethods = {
   // order drawn, Enter presses one; Esc, or ↑ from the first, steps back out to the page as a whole.
   pageKeyDown(e, cx) {
     if (this.kbOn) return false; // (the board's tickets have the keys)
+    // A ticket open over the board: Esc (from anywhere on it) goes back, onto the ticket you opened.
+    if (e.key === "escape" && props()?.part === "main" && shared("pipeline.ticketOpen")) {
+      setShared("pipeline.ticketOpen", null);
+      this.pageOn = false; this.kbOn = Boolean(this.kbCard);
+      return true;
+    }
     const rows = this.pageRows ?? [];
     if (!rows.length) { this.pageOn = false; return false; }
-    const out = () => { this.pageOn = false; this.zoneBorder("main"); return true; };
+    const out = () => { this.pageOn = false; this.zoneBorder(props()?.part === "main" ? "main" : "right"); return true; };
     if (!this.pageOn) {
       if (e.key !== "enter" && e.key !== "down") return false;
       this.pageOn = true;
@@ -228,6 +265,14 @@ export const remoteMethods = {
     else return true;
     this.pageCur = rows[i].id;
     return true;
+  },
+
+  // Draws a page whose tabs, buttons and rows join the keyboard walk (the right panel's pages; the main
+  // page does the same around mainView).
+  walkPage(build) {
+    this.pageNext = [];
+    setPageKb((id, go, el) => this.pageItem(id, go, el));
+    try { return build(); } finally { setPageKb(null); this.pageRows = this.pageNext; this.pageNext = null; }
   },
 
   // Plain ↑/↓, Enter and Esc while the nav has the keyboard.
@@ -289,6 +334,9 @@ export const remoteMethods = {
   // A click into an area: it's the selected one now (no outline: that's only for the keys).
   zoneClick(zone) {
     if (zoneNow() !== zone) setShared("pipeline.zone", { zone, at: Date.now(), quiet: true });
+    // The click also gives the area the keys (so plain arrows move straight away), unless it landed in a
+    // text box (that just took the keyboard itself: its press comes first, see markTyping).
+    if ((zone === "main" || zone === "nav") && Date.now() - typingAt > 80) { try { this.zoneFocus?.focus(); } catch {} }
   },
 
   // Each copy, drawing: take the keyboard if the zone moved to the area this copy draws.
@@ -310,6 +358,10 @@ export const remoteMethods = {
           else if (part === "session" && props()?.side === "right") this.sessReply?.focus?.();
           // A web tab: the panel's header copy (always drawn) hands the page the keyboard.
           else if (props()?.tabsBar && activeWeb()) run("web.focus", { id: activeWeb() });
+          // A page (New tab, Calendar): its own handle takes the keys, on its first stop.
+          else if ((part === "newtab" || part === "calendar") && props()?.side === "right") {
+            this.zoneFocus?.focus(); this.pageOn = true; this.pageCur = this.pageRows?.[0]?.id ?? null;
+          }
         } else if (z.zone === "main" && part === "main") {
           if (z.into && this.currentView?.() === "bots" && shared("pipeline.sessSel") && this.sessReply?.focus) this.sessReply.focus();
           else this.zoneFocus?.focus();
