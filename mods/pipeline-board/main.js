@@ -38,6 +38,7 @@ import { codeTabMethods } from "./codetab.js";
 import { remoteMethods } from "./remote.js";
 import { liveMethods } from "./live.js";
 import { systemMethods } from "./system.js";
+import { quickLinksMethods } from "./quicklinks.js";
 import { Overview as TicketOverview } from "./ticket/overview.js";
 import { islandMethods, clock24 } from "./island.js";
 import { weatherMethods, weatherHex, weatherTint, weatherIsLight } from "./weather.js";
@@ -1529,7 +1530,8 @@ export default class PipelineBoard extends View {
       // Settings, at the bottom of the rail too.
       .child(div().flex_1().min_h(12))
       // The Live area (the focus timer), just above Settings.
-      .children([this.liveArea(true)].filter(Boolean))
+      // The quick links, then the Live area (the focus timer).
+      .children([this.quickLinks(true), this.liveArea(true)].filter(Boolean))
       // (Hovering Settings doesn't slide the whole nav out: it shuts it, and cancels one on its way.)
       // Hovering Settings: a small menu to switch Light / Dark / System (and open Settings).
       .child(this.settingsHover(div().id("nav-settings").size(46).relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
@@ -1593,6 +1595,7 @@ export default class PipelineBoard extends View {
         .when(props()?.part !== "peek", (el) => el.child(v_flex().flex_none().px(4).pb(10).gap(4)
           // A line over the bottom section (the timer and Settings), apart from the list above.
           .child(div().flex_none().h(1).mx(4).mb(4).bg(O.border))
+          .child(this.quickLinks())
           .child(this.liveArea()).child(settingsRow)));
     }
     if (props()?.part === "sidebar" && shared("pipeline.navWide") !== false) setShared("pipeline.navWide", false);
@@ -5416,4 +5419,4 @@ export default class PipelineBoard extends View {
 }
 
 // Pages and pieces kept in their own files, as methods on the board.
-Object.assign(PipelineBoard.prototype, assistantsMethods, projectsMethods, needsPageMethods, topbarMethods, rightTabsMethods, allTicketsMethods, panelCtlMethods, lookMethods, codeTabMethods, remoteMethods, liveMethods, islandMethods, weatherMethods, systemMethods);
+Object.assign(PipelineBoard.prototype, assistantsMethods, projectsMethods, needsPageMethods, topbarMethods, rightTabsMethods, allTicketsMethods, panelCtlMethods, lookMethods, codeTabMethods, remoteMethods, liveMethods, islandMethods, weatherMethods, systemMethods, quickLinksMethods);
