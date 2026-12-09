@@ -73,20 +73,44 @@ function parseDiff(text) {
 
 // `drawing`: called while the page draws (it already shows "Loading"), so no redraw is asked for now:
 // cx.notify() isn't allowed during render. The fetch's own notify, later, redraws.
+// Keyed by the PR's address (a PR's id differs between the lists and a link: keyed by id, it loaded
+// again from scratch as soon as the lists arrived). The PR shows as soon as `gh pr view` answers (the
+// diff follows); a PR seen before shows at once from the cache and refreshes behind it.
+export const prKey = (item) => String(item?.url ?? item?.id ?? "").replace(/\/+$/, "");
 export function loadPr(view, item, cx, drawing = false) {
   if (!item) return;
-  view.pr = { id: item.id, loading: true };
+  const key = prKey(item);
+  view.prCache ??= {};
+  const have = view.prCache[key];
+  view.pr = have ? { ...have, id: key, item, refreshing: true } : { id: key, item, loading: true };
   if (!drawing) cx.notify();
+  const cur = () => view.pr?.id === key;
   cx.spawn(async (cx) => {
-    const [v, d] = await Promise.all([
-      exec("gh", ["pr", "view", item.url, "--json", FIELDS], { timeout: 60000 }),
-      exec("gh", ["pr", "diff", item.url], { timeout: 60000 }),
-    ]);
-    if (view.pr?.id !== item.id) return;
-    if (v.code !== 0) { view.pr = { id: item.id, error: (v.stderr || "gh pr view failed").trim() }; cx.notify(); return; }
-    view.pr = { id: item.id, item, data: JSON.parse(v.stdout), files: d.code === 0 ? parseDiff(d.stdout) : [], at: Date.now() };
-    cx.notify();
+    const v = await exec("gh", ["pr", "view", item.url, "--json", FIELDS], { timeout: 60000 });
+    if (v.code !== 0) { if (cur() && !have) { view.pr = { id: key, item, error: (v.stderr || "gh pr view failed").trim() }; cx.notify(); } return; }
+    let data;
+    try { data = JSON.parse(v.stdout); } catch { return; }
+    view.prCache[key] = { ...(view.prCache[key] ?? {}), id: key, item, data, at: Date.now() };
+    if (cur()) { view.pr = { ...view.prCache[key], refreshing: view.prCache[key].files == null }; cx.notify(); }
   });
+  cx.spawn(async (cx) => {
+    const d = await exec("gh", ["pr", "diff", item.url], { timeout: 60000 });
+    const files = d.code === 0 ? parseDiff(d.stdout) : [];
+    view.prCache[key] = { ...(view.prCache[key] ?? {}), id: key, item, files };
+    if (cur() && view.pr.data) { view.pr = { ...view.prCache[key], refreshing: false }; cx.notify(); }
+    else if (cur()) { view.pr = { ...view.pr, files }; }
+  });
+}
+
+// A grey bar of the skeleton (the PR's shape while it loads).
+const bone = (w, h = 12) => div().w(w).h(h).flex_none().rounded(R.sm).bg(O.fg + "12");
+function prSkeleton() {
+  return v_flex().w_full().max_w(932).mx_auto().px(24).py(20).gap(14)
+    .child(bone(220, 14)).child(bone("90%")).child(bone("75%")).child(bone("82%"))
+    .child(div().h(6))
+    .child(h_flex().gap(10).child(bone(120, 28)).child(bone(120, 28)).child(bone(90, 28)))
+    .child(div().h(6))
+    .children([0, 1, 2].map(() => h_flex().gap(10).items_center().child(bone(24, 24)).child(v_flex().flex_1().gap(6).child(bone("40%")).child(bone("85%")))));
 }
 
 function checks(data) {
@@ -137,7 +161,7 @@ export function prPage(view, cx) {
   const item = items.find((i) => i.id === selId) ?? (view.pr?.item?.id === selId ? view.pr.item : null);
   if (!item) return v_flex().flex_1().items_center().justify_center().text_size(T.base).text_color(O.passive)
     .child(items.length ? "Pick a PR in the panel on the left." : "Nothing to review right now.");
-  if (view.pr?.id !== item.id && cx) loadPr(view, item, cx, true);
+  if (view.pr?.id !== prKey(item) && cx) loadPr(view, item, cx, true);
   const p = view.pr ?? {};
   const d = p.data;
   const tab = view.prTab ?? "conversation";
@@ -350,8 +374,8 @@ const inline = (...kids) => h_flex().gap(8).items_center().min_w(0).text_size(T.
 
 function detailPane(view, cx, pr, mine) {
   if (!pr) return v_flex().flex_1().h_full().items_center().justify_center().text_size(T.base).text_color(O.passive).child("Pick a PR on the left.");
-  if (view.pr?.id !== pr.id && cx) loadPr(view, pr, cx, true);
-  const p = view.pr?.id === pr.id ? view.pr : { loading: true };
+  if (view.pr?.id !== prKey(pr) && cx) loadPr(view, pr, cx, true);
+  const p = view.pr?.id === prKey(pr) ? view.pr : { loading: true };
   const d = p.data;
   const group = d ? (d.state === "MERGED" ? "merged" : d.state === "CLOSED" ? "closed" : pr.group) : pr.group;
   const tab = view.prTab === "files" ? "files" : "overview";
@@ -395,7 +419,8 @@ function detailPane(view, cx, pr, mine) {
     .when(Boolean(view.prError), (el) => el.child(div().max_w(260).truncate().text_size(T.xs).text_color(O.failed).child(view.prError)))
     .when(Boolean(action), (el) => el.child(action));
 
-  const body = p.loading ? div().p(24).text_size(T.sm).text_color(O.passive).child("Loading the PR…")
+  const body = p.loading ? prSkeleton()
+    : tab === "files" && p.files == null ? div().p(24).text_size(T.sm).text_color(O.passive).child("Loading the diff…")
     : p.error ? div().p(24).text_size(T.sm).text_color(O.failed).child(p.error)
     : tab === "files" ? filesView(view, p) : overview(view, pr, d, group, ticket, tk, mine);
 
