@@ -1575,7 +1575,12 @@ export default class PipelineBoard extends View {
         .when(scope !== "settings", (el) => el.hover((st) => st.bg(O.hover)))
         .on_click((_e, cx) => { go("settings", "settings"); cx.notify(); })
         .child(svg("mods/workspace-chrome/settings.svg").size(16).flex_none().text_color(scope === "settings" ? O.fg : O.fg + "b3"))
-        .child(div().flex_1().text_size(T.base).font_semibold().text_color(O.fg + "e6").child("Settings")));
+        .child(div().flex_1().text_size(T.base).font_semibold().text_color(O.fg + "e6").child("Settings"))
+        // Light / dark in one click: the sun or moon at the row's end (the other mode's icon).
+        .child(div().id("navi-mode").size(26).flex_none().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
+          .hover((st) => st.bg(O.fg + "1f")).tooltip(isLight() ? "Dark mode" : "Light mode")
+          .on_click((_e, cx) => { cx.stop_propagation(); this.setAppearance(isLight() ? "dark" : "light", cx); cx.notify(); })
+          .child(svg(`mods/pipeline-board/icons/${isLight() ? "moon" : "sun"}.svg`).size(15).text_color(O.fg + "b3"))));
       const title = PLACES.find(([k]) => k === place)?.[1] ?? (scope === "settings" ? "Settings" : "");
       this.navTint = tintOf(place);
       const { listed, body } = listOf(place);
