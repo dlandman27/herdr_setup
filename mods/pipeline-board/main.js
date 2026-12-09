@@ -1553,12 +1553,14 @@ export default class PipelineBoard extends View {
         .when(peek, (el) => el.child(div().id("navi-pin").size(36).rounded(R.md).flex().items_center().justify_center().cursor_pointer().tooltip("Keep open")
           .hover((st) => st.bg(O.fg + "12"))
           .on_click(() => { run("layout.resize", { id: "hive", px: Math.max(...(findNode(herdrLayout(), "hive")?.snap?.stops ?? [268])) }); run("layout.peek_close"); })
-          .child(svg("mods/pipeline-board/icons/expand.svg").size(15).text_color(O.fg + "b3"))))
-        .child(div().id("navi-settings").size(36).rounded(R.md).flex().items_center().justify_center().cursor_pointer().tooltip("Settings")
-          .when(scope === "settings", (el) => el.bg(O.fg + "14"))
-          .when(scope !== "settings", (el) => el.hover((st) => st.bg(O.fg + "12")))
-          .on_click((_e, cx) => { go("settings", "settings"); cx.notify(); })
-          .child(svg("mods/workspace-chrome/settings.svg").size(17).text_color(scope === "settings" ? O.fg : O.fg + "b3")));
+          .child(svg("mods/pipeline-board/icons/expand.svg").size(15).text_color(O.fg + "b3"))));
+      // Settings, at the bottom (under the Live area), as in the rail.
+      const settingsRow = this.settingsHover(h_flex().id("navi-settings").h(34).px(10).gap(10).items_center().rounded(R.md).cursor_pointer()
+        .when(scope === "settings", (el) => el.bg(O.fg + "1f"))
+        .when(scope !== "settings", (el) => el.hover((st) => st.bg(O.hover)))
+        .on_click((_e, cx) => { go("settings", "settings"); cx.notify(); })
+        .child(svg("mods/workspace-chrome/settings.svg").size(16).flex_none().text_color(scope === "settings" ? O.fg : O.fg + "b3"))
+        .child(div().flex_1().text_size(T.base).font_semibold().text_color(O.fg + "e6").child("Settings")));
       const title = PLACES.find(([k]) => k === place)?.[1] ?? (scope === "settings" ? "Settings" : "");
       this.navTint = tintOf(place);
       const { listed, body } = listOf(place);
@@ -1572,7 +1574,7 @@ export default class PipelineBoard extends View {
           .when(peek, (el) => el.on_mouse_up("left", (_e, cx) => { this.peekT = cx.timer.after(120, () => run("layout.peek_close")); })))
         // The Live area (the focus timer), at the bottom.
         // (Not in the rail's hover panel: the rail has its own clock.)
-        .when(props()?.part !== "peek", (el) => el.child(div().flex_none().px(4).pb(10).child(this.liveArea())));
+        .when(props()?.part !== "peek", (el) => el.child(v_flex().flex_none().px(4).pb(10).gap(4).child(this.liveArea()).child(settingsRow)));
     }
     if (props()?.part === "sidebar" && shared("pipeline.navWide") !== false) setShared("pipeline.navWide", false);
     return v_flex().id("nav").size_full().min_w(220).pl(8).pr(4).pt(10).pb(10).gap(2).overflow_y_scrollbar().text_color(O.fg)
