@@ -3,7 +3,7 @@
 // Files (the diff; click a line to comment on it on GitHub), and a review bar (Approve, Request changes,
 // Comment). Approve goes through `desk act approve`, which also reacts ✅ in the Slack thread.
 import { div, svg, image } from "gpui-kit";
-import { v_flex, h_flex, Input, Textarea } from "gpui-base";
+import { v_flex, h_flex, Input, Textarea, Popup } from "gpui-base";
 import { exec, shared, setShared } from "herdr";
 import { O, T, R, MONO, N as NEUTRAL } from "./look.js";
 import * as ui from "./ui.js";
@@ -425,141 +425,307 @@ const prop = (label, value, right = null) => h_flex().min_h(36).gap(16).items_ce
   .when(Boolean(right), (el) => el.child(right));
 const inline = (...kids) => h_flex().gap(8).items_center().min_w(0).text_size(T.sm).text_color(O.fg).children(kids.filter(Boolean));
 
+// ── The PR view (one PR: the Reviews page's right card, a project's PRs page, a right-panel tab) ──────
+// One header (state, title, where, size; TLDR, GitHub, the review menu or Merge) over tabs (Overview,
+// Diff, Checks). The Overview is two columns like the ticket page: what's blocking the merge (each
+// with the button that fixes it), the TLDR, the description and activity; details in a sidebar.
+const CHECK_BAD = ["FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"];
+const checkState = (x) => x.conclusion || x.state || x.status;
+const checkKind = (x) => (CHECK_BAD.includes(checkState(x)) ? "fail"
+  : ["PENDING", "IN_PROGRESS", "QUEUED", "EXPECTED", "WAITING", "REQUESTED"].includes(checkState(x)) || (!x.conclusion && x.status && x.status !== "COMPLETED") ? "run"
+  : ["SKIPPED", "NEUTRAL", "STALE"].includes(checkState(x)) ? "skip" : "pass");
+const checkName = (x) => x.name ?? x.context ?? "check";
+// GitHub Actions run ids behind failing checks (for Re-run failed).
+const runIdsOf = (runs) => [...new Set(runs.map((x) => /\/actions\/runs\/(\d+)/.exec(x.detailsUrl ?? x.targetUrl ?? "")?.[1]).filter(Boolean))];
+const repoOf = (url) => /github\.com\/([^/]+\/[^/]+)\/pull/.exec(url ?? "")?.[1] ?? "";
+
+// A gh action from the merge box (re-run, update branch, ready for review), then a reload.
+function prDo(view, cx, pr, kind, args) {
+  view.prBusy = kind; view.prError = null; cx.notify();
+  cx.spawn(async (cx) => {
+    let bad = null;
+    for (const a of args) {
+      const r = await exec("gh", a, { timeout: 120000 }).catch((e) => ({ code: 1, stderr: String(e) }));
+      if (r.code !== 0) { bad = (r.stderr || r.stdout || `${kind} failed`).trim().split("\n").pop(); break; }
+    }
+    view.prBusy = null;
+    view.prError = bad;
+    view.prDone = bad ? null : { kind, at: Date.now() };
+    loadPr(view, pr, cx);
+    cx.notify();
+  });
+}
+
 function detailPane(view, cx, pr, mine) {
   if (!pr) return v_flex().flex_1().h_full().items_center().justify_center().text_size(T.base).text_color(O.passive).child("Pick a PR on the left.");
   if (view.pr?.id !== prKey(pr) && cx) loadPr(view, pr, cx, true);
   const p = view.pr?.id === prKey(pr) ? view.pr : { loading: true };
   const d = p.data;
   const group = d ? (d.state === "MERGED" ? "merged" : d.state === "CLOSED" ? "closed" : pr.group) : pr.group;
-  const tab = view.prTab === "files" ? "files" : "overview";
+  const tab = ["files", "checks"].includes(view.prTab) ? view.prTab : "overview";
   const ticket = ticketOf(pr, d);
-  const tk = ticket && (shared("pipeline.paletteTickets") ?? []).find((x) => x.id === ticket);
-  const open = group === "ready" || group === "open";
+  const open = group === "ready" || group === "open" || d?.state === "OPEN";
   const busy = view.prBusy;
   const add = d?.additions ?? pr.add, del = d?.deletions ?? pr.del;
+  const runs = d?.statusCheckRollup ?? [];
+  const failing = runs.filter((x) => checkKind(x) === "fail"), running = runs.filter((x) => checkKind(x) === "run");
+  const wide = (view.prW ?? 900) >= 820;
 
-  const action = !open ? null
-    : mine ? (group === "ready"
-      ? h_flex().id("pr-merge").h(30).px(14).gap(7).items_center().rounded_full().cursor_pointer().bg(INDIGO).hover((st) => st.bg("#6e79e0"))
-        .text_size(T.sm).font_medium().text_color("#ffffff").on_click((_e, cx) => { if (!busy) mergePr(view, cx, pr); })
-        .child(prIcon("merged", 14).text_color("#ffffff"))
-        .child(div().child(busy === "merge" ? "Merging…" : view.prMergeAsk === pr.id ? "Confirm squash & merge" : "Squash & merge"))
-      : null)
-    : ui.button("pr-approve-top", busy === "approve" ? "Approving…" : "Approve", { variant: "default", size: "xs", onClick: busy ? null : (cx) => prAct(view, cx, "approve") });
+  // State: the pill at the start of the header.
+  const [stLabel, stColor] = group === "merged" ? ["Merged", PURPLE] : group === "closed" ? ["Closed", GREY] : d?.isDraft ? ["Draft", GREY] : ["Open", GREEN];
+  const statePill = h_flex().flex_none().h(24).px(9).gap(5).items_center().rounded_full().bg(stColor + "26")
+    .child(prIcon(group === "merged" ? "merged" : group === "closed" ? "closed" : "open", 13).text_color(stColor))
+    .child(div().text_size(T.xs).font_semibold().text_color(stColor).child(stLabel));
 
-  // The bar: ticket › PR, its size; where it lives and GitHub on the right.
-  const bar = h_flex().flex_none().h(52).px(16).gap(10).items_center().border_b(1).border_color(O.border).text_size(T.sm)
-    .when(Boolean(ticket), (el) => el
-      .child(h_flex().id("pr-tk").gap(6).items_center().flex_none().cursor_pointer().text_color(O.fg).hover((st) => st.text_color(O.ink))
-        .on_click(() => setShared("pipeline.openTicket", { id: ticket }))
-        .child(svg(ICON("pr-review/icons/status-started")).size(14).text_color(O.needs)).child(div().font_medium().child(ticket)))
-      .child(svg(ICON("workspace-chrome/chevron-right")).size(12).flex_none().text_color(O.passive)))
-    .child(prIcon(group, 14))
-    .child(div().flex_1().min_w(0).overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(O.fg).child(d?.title ?? pr.title))
-    .when(add != null, (el) => el.child(h_flex().flex_none().gap(5).font_family(MONO).text_size(T.xs)
-      .child(div().text_color(GREEN).child(`+${add}`)).child(div().text_color(O.failed).child(`-${del}`))))
-    .child(h_flex().flex_none().gap(6).items_center().pl(8).font_family(MONO).text_size(T.xs).text_color(O.mutedFg)
-      .child(prIcon("open", 12).text_color(O.mutedFg)).child(div().child(`${pr.repo.split("/").pop()}#${pr.number}`)))
-    // (Your browser: a GitHub PR link in the app opens this view.)
-    .child(ui.button("pr-gh", "GitHub", { variant: "ghost", size: "xs", onClick: () => exec("open", [pr.url]) }));
+  // The review menu (someone else's open PR) or Merge (yours, when nothing blocks it).
+  const mergeable = open && !d?.isDraft && ["CLEAN", "UNSTABLE", "HAS_HOOKS"].includes(d?.mergeStateStatus);
+  const revTrigger = h_flex().id("pr-rev").h(28).px(12).gap(6).flex_none().items_center().rounded_full().cursor_pointer()
+      .bg(O.fg).text_size(T.sm).font_semibold().text_color(NEUTRAL[950]).hover((st) => st.opacity(0.9))
+      .on_click((_e, cx) => { view.prRevMenu = !view.prRevMenu; cx.notify(); })
+      .child(busy === "approve" ? "Approving…" : "Review").child(svg(ICON("workspace-chrome/chevron-down")).size(12).text_color(NEUTRAL[950]));
+  const reviewMenu = open && !mine && (!view.prRevMenu ? revTrigger : Popup.new("pr-rev-pop", revTrigger).anchor("top_right")
+    .when(true, (el) => el.content(v_flex().id("pr-rev-menu").mt(6).w(220).p(6).gap(2).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg()
+      .on_mouse_down_out((_e, cx) => { view.prRevMenu = false; cx.notify(); })
+      .children([["approve", "Approve", "workspace-chrome/check", GREEN], ["changes", "Request changes…", "workspace-chrome/x", O.failed], ["comment", "Comment…", "pr-review/icons/status-review", O.mutedFg]]
+        .map(([k, l, ic, col]) => h_flex().id(`pr-rev-${k}`).h(34).px(8).gap(10).items_center().rounded(R.md).cursor_pointer().hover((st) => st.bg(O.hover))
+          .on_click((_e, cx) => {
+            view.prRevMenu = false;
+            // Approve goes at once (with whatever's in the box); the others open the box to write in.
+            if (k === "approve") prAct(view, cx, "approve"); else { view.prReview = k; view.prTab = "overview"; }
+            cx.notify();
+          })
+          .child(svg(ICON(ic)).size(14).text_color(col)).child(div().text_size(T.sm).text_color(O.fg).child(l)))))));
+  const mergeBtn = open && mine && h_flex().id("pr-merge").h(28).px(12).gap(6).flex_none().items_center().rounded_full()
+    .when(mergeable, (el) => el.cursor_pointer().bg(INDIGO).hover((st) => st.bg("#6e79e0")).on_click((_e, cx) => { if (!busy) mergePr(view, cx, pr); }))
+    .when(!mergeable, (el) => el.bg(O.fg + "14").tooltip("Not mergeable yet: see Merge status"))
+    .child(prIcon("merged", 13).text_color(mergeable ? "#ffffff" : O.passive))
+    .child(div().text_size(T.sm).font_semibold().text_color(mergeable ? "#ffffff" : O.passive)
+      .child(busy === "merge" ? "Merging…" : view.prMergeAsk === pr.id ? "Confirm merge" : "Squash & merge"));
 
-  const tabs = h_flex().flex_none().px(16).pt(12).pb(4).gap(6).items_center()
-    .children([["overview", "Overview"], ["files", `Diff${d ? ` ${d.changedFiles}` : ""}`]].map(([k, l]) =>
-      h_flex().id(`prdt-${k}`).h(30).px(13).items_center().rounded_full().cursor_pointer().text_size(T.sm).font_medium()
-        .when(tab === k, (el) => el.bg(O.fg + "14").text_color(O.fg)).when(tab !== k, (el) => el.text_color(O.mutedFg).hover((st) => st.bg(O.hover)))
-        .on_click((_e, cx) => { view.prTab = k; cx.notify(); }).child(l)))
-    .child(div().w(4)).child(tldrButton(view, pr))
-    .child(div().flex_1())
-    .when(Boolean(view.prError), (el) => el.child(div().max_w(260).truncate().text_size(T.xs).text_color(O.failed).child(view.prError)))
-    .when(Boolean(action), (el) => el.child(action));
+  const header = v_flex().flex_none().border_b(1).border_color(O.border)
+    .child(h_flex().h(52).px(16).gap(10).items_center()
+      .child(statePill)
+      .when(Boolean(ticket), (el) => el.child(h_flex().id("pr-tk").flex_none().h(24).px(8).items_center().rounded(R.md).cursor_pointer()
+        .bg(O.fg + "0d").hover((st) => st.bg(O.fg + "1a")).font_family(MONO).text_size(T.xs).text_color(O.mutedFg)
+        .on_click(() => setShared("pipeline.openTicket", { id: ticket })).child(ticket)))
+      .child(div().flex_1().min_w(0).truncate().text_size(T.md).font_semibold().text_color(O.fg).child(d?.title ?? pr.title ?? ""))
+      .when(wide, (el) => el.child(div().flex_none().font_family(MONO).text_size(T.xs).text_color(O.passive).child(`${String(pr.repo ?? repoOf(pr.url)).split("/").pop()}#${pr.number ?? d?.number ?? ""}`)))
+      .when(add != null && wide, (el) => el.child(h_flex().flex_none().gap(5).font_family(MONO).text_size(T.xs)
+        .child(div().text_color(GREEN).child(`+${add}`)).child(div().text_color(O.failed).child(`−${del}`))))
+      .child(tldrButton(view, pr))
+      .child(linkMenu(view, pr, ticket))
+      .child(ui.button("pr-gh", "GitHub", { variant: "ghost", size: "xs", onClick: () => exec("open", [pr.url]) }))
+      .when(Boolean(reviewMenu), (el) => el.child(reviewMenu))
+      .when(Boolean(mergeBtn), (el) => el.child(mergeBtn)))
+    .child(h_flex().h(40).px(12).gap(4).items_center()
+      .children([["overview", "Overview", null], ["files", "Diff", d ? `${d.changedFiles} files` : null],
+        ["checks", "Checks", !runs.length ? null : failing.length ? `${failing.length} failing` : running.length ? `${running.length} running` : "passing"]].map(([k, l, n]) =>
+        ui.pageKb(`prdt-${k}`, (cx) => { view.prTab = k; cx.notify(); }, h_flex().id(`prdt-${k}`).h(30).px(12).gap(6).items_center().rounded_full().cursor_pointer().text_size(T.sm).font_medium()
+          .when(tab === k, (el) => el.bg(O.fg + "14").text_color(O.fg)).when(tab !== k, (el) => el.text_color(O.mutedFg).hover((st) => st.bg(O.hover)))
+          .on_click((_e, cx) => { view.prTab = k; cx.notify(); })
+          .child(l)
+          .when(Boolean(n), (el) => el.child(div().text_size(T.xs).text_color(k === "checks" && failing.length ? O.failed : k === "checks" && running.length ? O.validating : O.passive).child(n))))))
+      .child(div().flex_1())
+      .when(Boolean(view.prError), (el) => el.child(div().max_w(320).truncate().text_size(T.xs).text_color(O.failed).child(view.prError))));
 
   const body = p.loading ? prSkeleton()
-    : tab === "files" && p.files == null ? div().p(24).text_size(T.sm).text_color(O.passive).child("Loading the diff…")
     : p.error ? div().p(24).text_size(T.sm).text_color(O.failed).child(p.error)
-    : tab === "files" ? filesView(view, p) : overview(view, pr, d, group, ticket, tk, mine);
-
-  // Reviewing someone else's open PR: the review box under the page.
-  // (Centred under the overview, as wide as its text.)
-  const reviewBox = !mine && open && tab === "overview" && v_flex().w_full().max_w(932).gap(8).p(10).rounded(R.lg).bg(O.fg + "08").border(1).border_color(O.border)
-    .child(div().child(Textarea.new(view.prBody).w_full().text_size(T.sm).text_color(O.fg)))
-    .child(h_flex().gap(6).items_center().child(div().flex_1())
-      .child(ui.button("pr-comment", busy === "comment" ? "Sending…" : "Comment", { variant: "ghost", size: "xs", onClick: busy ? null : (cx) => prAct(view, cx, "comment") }))
-      .child(ui.button("pr-changes", busy === "changes" ? "Sending…" : "Request changes", { variant: "secondary", size: "xs", onClick: busy ? null : (cx) => prAct(view, cx, "changes") }))
-      .child(ui.button("pr-approve", busy === "approve" ? "Approving…" : "Approve", { variant: "default", size: "xs", onClick: busy ? null : (cx) => prAct(view, cx, "approve") })));
+    : tab === "files" ? (p.files == null ? div().p(24).text_size(T.sm).text_color(O.passive).child("Loading the diff…") : filesView(view, p))
+    : tab === "checks" ? checksView(view, cx, pr, d)
+    : overview(view, cx, pr, d, group, ticket, mine, wide);
 
   return v_flex().flex_1().min_w(0).h_full().min_h(0)
-    .child(bar).child(tabs)
-    .child(v_flex().id("pr-scroll").flex_1().min_h(0).overflow_y_scrollbar()
-      .when(Boolean(view.prTldrOn), (el) => el.child(div().w_full().px(16).pt(10).child(tldrCard(view, cx, pr))))
-      .child(body))
-    .when(Boolean(reviewBox), (el) => el.child(h_flex().flex_none().w_full().justify_center().px(16).mb(14).child(reviewBox)));
+    .on_size_change((size, cx) => { if (Math.abs((view.prW ?? 0) - size.width) > 20) { view.prW = size.width; cx.notify(); } })
+    .child(header)
+    .child(v_flex().id("pr-scroll").flex_1().min_h(0).overflow_y_scrollbar().child(body));
 }
 
-function overview(view, pr, d, group, ticket, tk, mine) {
+// The link button: a dropdown to copy the PR's link or its ticket's (Linear) link.
+function linkMenu(view, pr, ticket) {
+  const tkUrl = ticket && ((view.cards?.() ?? []).find((c) => c.id === ticket)?.url ?? `https://linear.app/chalkboard/issue/${ticket}`);
+  const copied = view.prCopied && Date.now() - view.prCopied.at < 1500 ? view.prCopied.what : null;
+  const item = (id, icon, label, url) => h_flex().id(id).h(34).px(8).gap(10).items_center().rounded(R.md).cursor_pointer().hover((st) => st.bg(O.hover))
+    .on_click((_e, cx) => {
+      cx.write_to_clipboard(url);
+      view.prCopied = { what: id, at: Date.now() }; view.prLinkMenu = false;
+      cx.timer.after(1600, (cx) => cx.notify());
+      cx.notify();
+    })
+    .child(svg(ICON(icon)).size(14).flex_none().text_color(O.mutedFg))
+    .child(v_flex().flex_1().min_w(0).child(div().text_size(T.sm).text_color(O.fg).child(label))
+      .child(div().truncate().font_family(MONO).text_size(T.xs).text_color(O.passive).child(url.replace(/^https:\/\//, ""))));
+  const trigger = h_flex().id("pr-link").size(28).flex_none().items_center().justify_center().rounded_full().cursor_pointer()
+    .bg(copied ? GREEN + "26" : "#00000000").hover((st) => st.bg(O.fg + "14")).tooltip(copied ? "Copied" : "Copy a link")
+    .on_click((_e, cx) => { view.prLinkMenu = !view.prLinkMenu; cx.notify(); })
+    .child(svg(ICON(copied ? "workspace-chrome/check" : "pipeline-board/icons/link")).size(14).text_color(copied ? GREEN : O.fg + "b3"));
+  if (!view.prLinkMenu) return trigger;
+  return Popup.new("pr-link-pop", trigger).anchor("top_right")
+    .content(v_flex().id("pr-link-menu").mt(6).w(300).p(6).gap(2).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg()
+      .on_mouse_down_out((_e, cx) => { view.prLinkMenu = false; cx.notify(); })
+      .child(item("cp-pr", "pr-review/icons/pr", "Copy PR link", pr.url))
+      .when(Boolean(tkUrl), (el) => el.child(item("cp-tk", "pr-review/icons/linear", `Copy ticket link · ${ticket}`, tkUrl))));
+}
+
+// What's between this PR and merged: checks, reviews, the branch, draft. Each row its state and the
+// button that fixes it.
+function mergeBox(view, cx, pr, d, mine) {
+  const runs = d.statusCheckRollup ?? [];
+  const fail = runs.filter((x) => checkKind(x) === "fail"), run = runs.filter((x) => checkKind(x) === "run");
+  const busy = view.prBusy;
+  const mark = (kind) => kind === "ok" ? svg(ICON("workspace-chrome/check")).size(15).text_color(GREEN)
+    : kind === "bad" ? svg(ICON("workspace-chrome/x")).size(15).text_color(O.failed)
+    : kind === "wait" ? svg(ICON("workspace-chrome/clock")).size(15).text_color(O.validating)
+    : div().size(15).flex().items_center().justify_center().child(div().size(8).rounded_full().border(2).border_color(O.needs));
+  const row = (id, kind, text, sub, action) => h_flex().id(id).min_h(44).px(14).py(8).gap(12).items_center().border_t(1).border_color(O.border)
+    .child(div().w(18).flex_none().flex().items_center().justify_center().child(mark(kind)))
+    .child(v_flex().flex_1().min_w(0).gap(2)
+      .child(div().text_size(T.sm).font_medium().text_color(O.fg).child(text))
+      .when(Boolean(sub), (el) => el.child(div().truncate().text_size(T.xs).text_color(O.mutedFg).child(sub))))
+    .when(Boolean(action), (el) => el.child(action));
+  const btn = (id, label, kind, onClick) => ui.button(id, busy === kind ? "Working…" : label, { variant: "outline", size: "xs", onClick: busy ? null : onClick });
+  const repo = repoOf(pr.url);
+  const rows = [];
+  // Draft.
+  if (d.isDraft) rows.push(row("mb-draft", "warn", "Draft", "Not ready for review yet", mine && btn("mb-ready", "Ready for review", "ready", (cx) => prDo(view, cx, pr, "ready", [["pr", "ready", pr.url]]))));
+  // Checks.
+  if (!runs.length) rows.push(row("mb-checks", "ok", "No checks", null, null));
+  else if (fail.length) rows.push(row("mb-checks", "bad", `${fail.length} check${fail.length === 1 ? "" : "s"} failing`, fail.map(checkName).join(", "),
+    h_flex().gap(6)
+      .child(ui.button("mb-see", "See", { variant: "ghost", size: "xs", onClick: (cx) => { view.prTab = "checks"; cx.notify(); } }))
+      .when(runIdsOf(fail).length > 0, (el) => el.child(btn("mb-rerun", "Re-run failed", "rerun", (cx) => prDo(view, cx, pr, "rerun", runIdsOf(fail).map((id) => ["run", "rerun", id, "--failed", "-R", repo])))))));
+  else if (run.length) rows.push(row("mb-checks", "wait", `${run.length} check${run.length === 1 ? "" : "s"} running`, `${runs.length - run.length} done`, null));
+  else rows.push(row("mb-checks", "ok", "All checks passed", `${runs.filter((x) => checkKind(x) === "pass").length} passed`, null));
+  // Reviews.
+  const by = (st) => (d.latestReviews ?? []).filter((r) => r.state === st).map((r) => r.author?.login).filter(Boolean);
+  const asked = (d.reviewRequests ?? []).map((r) => r.login ?? r.name ?? r.slug).filter(Boolean);
+  if (d.reviewDecision === "APPROVED") rows.push(row("mb-rev", "ok", "Approved", by("APPROVED").length ? `by ${by("APPROVED").join(", ")}` : null, null));
+  else if (d.reviewDecision === "CHANGES_REQUESTED") rows.push(row("mb-rev", "bad", "Changes requested", by("CHANGES_REQUESTED").length ? `by ${by("CHANGES_REQUESTED").join(", ")}` : null, null));
+  else rows.push(row("mb-rev", "warn", d.reviewDecision === "REVIEW_REQUIRED" ? "Review required" : "No reviews yet", asked.length ? `Asked: ${asked.join(", ")}` : null,
+    !mine && ui.button("mb-review", "Review", { variant: "outline", size: "xs", onClick: (cx) => { view.prReview = "comment"; cx.notify(); } })));
+  // The branch.
+  const ms = d.mergeStateStatus;
+  if (ms === "DIRTY") rows.push(row("mb-branch", "bad", "Conflicts with " + d.baseRefName, "Resolve them on GitHub or in the branch", ui.button("mb-gh", "Open on GitHub", { variant: "outline", size: "xs", onClick: () => exec("open", [pr.url]) })));
+  else if (ms === "BEHIND") rows.push(row("mb-branch", "warn", `Behind ${d.baseRefName}`, "Update it to merge", btn("mb-update", "Update branch", "update", (cx) => prDo(view, cx, pr, "update", [["pr", "update-branch", pr.url]]))));
+  else if (ms === "BLOCKED") rows.push(row("mb-branch", "warn", "Blocked", "Branch rules aren't met yet (reviews or checks)", null));
+  else rows.push(row("mb-branch", "ok", "No conflicts", `${d.headRefName} → ${d.baseRefName}`, null));
+  const clear = ["CLEAN", "UNSTABLE", "HAS_HOOKS"].includes(ms) && !d.isDraft;
+  return v_flex().id("pr-merge-box").w_full().rounded(R.lg).border(1).border_color(clear ? GREEN + "66" : O.cardEdge).bg(clear ? GREEN + "0d" : NEUTRAL[900]).overflow_hidden()
+    .child(h_flex().h(40).px(14).gap(8).items_center()
+      .child(div().text_size(T.sm).font_semibold().text_color(clear ? GREEN : O.fg).child(clear ? "Ready to merge" : "Merge status"))
+      .child(div().flex_1())
+      .when(Boolean(view.prDone) && Date.now() - view.prDone.at < 8000, (el) => el.child(div().text_size(T.xs).text_color(GREEN)
+        .child({ rerun: "Re-running…", update: "Branch updated", ready: "Marked ready" }[view.prDone.kind] ?? "Done"))))
+    .children(rows)
+    .when(clear && mine, (el) => el.child(h_flex().px(14).py(10).border_t(1).border_color(O.border).child(div().flex_1())
+      .child(h_flex().id("mb-merge").h(30).px(14).gap(6).items_center().rounded_full().cursor_pointer().bg(INDIGO).hover((st) => st.bg("#6e79e0"))
+        .on_click((_e, cx) => { if (!busy) mergePr(view, cx, pr); })
+        .child(prIcon("merged", 13).text_color("#ffffff"))
+        .child(div().text_size(T.sm).font_semibold().text_color("#ffffff").child(busy === "merge" ? "Merging…" : view.prMergeAsk === pr.id ? "Confirm squash & merge" : "Squash & merge")))));
+}
+
+// The review box: Request changes or Comment (opened from the Review menu), or a note with Approve.
+function reviewBox(view, pr) {
+  const kind = view.prReview, busy = view.prBusy;
+  const label = kind === "changes" ? "Request changes" : "Comment";
+  return v_flex().id("pr-review-box").w_full().gap(8).p(12).rounded(R.lg).bg(O.fg + "08").border(1).border_color(kind === "changes" ? O.failed + "66" : O.border)
+    .child(h_flex().gap(8).items_center()
+      .child(div().text_size(T.sm).font_semibold().text_color(kind === "changes" ? O.failed : O.fg).child(label))
+      .child(div().flex_1())
+      .child(ui.button("prr-x", "Cancel", { variant: "ghost", size: "xs", onClick: (cx) => { view.prReview = null; cx.notify(); } })))
+    .child(div().child(Textarea.new(view.prBody).w_full().text_size(T.sm).text_color(O.fg)))
+    .child(h_flex().gap(6).items_center().child(div().flex_1())
+      .child(ui.button("prr-send", busy === kind ? "Sending…" : label, { variant: kind === "changes" ? "destructive" : "default", size: "xs",
+        onClick: busy ? null : (cx) => { prAct(view, cx, kind); view.prReview = null; } })));
+}
+
+// The Checks tab: failing, running, then passed (folded) and skipped; each opens its page.
+function checksView(view, cx, pr, d) {
+  const runs = d?.statusCheckRollup ?? [];
+  if (!runs.length) return div().p(24).text_size(T.sm).text_color(O.passive).child("No checks on this PR.");
+  const groups = [["fail", "Failing", O.failed], ["run", "Running", O.validating], ["pass", "Passed", GREEN], ["skip", "Skipped", GREY]];
+  view.prChecksShut ??= new Set(["pass", "skip"]);
+  const repo = repoOf(pr.url);
+  const kids = [];
+  for (const [k, label, color] of groups) {
+    const list = runs.filter((x) => checkKind(x) === k);
+    if (!list.length) continue;
+    const shut = view.prChecksShut.has(k);
+    kids.push(h_flex().id(`pck-${k}`).h(36).px(12).gap(10).items_center().rounded(R.md).cursor_pointer().bg(color + "14").hover((st) => st.bg(color + "24"))
+      .on_click((_e, cx) => { if (shut) view.prChecksShut.delete(k); else view.prChecksShut.add(k); cx.notify(); })
+      .child(div().w(10).text_size(T.xs).text_color(O.mutedFg).child(shut ? "▸" : "▾"))
+      .child(div().text_size(T.base).font_semibold().child(label))
+      .child(div().font_family(MONO).text_size(T.sm).text_color(O.passive).child(String(list.length)))
+      .child(div().flex_1())
+      .when(k === "fail" && runIdsOf(list).length > 0, (el) => el.child(ui.button("pck-rerun", view.prBusy === "rerun" ? "Working…" : "Re-run failed", { variant: "outline", size: "xs",
+        onClick: view.prBusy ? null : (cx) => prDo(view, cx, pr, "rerun", runIdsOf(list).map((id) => ["run", "rerun", id, "--failed", "-R", repo])) }))));
+    if (shut) continue;
+    list.forEach((x, i) => kids.push(h_flex().id(`pc-${k}-${i}`).h(40).pl(34).pr(12).gap(10).items_center().rounded(R.md).cursor_pointer().hover((st) => st.bg(O.hover))
+      .on_click(() => { const u = x.detailsUrl ?? x.targetUrl; if (u) exec("open", [u]); })
+      .child(checkMark(k === "fail" ? "fail" : k === "run" ? "pending" : k === "pass" ? "pass" : null) ?? div().size(14))
+      .child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(O.fg).child(checkName(x)))
+      .when(Boolean(x.workflowName), (el) => el.child(div().flex_none().text_size(T.xs).text_color(O.passive).child(x.workflowName)))
+      .child(div().w(60).flex_none().text_right().text_size(T.xs).text_color(O.passive).child(x.completedAt ? age(x.completedAt) : ""))));
+  }
+  return v_flex().w_full().px(14).py(12).gap(2).children(kids);
+}
+
+function overview(view, cx, pr, d, group, ticket, mine, wide) {
   if (!d) return div();
   const author = d.author?.login ?? pr.author;
   const avatar = pr.avatar ? image(pr.avatar).size(20).flex_none().rounded_full() : div().size(20).flex_none().rounded_full().bg(NEUTRAL[700]);
-  // Status: what it is, then what it's waiting on.
-  const waiting = group === "ready" ? "Ready for merge" : group === "open" ? (d.isDraft ? "Draft" : d.reviewDecision === "CHANGES_REQUESTED" ? "Changes requested"
-    : d.mergeStateStatus === "DIRTY" ? "Has conflicts" : d.reviewDecision === "APPROVED" ? "Approved" : "Review required") : null;
-  const status = inline(prIcon(group, 15), div().child(group === "merged" ? "Merged" : group === "closed" ? "Closed" : d.isDraft ? "Draft" : "Open"),
-    waiting && div().text_color(O.mutedFg).child(waiting));
-  // Reviewers: who reviewed (✓ approved, ✗ changes) and who's still asked.
-  const REV = { APPROVED: ["workspace-chrome/check", GREEN], CHANGES_REQUESTED: ["workspace-chrome/x", O.failed], COMMENTED: ["pr-review/icons/status-review", O.mutedFg] };
-  const reviewers = [...(d.latestReviews ?? []).map((r) => [r.author?.login, r.state]), ...(d.reviewRequests ?? []).map((r) => [r.login ?? r.name ?? r.slug, "REQUESTED"])]
-    .filter(([who]) => who && who !== author);
-  const revEl = reviewers.length ? h_flex().gap(14).flex_wrap().children(reviewers.map(([who, st]) => inline(
-    div().size(20).flex_none().rounded_full().bg(O.fg + "1a").flex().items_center().justify_center().text_size(10).font_semibold().text_color(O.fg).child(who.slice(0, 2).toUpperCase()),
-    div().child(who), REV[st] ? svg(ICON(REV[st][0])).size(13).text_color(REV[st][1]) : div().text_size(T.xs).text_color(O.passive).child("requested"))))
-    : div().text_size(T.sm).text_color(O.passive).child("No reviewers");
-  // Checks: what failed by name, else a count.
-  const runs = d.statusCheckRollup ?? [];
-  const st = (x) => x.conclusion || x.state || x.status;
-  const failed = runs.filter((x) => ["FAILURE", "ERROR", "TIMED_OUT", "CANCELLED"].includes(st(x)));
-  const pending = runs.filter((x) => ["PENDING", "IN_PROGRESS", "QUEUED", "EXPECTED"].includes(st(x)) || (!x.conclusion && x.status && x.status !== "COMPLETED"));
-  const passed = runs.filter((x) => st(x) === "SUCCESS");
-  const checksEl = !runs.length ? div().text_size(T.sm).text_color(O.passive).child("No checks")
-    : inline(checkMark(failed.length ? (d.mergeStateStatus === "UNSTABLE" || d.mergeStateStatus === "CLEAN" ? "warn" : "fail") : pending.length ? "pending" : "pass"),
-      div().min_w(0).truncate().child(failed.length ? failed.map((x) => x.name ?? x.context).join(", ") : pending.length ? `${pending.length} running` : `${passed.length} passing`),
-      failed.length && div().flex_none().text_color(O.mutedFg).child(`${passed.length} passing`));
-  const BRANCH = { BEHIND: `Behind ${d.baseRefName}`, CLEAN: "Up to date", UNSTABLE: "Up to date", DIRTY: "Conflicts", BLOCKED: "Blocked", DRAFT: "Draft", HAS_HOOKS: "Up to date" };
-  const branchEl = inline(svg(ICON("pr-review/icons/branch")).size(14).text_color(d.mergeStateStatus === "DIRTY" ? O.failed : O.mutedFg),
-    div().child(BRANCH[d.mergeStateStatus] ?? (group === "merged" ? `Merged into ${d.baseRefName}` : d.mergeStateStatus?.toLowerCase() ?? "")));
-  const resolves = ticket && h_flex().id("pr-resolves").gap(8).items_center().min_w(0).cursor_pointer().text_size(T.sm).text_color(O.fg)
-    .on_click(() => setShared("pipeline.openTicket", { id: ticket }))
-    .child(svg(ICON("pr-review/icons/status-started")).size(14).flex_none().text_color(O.needs))
-    .child(div().flex_none().text_color(O.mutedFg).child(ticket))
-    .child(div().min_w(0).truncate().child(tk?.title ?? ""));
-
+  const open = d.state === "OPEN";
+  const tk = ticket && (shared("pipeline.paletteTickets") ?? []).find((x) => x.id === ticket);
+  // Activity: reviews (with a word) and comments, oldest first.
   const REVIEW = { APPROVED: ["approved", GREEN], CHANGES_REQUESTED: ["requested changes", O.failed], COMMENTED: ["commented", O.passive] };
   const activity = [
     ...(d.reviews ?? []).filter((r) => r.body || r.state !== "COMMENTED").map((r, i) => ({ at: r.submittedAt, who: r.author?.login, text: r.body, tag: REVIEW[r.state] ?? [r.state?.toLowerCase(), O.passive], id: `rv-${i}` })),
     ...(d.comments ?? []).map((c, i) => ({ at: c.createdAt, who: c.author?.login, text: c.body, tag: ["commented", O.passive], id: `cm-${i}` })),
   ].sort((a, b) => String(a.at).localeCompare(String(b.at)));
+  const section = (title, body) => v_flex().gap(10).child(div().text_size(T.sm).font_semibold().text_color(O.mutedFg).child(title)).child(body);
 
-  // Centred in the page, at most 980 wide.
-  return h_flex().w_full().justify_center().child(v_flex().w_full().px(24).pt(14).pb(28).gap(18).max_w(980)
-    .child(v_flex().gap(8)
-      .child(div().text_size(T.xl + 4).font_semibold().line_height(1.25).text_color(O.ink).child(d.title))
-      .child(h_flex().gap(8).items_center().min_w(0).text_size(T.sm).text_color(O.mutedFg)
-        .child(avatar).child(div().text_color(O.fg).child(author ?? ""))
-        .child(div().text_color(O.passive).child("·"))
-        .child(div().min_w(0).truncate().font_family(MONO).text_size(T.xs).child(`${d.baseRefName} ← ${d.headRefName}`))))
-    .child(v_flex()
-      .child(prop("Status", status))
-      .child(prop("Reviewers", revEl))
-      .child(prop("Checks", checksEl))
-      .when(group === "ready" || group === "open", (el) => el.child(prop("Branch", branchEl)))
-      .when(Boolean(resolves), (el) => el.child(prop("Resolves", resolves))))
-    .child(v_flex().gap(8).pt(6).child(markdown(d.body || "_No description._", `prd-${pr.id}`)))
-    .when(activity.length > 0, (el) => el.child(v_flex().gap(10).pt(10).border_t(1).border_color(O.border)
-      .child(div().text_size(T.base).font_semibold().text_color(O.fg).child("Activity"))
-      .children(activity.map((a) => v_flex().id(a.id).gap(6)
-        .child(h_flex().gap(8).items_center().text_size(T.sm)
-          .child(div().font_semibold().text_color(O.fg).child(a.who ?? "?"))
-          .child(div().text_color(a.tag[1]).child(a.tag[0] ?? ""))
-          .child(div().text_color(O.passive).child(age(a.at))))
-        .when(Boolean(a.text), (el) => el.child(div().pl(2).child(markdown(a.text, `${a.id}-md`)))))))));
+  const main = v_flex().flex_1().min_w(0).gap(22)
+    .when(open, (el) => el.child(mergeBox(view, cx, pr, d, mine)))
+    .when(Boolean(view.prReview) && open, (el) => el.child(reviewBox(view, pr)))
+    .when(Boolean(view.prTldrOn), (el) => el.child(tldrCard(view, cx, pr)))
+    .child(section("Description", markdown(d.body || "_No description._", `prd-${pr.id}`)))
+    .when(activity.length > 0, (el) => el.child(section(`Activity · ${activity.length}`, v_flex().gap(14).children(activity.map((a) => v_flex().id(a.id).gap(4)
+      .child(h_flex().gap(8).items_center().text_size(T.sm)
+        .child(div().font_semibold().text_color(O.fg).child(a.who ?? "?"))
+        .child(div().text_color(a.tag[1]).child(a.tag[0] ?? ""))
+        .child(div().text_color(O.passive).child(age(a.at))))
+      .when(Boolean(a.text), (e2) => e2.child(div().pl(2).child(markdown(a.text, `${a.id}-md`)))))))));
+
+  // The sidebar: who, checks, the branch, its ticket.
+  const prow = (label, value) => v_flex().gap(4).child(div().text_size(T.xs).font_medium().text_color(O.passive).child(label)).child(value);
+  const REV = { APPROVED: ["workspace-chrome/check", GREEN], CHANGES_REQUESTED: ["workspace-chrome/x", O.failed], COMMENTED: ["pr-review/icons/status-review", O.mutedFg] };
+  const reviewers = [...(d.latestReviews ?? []).map((r) => [r.author?.login, r.state]), ...(d.reviewRequests ?? []).map((r) => [r.login ?? r.name ?? r.slug, "REQUESTED"])]
+    .filter(([who]) => who && who !== author);
+  const runs = d.statusCheckRollup ?? [];
+  const n = (k) => runs.filter((x) => checkKind(x) === k).length;
+  const side = v_flex().gap(18).when(wide, (el) => el.w(260).flex_none())
+    .child(prow("Author", inline(avatar, div().child(author ?? ""), div().text_color(O.passive).child(age(d.createdAt)))))
+    .child(prow("Reviewers", reviewers.length ? v_flex().gap(6).children(reviewers.map(([who, st]) => inline(
+      div().size(20).flex_none().rounded_full().bg(O.fg + "1a").flex().items_center().justify_center().text_size(10).font_semibold().text_color(O.fg).child(who.slice(0, 2).toUpperCase()),
+      div().flex_1().min_w(0).truncate().child(who), REV[st] ? svg(ICON(REV[st][0])).size(13).text_color(REV[st][1]) : div().text_size(T.xs).text_color(O.passive).child("asked"))))
+      : div().text_size(T.sm).text_color(O.passive).child("None yet")))
+    .child(prow("Checks", runs.length ? h_flex().id("ps-checks").gap(10).cursor_pointer().text_size(T.sm).on_click((_e, cx) => { view.prTab = "checks"; cx.notify(); })
+      .when(n("pass") > 0, (el) => el.child(inline(checkMark("pass", 13), div().child(String(n("pass"))))))
+      .when(n("fail") > 0, (el) => el.child(inline(checkMark("fail", 13), div().text_color(O.failed).child(String(n("fail"))))))
+      .when(n("run") > 0, (el) => el.child(inline(checkMark("pending", 13), div().child(String(n("run"))))))
+      : div().text_size(T.sm).text_color(O.passive).child("None")))
+    .child(prow("Branch", v_flex().gap(2).font_family(MONO).text_size(T.xs).text_color(O.mutedFg)
+      .child(div().truncate().child(d.headRefName)).child(div().text_color(O.passive).child(`→ ${d.baseRefName}`))))
+    .child(prow("Changes", inline(div().font_family(MONO).text_color(GREEN).child(`+${d.additions}`), div().font_family(MONO).text_color(O.failed).child(`−${d.deletions}`),
+      div().text_color(O.passive).child(`${d.changedFiles} files`))))
+    .when(Boolean(ticket), (el) => el.child(prow("Ticket", h_flex().id("ps-tk").gap(6).min_w(0).cursor_pointer().text_size(T.sm)
+      .on_click(() => setShared("pipeline.openTicket", { id: ticket }))
+      .child(div().flex_none().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(ticket))
+      .child(div().min_w(0).truncate().text_color(O.fg).hover((st) => st.text_color(O.ink)).child(tk?.title ?? "")))));
+
+  // Wide: the two columns side by side, centred; narrow: the details under the main column.
+  return wide
+    ? h_flex().w_full().justify_center().child(h_flex().w_full().max_w(1180).px(24).pt(18).pb(28).gap(28).items_start().child(main).child(side))
+    : v_flex().w_full().px(16).pt(14).pb(24).gap(22).child(main).child(v_flex().pt(14).border_t(1).border_color(O.border).child(side));
 }
 
 // `mode`: "both" (the page), "list" (only the lists: the left sidebar's, with the icon header), or
