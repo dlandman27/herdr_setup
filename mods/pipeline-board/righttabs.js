@@ -470,6 +470,9 @@ export const rightTabsMethods = {
             }))
             .child(card("nt-sim", "over9k-preview/icons/smartphone", "Simulator", false, () => open({ kind: "sim" }))))
           .when(Boolean(this.ntError), (e2) => e2.child(div().text_size(T.sm).text_color(O.failed).child(this.ntError)))
+          // Pinned links (quicklinks.js): open in this tab.
+          .child(div().pt(6).text_size(T.sm).text_color(O.mutedFg).child("Links"))
+          .child(this.quickLinks((url) => (canWeb() ? open({ kind: "web", url, n: Date.now() }) : exec("open", [url]))))
           .when((sd.agents ?? []).length > 0, (e2) => e2.child(div().pt(6).text_size(T.sm).text_color(O.mutedFg).child("Bots running"))
             .child(v_flex().gap(2).children((sd.agents ?? []).filter((a) => a.role !== "shepherd").slice(0, 6).map(botRow))))
           .child(div().pt(6).text_size(T.sm).text_color(O.mutedFg).child("Recent chats"))

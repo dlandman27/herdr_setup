@@ -1,11 +1,10 @@
-// Quick links: a few pinned web pages as small icons at the bottom of the nav (and down the rail); a
-// click opens one in the right panel. + adds one (paste a URL); right-click an icon for its ×.
+// Quick links: a few pinned web pages as tiles on the right panel's New tab page; a click opens one
+// there. + adds one (paste a URL); right-click a tile for its ×.
 // Saved in shared "pipeline.quickLinks" (and localStorage, in case the shared copy is lost).
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { exec, home, shared, setShared } from "herdr";
-import { O, T, R } from "./look.js";
-import { openLink } from "./links.js";
+import { O, T, R, N as NEUTRAL } from "./look.js";
 
 const STARTERS = [
   { name: "Datadog", url: "https://app.datadoghq.com" },
@@ -57,35 +56,34 @@ export const quickLinksMethods = {
     return null;
   },
 
-  // rail: a column of icons for the collapsed rail (no +: add them from the open nav).
-  quickLinks(rail = false) {
+  // The New tab page's links: a tile each (the site's icon and its name), a click opens it in this tab
+  // (`open`); + pastes a new one; right-click a tile for its ×.
+  quickLinks(open) {
     const list = this.qlList();
-    const S = rail ? 40 : 30;
-    const icon = (l, i) => {
+    const tile = (id, face, label, tip, onClick) => v_flex().id(id).relative().w(76).h(72).flex_none().gap(8).items_center().justify_center()
+      .rounded(R.lg).cursor_pointer().hover((st) => st.bg(O.hover)).tooltip(tip)
+      .on_click((_e, cx) => { this.qlSure = null; onClick(cx); cx.notify(); })
+      .child(div().size(36).rounded(R.md).bg(NEUTRAL[800]).border(1).border_color(O.cardEdge).flex().items_center().justify_center().child(face))
+      .child(div().max_w(72).truncate().text_size(T.xs).text_color(O.fg + "cc").child(label));
+    const link = (l, i) => {
       const pic = this.qlIcon(l.url), sure = this.qlSure === l.url;
-      return div().id(`ql-${rail ? "r" : "n"}-${i}`).relative().size(S).flex_none().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
-        .hover((st) => st.bg(O.fg + "14")).tooltip(`${l.name} · right-click to remove`)
-        .on_click((_e, cx) => { this.qlSure = null; openLink(l.url); cx.notify(); })
+      return tile(`ql-${i}`, pic ? image(pic).size(18) : div().text_size(T.sm).font_semibold().text_color(O.fg + "cc").child(l.name.charAt(0)),
+        l.name, `${l.url.replace(/^https?:\/\//, "")} · right-click to remove`, () => open(l.url))
         .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.qlSure = sure ? null : l.url; cx.notify(); })
-        .child(pic ? image(pic).size(16) : div().size(18).rounded(R.sm).bg(O.fg + "1f").flex().items_center().justify_center()
-          .text_size(T.xs).font_semibold().text_color(O.fg + "cc").child(l.name.charAt(0)))
-        .when(sure, (el) => el.child(div().id(`qlx-${rail ? "r" : "n"}-${i}`).absolute().top(-4).right(-4).size(16).rounded_full().bg(O.failed)
+        .when(sure, (el) => el.child(div().id(`qlx-${i}`).absolute().top(4).right(10).size(18).rounded_full().bg(O.failed)
           .flex().items_center().justify_center().cursor_pointer().tooltip("Remove")
           .on_click((_e, cx) => { cx.stop_propagation(); this.qlSure = null; this.qlSave(this.qlList().filter((x) => x.url !== l.url)); cx.notify(); })
-          .child(svg("mods/workspace-chrome/x.svg").size(9).text_color("#ffffff"))));
+          .child(svg("mods/workspace-chrome/x.svg").size(10).text_color("#ffffff"))));
     };
-    if (rail) return list.length ? v_flex().flex_none().items_center().gap(2).children(list.map(icon)) : null;
-    const plus = div().id("ql-add").size(S).flex_none().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
-      .hover((st) => st.bg(O.fg + "14")).tooltip("Add a link")
-      .on_click((_e, cx) => { this.qlAdding = !this.qlAdding; this.qlSure = null; cx.notify(); })
-      .child(svg("mods/pipeline-board/icons/plus.svg").size(14).text_color(O.fg + "80"));
+    const plus = tile("ql-add", svg("mods/pipeline-board/icons/plus.svg").size(16).text_color(O.fg + "99"), "Add", "Add a link",
+      () => { this.qlAdding = !this.qlAdding; });
     if (this.qlAdding && !this.qlInput) {
       this.qlInput = InputState.new({ placeholder: "Paste a URL, then Enter" });
       this.qlInput.on("submit", (_e, cx) => { this.qlAdd(this.qlInput.value()); this.qlInput.set_value(""); this.qlAdding = false; cx.notify(); });
     }
-    return v_flex().flex_none().gap(4)
-      .child(h_flex().flex_wrap().gap(2).px(4).items_center().children(list.map(icon)).child(plus))
-      .when(Boolean(this.qlAdding), (el) => el.child(h_flex().mx(4).h(32).px(10).items_center().rounded(R.md).bg(O.fg + "0d").border(1).border_color(O.cardEdge)
+    return v_flex().w_full().gap(8)
+      .child(h_flex().w_full().flex_wrap().gap(2).children(list.map(link)).child(plus))
+      .when(Boolean(this.qlAdding), (el) => el.child(h_flex().h(36).px(12).items_center().rounded(R.md).bg(NEUTRAL[800]).border(1).border_color(O.cardEdge)
         .child(Input.new(this.qlInput).flex_1().h_full().text_size(T.sm).text_color(O.fg))));
   },
 };

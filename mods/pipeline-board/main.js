@@ -1530,8 +1530,7 @@ export default class PipelineBoard extends View {
       // Settings, at the bottom of the rail too.
       .child(div().flex_1().min_h(12))
       // The Live area (the focus timer), just above Settings.
-      // The quick links, then the Live area (the focus timer).
-      .children([this.quickLinks(true), this.liveArea(true)].filter(Boolean))
+      .children([this.liveArea(true)].filter(Boolean))
       // (Hovering Settings doesn't slide the whole nav out: it shuts it, and cancels one on its way.)
       // Hovering Settings: a small menu to switch Light / Dark / System (and open Settings).
       .child(this.settingsHover(div().id("nav-settings").size(46).relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
@@ -1595,7 +1594,6 @@ export default class PipelineBoard extends View {
         .when(props()?.part !== "peek", (el) => el.child(v_flex().flex_none().px(4).pb(10).gap(4)
           // A line over the bottom section (the timer and Settings), apart from the list above.
           .child(div().flex_none().h(1).mx(4).mb(4).bg(O.border))
-          .child(this.quickLinks())
           .child(this.liveArea()).child(settingsRow)));
     }
     if (props()?.part === "sidebar" && shared("pipeline.navWide") !== false) setShared("pipeline.navWide", false);
