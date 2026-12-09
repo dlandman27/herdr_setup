@@ -156,7 +156,7 @@ const dockOpen = () => { const n = findNode(herdrLayout(), "dock"); return Boole
 // A scope's extra pages (bottom row): a project's, and All's. Needs you and Board are every scope's.
 // The Board page's views (the View dropdown): label and icon.
 const BOARD_VIEWS = { kanban: ["Kanban", "pipeline-board/icons/board"], list: ["List", "pipeline-board/icons/list"], graph: ["Graph", "pr-review/icons/branch"] };
-export const PROJECT_PAGES = [["overview", "Overview"], ["agents", "Agents"], ["prs", "PRs"], ["releases", "Releases"], ["docs", "Docs"]];
+export const PROJECT_PAGES = [["overview", "Overview"], ["agents", "Agents"], ["prs", "PRs"], ["releases", "Releases"]];
 // Each page's icon (the same set the bars, sidebar and ticket window use).
 const PAGE_ICONS = { inbox: "pipeline-board/icons/inbox", needs: "pr-review/icons/status-review", board: "pipeline-board/icons/board", overview: "pr-review/icons/project",
   agents: "pipeline-board/icons/bot", prs: "pr-review/icons/pr", releases: "pr-review/icons/version", docs: "workspace-chrome/file-text",
@@ -1421,7 +1421,7 @@ export default class PipelineBoard extends View {
             .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(12).text_color(O.fg + "80"));
           const head = sub(`np-${slug}`, n.split(":")[0], false, () => { this.projShut.delete(n); go(n, "overview"); }, chev, this.scopeCircle(16, n));
           if (!open) return [head];
-          return [head, ...[["overview", "Overview"], ["board", "Board"], ["agents", "Agents"], ["prs", "PRs"], ["releases", "Releases"], ["docs", "Docs"]].map(([k, l]) =>
+          return [head, ...[["overview", "Overview"], ["board", "Board"], ["agents", "Agents"], ["prs", "PRs"], ["releases", "Releases"]].map(([k, l]) =>
             sub(`np-${slug}-${k}`, l, on && ((shared("pipeline.projTabs") ?? {})[n] ?? "overview") === k, () => go(n, k), null, ico(PAGE_ICONS[k] ?? "pr-review/icons/project")).pl(46))];
         })
           : place === "needs" ? [["", "Everything"], ["bots", "Bots & queens"], ["sessions", "Claude sessions"]].map(([k, l]) =>
@@ -3776,7 +3776,7 @@ export default class PipelineBoard extends View {
     const live = state !== "idle";
     // No breadcrumb header (Projects / the project / its page): the nav says where you are. Just the
     // project's pages as tabs.
-    const pages = [["overview", "Overview"], ["board", "Board"], ["agents", "Agents"], ["prs", "PRs"], ["releases", "Releases"], ["docs", "Docs"]];
+    const pages = [["overview", "Overview"], ["board", "Board"], ["agents", "Agents"], ["prs", "PRs"], ["releases", "Releases"]];
     const head = h_flex().flex_none().px(this.narrow() ? 12 : 20).pt(12)
       .child(div().id("proj-pages-scroll").w_full().min_w(0).overflow_x_scroll()
         .child(ui.tabs(`proj-pages-${projectSlug(name)}`, pages, pages.some(([k]) => k === tab) ? tab : "overview", (k, cx) => { this.go(name, k); cx.notify(); }).flex_none()));
@@ -3797,10 +3797,6 @@ export default class PipelineBoard extends View {
     else if (tab === "agents") body = v_flex().flex_1().min_h(0).px(20).py(16).overflow_y_scrollbar()
       .child(this.agentsDashboard(t, this.agentData(cards).filter((a) => a.project === name), cards, false));
     else if (tab === "tickets") body = v_flex().flex_1().min_h(0).px(20).py(16).overflow_y_scrollbar().child(ui.card("ptickets").p(16).child(this.ticketsByMilestone(plan)));
-    else if (tab === "docs") body = v_flex().flex_1().min_h(0).px(20).py(16).gap(12).overflow_y_scrollbar()
-      .children([[0, "Idea"], [1, "PRD"], [2, "Tech plan"], [3, "Breakdown"]].map(([i]) => this.stepDetail(t, plan, i, { 1: plan.docs?.prd, 2: plan.docs?.tech, 3: plan.docs?.breakdown }, false)))
-      // The breakdown's tickets, by milestone (once a view on the Board page).
-      .child(ui.card("ptickets").p(16).gap(8).child(ui.label("TICKETS")).child(this.ticketsByMilestone(plan)));
     // Every page but the Board is one full-height panel with the page tabs along its top, as the
     // Overview is (Linear's project header).
     const tabsBar = h_flex().flex_none().h(44).px(12).items_center().border_b(1).border_color(O.border)

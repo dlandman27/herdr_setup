@@ -24,7 +24,7 @@ const icon = (p) => `mods/${p}.svg`;
 export const PALETTE_KEYS = ["up", "down", "tab", "shift-tab", "escape", "ctrl-n", "ctrl-p"]
   .map((k) => ({ keystroke: k, action: `hive_pal_${k.replace("-", "_")}`, context: "HivePalette > Input" }));
 
-const PROJECT_PAGES = [["board", "Board"], ["agents", "Agents"], ["prs", "PRs"], ["releases", "Releases"], ["docs", "Docs"]];
+const PROJECT_PAGES = [["board", "Board"], ["agents", "Agents"], ["prs", "PRs"], ["releases", "Releases"]];
 const ROLE = (r) => (r ? r[0].toUpperCase() + r.slice(1) : "Bot");
 
 // What the menu can reach, from what the board and nav share.
