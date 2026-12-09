@@ -27,9 +27,13 @@ export const allTicketsMethods = {
     cx.spawn(async (cx) => {
       try {
         if (!this.key) this.key = (await exec("security", ["find-generic-password", "-s", LINEAR_KEYCHAIN, "-w"])).stdout?.trim();
+        // (A dropped connection, "error sending request", is tried again twice before it's an error.)
+        const post = async (body, tries = 3) => {
+          try { return await fetch("https://api.linear.app/graphql", { method: "POST", headers: { "Content-Type": "application/json", Authorization: this.key }, body }); }
+          catch (e) { if (tries <= 1) throw e; return post(body, tries - 1); }
+        };
         const ask = async (query, variables) => {
-          const j = await (await fetch("https://api.linear.app/graphql", { method: "POST",
-            headers: { "Content-Type": "application/json", Authorization: this.key }, body: JSON.stringify({ query, variables }) })).json();
+          const j = await (await post(JSON.stringify({ query, variables }))).json();
           if (j.errors) throw new Error(j.errors[0]?.message ?? "Linear said no");
           return j.data;
         };
@@ -48,7 +52,8 @@ export const allTicketsMethods = {
         }
         this.allT = { items, me: me.name, at: Date.now(), busy: false, error: null };
       } catch (e) {
-        this.allT = { items: this.allT?.items ?? [], at: Date.now(), busy: false, error: String(e?.message ?? e) };
+        // Tried again in 15s, not after the usual couple of minutes.
+        this.allT = { items: this.allT?.items ?? [], at: Date.now() - FRESH_MS + 15000, busy: false, error: String(e?.message ?? e) };
       }
       cx.notify();
     });

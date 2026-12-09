@@ -301,8 +301,13 @@ function listPane(view, lists, tab, sel) {
     if (shut) continue;
     for (const r of list) {
       const on = r.id === sel;
-      kids.push(navRow(`prr-${r.id}`, { on, lead: prIcon(r.group), go: () => { setShared("pipeline.prSel", r.id); view.prTab = "overview"; } })
-        .on_click((_e, cx) => { setShared("pipeline.prSel", r.id); view.prTab = "overview"; cx.notify(); })
+      // In a side panel (the list alone): the PR opens in the right panel, beside you, not on the page.
+      const pick = () => {
+        if (view.prListFull) return setShared("pipeline.sideOp", { op: "open", side: "right", view: { kind: "pr", url: r.url, repo: r.repo, number: r.number, title: r.title }, at: Date.now() });
+        setShared("pipeline.prSel", r.id); view.prTab = "overview";
+      };
+      kids.push(navRow(`prr-${r.id}`, { on, lead: prIcon(r.group), go: pick })
+        .on_click((_e, cx) => { pick(); cx.notify(); })
         .child(navTitle(r.title, { on }))
         // Waiting on your review: a dot, as the nav marks what needs you.
         .when(Boolean(r.needsMe) && r.group !== "merged" && r.group !== "closed", (el) => el.child(ui.dot(O.needs, 7)))
@@ -378,7 +383,8 @@ function detailPane(view, cx, pr, mine) {
       .child(div().text_color(GREEN).child(`+${add}`)).child(div().text_color(O.failed).child(`-${del}`))))
     .child(h_flex().flex_none().gap(6).items_center().pl(8).font_family(MONO).text_size(T.xs).text_color(O.mutedFg)
       .child(prIcon("open", 12).text_color(O.mutedFg)).child(div().child(`${pr.repo.split("/").pop()}#${pr.number}`)))
-    .child(ui.button("pr-gh", "GitHub", { variant: "ghost", size: "xs", onClick: () => openLink(pr.url) }));
+    // (Your browser: a GitHub PR link in the app opens this view.)
+    .child(ui.button("pr-gh", "GitHub", { variant: "ghost", size: "xs", onClick: () => exec("open", [pr.url]) }));
 
   const tabs = h_flex().flex_none().px(16).pt(12).pb(4).gap(6).items_center()
     .children([["overview", "Overview"], ["files", `Diff${d ? ` ${d.changedFiles}` : ""}`]].map(([k, l]) =>
@@ -477,6 +483,17 @@ function overview(view, pr, d, group, ticket, tk, mine) {
 
 // `mode`: "both" (the page), "list" (only the lists: the left sidebar's, with the icon header), or
 // "detail" (only the open PR, while the sidebar has the lists).
+// One PR in the right panel (a "pr" tab): the Reviews page's PR view on its own. `p` is {url, repo,
+// number, title}; the lists fill in what they know (its state, whether it's yours).
+export function prPanel(view, cx, p) {
+  if (cx) loadBoard(view, cx, false, true);
+  const b = view.prBoard ?? {}, created = b.created ?? [];
+  const same = (r) => r.url === p.url || (r.repo === p.repo && Number(r.number) === Number(p.number));
+  const pr = [...created, ...(b.review ?? [])].find(same)
+    ?? { id: p.url, url: p.url, repo: p.repo ?? "", number: p.number, title: p.title ?? `#${p.number}`, group: "open" };
+  return v_flex().id("pr-panel").size_full().min_h(0).bg(NEUTRAL[900]).text_color(O.fg).child(detailPane(view, cx, pr, created.some(same)));
+}
+
 export function reviewsPage(view, cx, { mode = "both" } = {}) {
   if (cx) loadBoard(view, cx, false, true);
   const b = view.prBoard ?? {};

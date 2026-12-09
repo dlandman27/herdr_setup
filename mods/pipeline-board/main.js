@@ -19,7 +19,7 @@ import { layoutGraph, chain, CARD } from "./graph.js";
 import * as ui from "./ui.js";
 import { blob, statusOf as blobStatus } from "./blob.js";
 import { loadDesk, HSEND } from "./home.js";
-import { prList, prPage, prItems, reviewsPage } from "./prs.js";
+import { prList, prPage, prItems, reviewsPage, prPanel } from "./prs.js";
 import { linearEmoji } from "./linear-icons.js";
 import { markdown } from "./md.js";
 import { watchShows, showPage, showHead, SHOWS, ID_RE } from "./shows.js";
@@ -372,7 +372,7 @@ export default class PipelineBoard extends View {
     // A chat in the right panel: a plain handle too, so a click on it (not its box) lets the arrows move.
     if (props()?.part === "session" && props()?.side === "right") this.zoneFocus = cx.focus_handle();
     // A page in the right panel (New tab, Calendar): a plain handle too, for walking it with the keys.
-    if ((props()?.part === "newtab" || props()?.part === "calendar") && props()?.side === "right") this.zoneFocus = cx.focus_handle();
+    if ((props()?.part === "newtab" || props()?.part === "calendar" || props()?.part === "pr") && props()?.side === "right") this.zoneFocus = cx.focus_handle();
     // The Needs you dropdown: its own handle, taken as it opens, so ↑/↓ walk it straight away.
     if (props()?.needsMenu) this.zoneFocus = cx.focus_handle();
     if (props()?.part === "session") { this.sessReply = wrapBox("Message this session (Enter to send)…", 1, 8, (cx) => this.sessSend?.(cx), (cx) => this.sessPaste?.(cx), (on, cx) => { this.sessFocus = on; if (on) this.zoneHere(); cx.notify(); }); this.trScroll = ScrollHandle.new(); cx.bind_keys(CMD_KEYS); }
@@ -1016,6 +1016,7 @@ export default class PipelineBoard extends View {
     if (props()?.part === "prs") return prList(this);
     if (props()?.part === "newtab") return this.walkPage(() => this.newTabPage(cx));
     if (props()?.part === "calendar") return this.walkPage(() => this.calendarPage(cx));
+    if (props()?.part === "pr") return this.walkPage(() => prPanel(this, cx, props()));
     if (props()?.part === "show") return showPage(this, props().show, props().side);
     if (props()?.part === "code") return this.codePage(cx);
     if (props()?.part === "session") return v_flex().id("session-pane").size_full().min_h(0).bg(NEUTRAL[900]).rounded_b(18).font_family(SANS).text_color(O.fg)
@@ -1153,6 +1154,7 @@ export default class PipelineBoard extends View {
     if (props()?.part === "prs") return prList(this);
     if (props()?.part === "newtab") return this.walkPage(() => this.newTabPage(cx));
     if (props()?.part === "calendar") return this.walkPage(() => this.calendarPage(cx));
+    if (props()?.part === "pr") return this.walkPage(() => prPanel(this, cx, props()));
     if (props()?.part === "show") return showPage(this, props().show, props().side);
     if (props()?.part === "code") return this.codePage(cx);
     if (props()?.part === "session") return v_flex().id("session-pane").size_full().min_h(0).bg(NEUTRAL[900]).rounded_b(18).font_family(SANS).text_color(O.fg)
@@ -1999,8 +2001,7 @@ export default class PipelineBoard extends View {
   // How a board's Board page shows its tickets: "kanban" (the lists), "list" or "graph" (what blocks
   // what). All boards has no graph. Remembered per board. (The plan's tickets by milestone live in Docs.)
   boardViews(scope) {
-    if (scope === "all") return ["kanban", "list"];
-    return ["kanban", "list", "graph"];
+    return ["kanban", "list"]; // (no graph view: Dylan took it out)
   }
 
   boardViewOf(scope) {
@@ -3819,7 +3820,9 @@ export default class PipelineBoard extends View {
     // No breadcrumb header (Projects / the project / its page): the nav says where you are. Just the
     // project's pages as tabs.
     const pages = [["overview", "Overview"], ["board", "Board"], ["agents", "Agents"], ["prs", "PRs"], ["releases", "Releases"]];
-    const head = h_flex().flex_none().px(this.narrow() ? 12 : 20).pt(12)
+    // (Where the other pages' tab row sits inside their panel, 4 + 1 down and 12 + 1 + 12 in, 44 tall,
+    // so swapping to the Board doesn't move or resize the tabs.)
+    const head = h_flex().flex_none().h(44).mt(5).px(25).items_center()
       .child(div().id("proj-pages-scroll").w_full().min_w(0).overflow_x_scroll()
         .child(ui.tabs(`proj-pages-${projectSlug(name)}`, pages, pages.some(([k]) => k === tab) ? tab : "overview", (k, cx) => { this.go(name, k); cx.notify(); }).flex_none()));
     if (!plan) return v_flex().flex_1().min_h(0).child(head).child(div().p(40).text_color(O.passive).child(this.planErrors[name] ?? "Reading the project…"));

@@ -39,18 +39,20 @@ export const tabKey = (v) => {
   if (v.kind === "calendar") return "calendar"; // one Calendar tab
   if (v.kind === "code") return "code"; // one Code tab (hive look PATH:N-M): another look moves it
   if (v.kind === "page") return `page:${v.scope}|${v.page}`;
+  if (v.kind === "pr") return `pr:${v.url}`; // a PR, Hive's own view of it
   if (v.kind === "diff") return `diff:${v.props?.ticket}`; // a ticket's changes (pr-review's diff)
   return v.kind;
 };
 export const rightTabs = () => shared(KEY) ?? { tabs: [], active: null };
 
 const ICON = { chat: "pipeline-board/icons/chat", session: "pipeline-board/icons/chat", show: "workspace-chrome/file-text",
-  term: "workspace-chrome/terminal", terminal: "workspace-chrome/terminal", newtab: "pipeline-board/icons/plus", prs: "pr-review/icons/pr",
+  term: "workspace-chrome/terminal", terminal: "workspace-chrome/terminal", newtab: "pipeline-board/icons/plus", prs: "pr-review/icons/pr", pr: "pr-review/icons/pr",
   agents: "pipeline-board/icons/bot", chats: "pipeline-board/icons/chat", page: "pipeline-board/icons/board", web: "pipeline-board/icons/globe",
   sim: "over9k-preview/icons/smartphone", calendar: "pipeline-board/icons/calendar", code: "workspace-chrome/file-text", diff: "workspace-chrome/git-compare" };
 const titleOfTab = (v) => (v.kind === "chat" || v.kind === "terminal" ? v.agent?.who ?? "Chat"
   : v.kind === "term" ? "Terminal" : v.kind === "newtab" ? "New tab" : v.kind === "prs" ? "Reviews" : v.kind === "agents" ? "Agents"
   : v.kind === "chats" ? "Chats" : v.kind === "sim" ? "Simulator" : v.kind === "calendar" ? "Calendar" : v.kind === "diff" ? `Changes · ${v.props?.ticket ?? ""}`
+  : v.kind === "pr" ? v.title || `${String(v.repo ?? "").split("/").pop()}#${v.number}`
   : v.kind === "code" ? `${String(v.path).split("/").pop()}:${v.from}${v.to !== v.from ? `-${v.to}` : ""}` : v.kind === "web" ? v.title || hostOf(v.url) : v.title ?? v.page ?? "Tab");
 // A document (a Claude doc or artifact, Notion, Figma, Google Docs, Linear) shows as the page alone,
 // no address bar: like an app, not a browser. Its tab can bring the bar back (view.app = false).
@@ -98,6 +100,9 @@ export const rightTabsMethods = {
   // A background tab gets a dot until it's looked at.
   addTab(view, { background = false } = {}) {
     // (Old Herdr: the browser. Only once it's known: a first check still reading isn't a no.)
+    // A GitHub PR (from a ticket, a chat, anywhere): Hive's own view of it, not GitHub's page.
+    const prM = view?.kind === "web" && /^https?:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/i.exec(view.url ?? "");
+    if (prM) view = { kind: "pr", url: `https://github.com/${prM[1]}/pull/${prM[2]}`, repo: prM[1], number: Number(prM[2]), title: view.title };
     if (view?.kind === "web" && !canWeb() && webOk === false) { exec("open", [view.url]); return rightTabs().active; }
     // One tab per address: a page already open (same address, give or take a trailing / or #part)
     // comes to the front instead of opening again.
@@ -159,6 +164,7 @@ export const rightTabsMethods = {
       : v.kind === "calendar" ? { mod: "pipeline-board", props: { part: "calendar", side: "right" } }
       : v.kind === "code" ? { mod: "pipeline-board", props: { part: "code", path: v.path, from: v.from, to: v.to, n: v.n, side: "right" } }
       : v.kind === "diff" ? { mod: "pr-review", props: v.props }
+      : v.kind === "pr" ? { mod: "pipeline-board", props: { part: "pr", side: "right", url: v.url, repo: v.repo, number: v.number, title: v.title } }
       : this.sideBlocks(v, "right").body;
     let wasOpen = true;
     const wid = webBlock(v);
@@ -443,7 +449,7 @@ export const rightTabsMethods = {
         ...(sd.agents ?? []).filter((a) => has(a.who, a.role, a.ticket, a.project)).slice(0, 6).map(botRow),
         ...(sd.projects ?? []).filter((p) => has(p.name)).slice(0, 6).map((p, i) => row(`nt-p-${i}`, ic("pr-review/icons/project"), p.name, "project", () => go(p.name, "overview"))),
         ...(shared("pipeline.deskPrs") ?? []).filter((x) => has(x.title, x.repo, x.number)).slice(0, 6)
-          .map((x, i) => row(`nt-r-${i}`, ic("pr-review/icons/pr"), x.title ?? `#${x.number}`, x.repo ?? "PR", () => { setShared("pipeline.prSel", x.id); go("prs", "review"); })),
+          .map((x, i) => row(`nt-r-${i}`, ic("pr-review/icons/pr"), x.title ?? `#${x.number}`, x.repo ?? "PR", () => setShared("pipeline.sideOp", { op: "open", side: "right", view: { kind: "pr", url: x.url, repo: x.repo, number: x.number, title: x.title }, at: Date.now() }))),
       ];
       collecting = false;
       if (!this.ntFirst && canWeb()) this.ntFirst = () => open({ kind: "web", url: `https://www.google.com/search?q=${encodeURIComponent((this.ntSearch.value?.() ?? "").trim())}`, n: Date.now() });

@@ -361,7 +361,7 @@ export const remoteMethods = {
           // A web tab: the panel's header copy (always drawn) hands the page the keyboard.
           else if (props()?.tabsBar && activeWeb()) run("web.focus", { id: activeWeb() });
           // A page (New tab, Calendar): its own handle takes the keys, on its first stop.
-          else if ((part === "newtab" || part === "calendar") && props()?.side === "right") {
+          else if ((part === "newtab" || part === "calendar" || part === "pr") && props()?.side === "right") {
             this.zoneFocus?.focus(); this.pageOn = true; this.pageCur = this.pageRows?.[0]?.id ?? null;
           }
         } else if (z.zone === "main" && part === "main") {
