@@ -867,9 +867,10 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
     // The end of a turn: "Cooked for 2m 9s", in the terminal's way.
     if (m.kind === "turn") return h_flex().id(`tm-${i}`).gap(6).items_center().pl(2).text_size(T.xs).text_color(O.passive)
       .child(div().text_color(EMBER).child("✻")).child(`${VERBS[hashOf(m.at) % VERBS.length][1]} for ${dur(m.secs ?? 0)}`);
-    // Where Claude Code compacted the chat (its summary is hidden).
-    if (m.kind === "compacted") return h_flex().id(`tm-${i}`).gap(6).items_center().pl(2).text_size(T.xs).text_color(O.passive)
-      .child("✻").child("Conversation compacted");
+    // Where Claude Code compacted the chat (its summary is hidden): a line across with the words in the middle.
+    if (m.kind === "compacted") return h_flex().id(`tm-${i}`).w_full().gap(10).items_center().py(4).text_size(T.xs).text_color(O.passive)
+      .tooltip(when(m.at) ? `Compacted · ${when(m.at)}` : "Compacted")
+      .child(div().flex_1().h(1).bg(O.border)).child(div().flex_none().child("Conversation compacted")).child(div().flex_1().h(1).bg(O.border));
     // A slash command you ran, and what it printed (they don't go to Claude, so no bubble of their own).
     if (m.kind === "command") return h_flex().id(`tm-${i}`).w_full().justify_end()
       .child(div().id(`tmc-${i}`).px(10).py(5).rounded_full().bg(tint + "1f").border(1).border_color(tint + "8c")
