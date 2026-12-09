@@ -3820,9 +3820,9 @@ export default class PipelineBoard extends View {
     // No breadcrumb header (Projects / the project / its page): the nav says where you are. Just the
     // project's pages as tabs.
     const pages = [["overview", "Overview"], ["board", "Board"], ["agents", "Agents"], ["prs", "PRs"], ["releases", "Releases"]];
-    // (Where the other pages' tab row sits inside their panel, 4 + 1 down and 12 + 1 + 12 in, 44 tall,
-    // so swapping to the Board doesn't move or resize the tabs.)
-    const head = h_flex().flex_none().h(44).mt(5).px(25).items_center()
+    // (The Board draws it inside its own panel: the same row as the other pages' tabsBar below, 44 tall,
+    // 12 in, a line under it, so swapping to the Board doesn't move or resize the tabs.)
+    const head = h_flex().flex_none().h(44).px(12).items_center().border_b(1).border_color(O.border)
       .child(div().id("proj-pages-scroll").w_full().min_w(0).overflow_x_scroll()
         .child(ui.tabs(`proj-pages-${projectSlug(name)}`, pages, pages.some(([k]) => k === tab) ? tab : "overview", (k, cx) => { this.go(name, k); cx.notify(); }).flex_none()));
     if (!plan) return v_flex().flex_1().min_h(0).child(head).child(div().p(40).text_color(O.passive).child(this.planErrors[name] ?? "Reading the project…"));
