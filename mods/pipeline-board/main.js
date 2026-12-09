@@ -1121,6 +1121,7 @@ export default class PipelineBoard extends View {
     if (props()?.part === "main" && op?.at && op.at > (this.opSeen ?? this.bornAt ?? 0)) {
       this.opSeen = op.at;
       this.renderCx.timer.after(0, () => {
+        if (op.op === "open" && this.projectPr(op.view)) return;
         if (op.op === "open") this.openSide(op.side, op.view);
         else if (op.op === "close") this.closeSide(op.side);
         else if (op.op === "swap") this.swapSide(op.side, op.view);
@@ -1162,7 +1163,7 @@ export default class PipelineBoard extends View {
     // The bottom bar on its own (under an agent's session in the centre).
     if (props()?.part === "island") return div().id("island-root").size_full().relative().font_family(SANS).text_size(T.base).text_color(O.fg)
       .child(this.island(cards, mine.length + hiveNeeds.length, side));
-    if (props()?.needsMenu) return this.walkNeedsMenu(t, mine, hiveNeeds);
+    if (props()?.needsMenu) return this.walkNeedsMenu(t, mine, hiveNeeds.length ? hiveNeeds : (shared("pipeline.side")?.hiveNeeds ?? []));
     // A side panel's page: just that page, on the panel's card.
     if (props()?.part === "pane" && (this.paneW ?? 999) < 170) return v_flex().id("pane-root").relative().size_full().min_h(0).rounded(18).bg(NEUTRAL[900])
       .on_size_change((size, cx) => { if (Math.abs((this.paneW ?? 0) - size.width) > 0.5) { this.paneW = size.width; cx.notify(); } })
@@ -1281,6 +1282,9 @@ export default class PipelineBoard extends View {
     const agentsAll = this.agentData(cards);
     return {
       needCount, inFlight,
+      // The queens' questions counted in needCount, for the Needs you dropdown (a fresh copy, which
+      // hasn't read the projects yet: it showed nothing while the bar said 1).
+      hiveNeeds: this.hiveNames().map((n) => [n, this.plans[n]?.needs]).filter(([, nd]) => nd),
       // Each place's colour, as the nav shows it (for ⌘K, which can't read backdrops itself).
       tints: (() => {
         const tt = (k) => BACKDROP_TINT[this.backdropOf(k)] ?? O.fg;
@@ -4404,6 +4408,16 @@ export default class PipelineBoard extends View {
 
   prsPane(t, name, cards, cx) {
     const rows = this.prsOf(name, cards);
+    // A PR opened in this project: shown right here, on its PRs page (Hive's PR view), with a way back.
+    const sel = (this.projPrSel ??= {})[name];
+    if (sel) {
+      const r = rows.find((x) => x.pr.url === sel), m = /github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/i.exec(sel);
+      const back = (cx2) => { delete this.projPrSel[name]; cx2?.notify?.(); };
+      return v_flex().flex_1().min_h(0)
+        .child(h_flex().flex_none().h(40).px(10).items_center().border_b(1).border_color(O.border)
+          .child(ui.button("ppr-back", "← All PRs", { variant: "ghost", size: "xs", onClick: back })))
+        .child(prPanel(this, cx, { url: sel, repo: m?.[1], number: Number(m?.[2]), title: r?.gh?.title ?? r?.c?.title }));
+    }
     const stale = rows.filter((r) => !r.gh || Date.now() - r.gh.at > 600000).map((r) => r.pr.url);
     if (stale.length && !this.prLoading && cx) this.loadPrs(stale, cx);
     if (cx) this.findPrs(name, cards, cx);
@@ -4477,11 +4491,26 @@ export default class PipelineBoard extends View {
     });
   }
 
-  // A PR from the project's PRs page: Hive's PR view, in a right-panel tab (as every PR link opens).
+  // A PR link opened while you're in a project (from its ticket page, a chat…): if the PR is one of
+  // that project's, it opens on the project's PRs page, not in the right panel. True when it did.
+  projectPr(view) {
+    const url = view?.kind === "pr" ? view.url : view?.kind === "web" ? view.url : null;
+    const m = url && /^https?:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/i.exec(url);
+    const name = this.scopeOf();
+    if (!m || !name || !this.hiveNames().includes(name)) return false;
+    const clean = `https://github.com/${m[1]}/pull/${m[2]}`;
+    const hit = this.prsOf(name, this.cards()).find((r) => r.pr.url.replace(/\/+$/, "") === clean);
+    if (!hit) return false;
+    (this.projPrSel ??= {})[name] = hit.pr.url;
+    this.go(name, "prs");
+    return true;
+  }
+
+  // A PR from the project's PRs page: opens right there, on that page (Hive's PR view).
   openPr(c, pr) {
-    const m = /github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/i.exec(pr.url ?? "");
-    setShared("pipeline.sideOp", { op: "open", side: "right", at: Date.now(),
-      view: m ? { kind: "pr", url: pr.url, repo: m[1], number: Number(m[2]), title: pr.title } : { kind: "web", url: pr.url, n: Date.now() } });
+    const name = c.project ?? this.scopeOf();
+    (this.projPrSel ??= {})[name] = pr.url;
+    this.renderCx?.notify?.();
   }
 
   // Tickets grouped by milestone, each with its state; click opens it.
