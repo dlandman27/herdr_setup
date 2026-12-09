@@ -1398,7 +1398,21 @@ export default class PipelineBoard extends View {
     const listOf = (place) => {
       this.navTint = tintOf(place);
         const listed = place === "agents" || place === "prs" || place === "tickets";
-        const rows = place === "projects" ? names.map((n) => sub(`np-${projectSlug(n)}`, n.split(":")[0], scope === n, () => go(n, "overview"), null, this.scopeCircle(16, n)))
+        const rows = place === "projects" ? names.flatMap((n) => {
+          // Each project is an accordion of its pages: the one you're in opens by itself (unless you shut
+          // it); the chevron opens or shuts any of them; the name goes to its Overview.
+          this.projOpen ??= new Set(); this.projShut ??= new Set();
+          const slug = projectSlug(n), on = scope === n;
+          const open = on ? !this.projShut.has(n) : this.projOpen.has(n);
+          const chev = div().id(`npc-${slug}`).size(20).flex_none().rounded(R.sm).flex().items_center().justify_center()
+            .hover((st) => st.bg(O.fg + "1f")).tooltip(open ? "Hide its pages" : "Show its pages")
+            .on_click((_e, cx) => { cx.stop_propagation(); const set = on ? this.projShut : this.projOpen; if (set.has(n)) set.delete(n); else set.add(n); cx.notify(); })
+            .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(12).text_color(O.fg + "80"));
+          const head = sub(`np-${slug}`, n.split(":")[0], false, () => { this.projShut.delete(n); go(n, "overview"); }, chev, this.scopeCircle(16, n));
+          if (!open) return [head];
+          return [head, ...[["overview", "Overview"], ["board", "Board"], ["agents", "Agents"], ["prs", "PRs"], ["releases", "Releases"], ["docs", "Docs"]].map(([k, l]) =>
+            sub(`np-${slug}-${k}`, l, on && ((shared("pipeline.projTabs") ?? {})[n] ?? "overview") === k, () => go(n, k), null, ico(PAGE_ICONS[k] ?? "pr-review/icons/project")).pl(46))];
+        })
           : place === "needs" ? [["", "Everything"], ["bots", "Bots & queens"], ["sessions", "Claude sessions"]].map(([k, l]) =>
             sub(`nn-${k || "all"}`, l, (shared("pipeline.needsFilter") ?? "") === k, () => { setShared("pipeline.needsFilter", k); go("needs", "needs"); }))
           : place === "tickets" ? (() => {
@@ -1906,7 +1920,12 @@ export default class PipelineBoard extends View {
     this.islandMenu = null;
     // (A project's "waiting on you": the Needs you dropdown, not the old page.)
     if (page === "needs") { this.openNeedsMenu(); return; }
-    if (proj) { this.projTab ??= {}; this.projTab[scope] = page; return this.pickTab(scope); }
+    if (proj) {
+      this.projTab ??= {}; this.projTab[scope] = page;
+      // (The nav is its own copy: it lights the project's page from here.)
+      if ((shared("pipeline.projTabs") ?? {})[scope] !== page) setShared("pipeline.projTabs", { ...(shared("pipeline.projTabs") ?? {}), [scope]: page });
+      return this.pickTab(scope);
+    }
     if (page === "board") return this.pickTab(scope === "unsorted" ? "unsorted" : "board");
     return this.pickTab(page);
   }
