@@ -136,6 +136,8 @@ export const remoteMethods = {
       return this.navKeyDown(e, cx);
     }
     if (!this.zoneFocus?.is_focused()) return;
+    // On a board, the keys can go into it and walk its tickets (boardKeys).
+    if (area === "main" && this.boardKeyDown(e, cx)) { cx.stop_propagation(); return cx.notify(); }
     if (e.key === "left") this.zoneKey("zone-left");
     else if (e.key === "right") this.zoneKey("zone-right");
     else if (e.key === "up") this.zoneKey("zone-up");
@@ -143,6 +145,43 @@ export const remoteMethods = {
     else return;
     cx.stop_propagation();
     cx.notify();
+  },
+
+  // The board's tickets by keyboard. Each draw records the cards in order, a list per column (kbPush);
+  // with the page holding the keyboard, Enter or ↓ goes into the board (the first card is ringed), then
+  // ←/→ move between columns, ↑/↓ within one, Enter opens the ticket, Esc steps back out.
+  kbPush(c, col) {
+    const cols = (this.kbCols ??= []);
+    let l = cols.find((x) => x.col === col);
+    if (!l) { l = { col, cards: [] }; cols.push(l); }
+    l.cards.push(c);
+  },
+  kbRing(c) { return Boolean(this.kbOn && this.kbCard === c.id && props()?.part === "main"); },
+  boardKeyDown(e, cx) {
+    const cols = (this.kbCols ?? []).filter((l) => l.cards.length);
+    const onBoard = this.onBoard?.() && this.kbScope === this.scopeOf() && this.boardViewOf(this.scopeOf()) !== "graph" && !shared("pipeline.ticketOpen");
+    if (!onBoard || !cols.length) { this.kbOn = false; return false; }
+    const where = () => { for (let i = 0; i < cols.length; i++) { const j = cols[i].cards.findIndex((c) => c.id === this.kbCard); if (j >= 0) return [i, j]; } return null; };
+    if (!this.kbOn) {
+      if (e.key !== "enter" && e.key !== "down") return false;
+      this.kbOn = true;
+      if (!where()) this.kbCard = cols[0].cards[0].id;
+      return true;
+    }
+    const at = where() ?? [0, 0];
+    let [i, j] = at;
+    if (e.key === "escape") { this.kbOn = false; return true; }
+    if (e.key === "enter" || e.key === "space") { const c = cols[i]?.cards[j]; if (c) this.openTicket(c); this.kbOn = false; return true; }
+    if (e.key === "up") { if (j === 0) { this.kbOn = false; return false; } j -= 1; }
+    else if (e.key === "down") j = Math.min(cols[i].cards.length - 1, j + 1);
+    else if (e.key === "left" || e.key === "right") {
+      const ni = i + (e.key === "left" ? -1 : 1);
+      // Past the first column ← leaves for the nav; past the last → for the right panel.
+      if (ni < 0 || ni >= cols.length) { this.kbOn = false; return false; }
+      i = ni; j = Math.min(j, cols[i].cards.length - 1);
+    } else return true;
+    this.kbCard = cols[i].cards[j].id;
+    return true;
   },
 
   // Plain ↑/↓, Enter and Esc while the nav has the keyboard.

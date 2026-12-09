@@ -3493,6 +3493,8 @@ export default class PipelineBoard extends View {
   // A board: its lists on the backdrop, with its header (head, a glass viewHead) laid over the top.
   columns(t, list, phases, head = null) {
     list = list.filter((c) => this.msMatch(c));
+    // The keyboard's map of the board (boardkeys): the cards as drawn, a list per column.
+    this.kbCols = []; this.kbScope = this.scopeOf();
     this.freshenPrs(list);
     if (this.boardViewOf(this.scopeOf()) === "list") return this.backdrop(v_flex().flex_1().min_h(0).w_full()
       .when(Boolean(head), (el) => el.child(head))
@@ -3524,8 +3526,9 @@ export default class PipelineBoard extends View {
         .child(div().text_size(T.base).font_semibold().child(COLUMN_LABEL[col] ?? col))
         .child(div().font_family(MONO).text_size(T.sm).text_color(O.passive).child(String(n)));
     };
-    const row = (c) => h_flex().id(`lr-${c.id}`).h(44).px(12).gap(10).items_center().rounded(R.md).cursor_pointer()
+    const row = (c) => (this.kbPush(c, "list"), h_flex()).id(`lr-${c.id}`).h(44).px(12).gap(10).items_center().rounded(R.md).cursor_pointer()
       .hover((st) => st.bg(O.hover))
+      .when(this.kbRing(c), (el) => el.bg(O.fg + "1f").border(1.5).border_color(O.fg + "b3"))
       .on_click(() => this.openTicket(c))
       .child(div().w(10).flex_none().child(c.you ? ui.dot(O.needs, 7) : div()))
       .child(div().w(76).flex_none().font_family(MONO).text_size(T.sm).text_color(O.mutedFg).child(c.id))
@@ -5151,7 +5154,10 @@ export default class PipelineBoard extends View {
         : tool(`pause-${c.id}`, "❚❚", "Pause its bots now", (cx) => pauseTicket(c.id).then(() => this.reload(cx)))))
       .when(Boolean(chat), (el) => el.child(tool(`chat-${c.id}`, "Chat", "Open this bot's chat", () => this.popChat(this.agentOf(c, chat)))));
 
-    return v_flex().id(`card-${c.id}`).relative().flex_none().px(12).pt(10).pb(10).gap(6).rounded(14).bg(isLight() ? NEUTRAL[900] : NEUTRAL[700])
+    this.kbPush(c, COLUMN_OF[c.phase] ?? "other");
+    return v_flex().id(`card-${c.id}`).relative()
+      // The keyboard's cursor: a ring drawn over the card (the card sets its own border).
+      .when(this.kbRing(c), (el) => el.child(div().absolute().top(0).left(0).size_full().rounded(14).border(2).border_color(O.fg + "d9"))).flex_none().px(12).pt(10).pb(10).gap(6).rounded(14).bg(isLight() ? NEUTRAL[900] : NEUTRAL[700])
       .border(1).border_color(c.you ? "#00000000" : O.cardEdge)
       .cursor_pointer().hover((s) => s.bg(isLight() ? NEUTRAL[700] : "#4d4d4d"))
       .on_hover((h, cx) => { if (h ? this.cardHover !== c.id : this.cardHover === c.id) { this.cardHover = h ? c.id : null; cx.notify(); } })
