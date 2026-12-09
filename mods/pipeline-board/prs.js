@@ -301,7 +301,7 @@ function listPane(view, lists, tab, sel) {
     if (shut) continue;
     for (const r of list) {
       const on = r.id === sel;
-      kids.push(navRow(`prr-${r.id}`, { on, lead: prIcon(r.group) })
+      kids.push(navRow(`prr-${r.id}`, { on, lead: prIcon(r.group), go: () => { setShared("pipeline.prSel", r.id); view.prTab = "overview"; } })
         .on_click((_e, cx) => { setShared("pipeline.prSel", r.id); view.prTab = "overview"; cx.notify(); })
         .child(navTitle(r.title, { on }))
         // Waiting on your review: a dot, as the nav marks what needs you.

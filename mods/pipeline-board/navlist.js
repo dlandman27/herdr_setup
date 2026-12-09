@@ -9,6 +9,12 @@ import * as ui from "./ui.js";
 
 export const ROW_H = 36, ROW2_H = 48;
 
+// The keyboard's walk through the nav (main.js sets the hook while the nav draws): each row passes its
+// id and what Enter does; the hook records it in order and rings the one the keys are on.
+let kbHook = null;
+export const setNavKb = (fn) => { kbHook = fn; };
+export const navKb = (id, go, el) => (kbHook && go ? kbHook(id, go, el) : el);
+
 // The search box: an icon, the field, × to clear it; `action` (a navAction) sits beside it.
 export function navSearch(id, state, { action = null } = {}) {
   const box = h_flex().id(id).flex_1().min_w(0).h(36).px(10).gap(8).items_center().rounded(R.md).bg(O.fg + "0d").border(1).border_color(O.cardEdge)
@@ -48,11 +54,12 @@ export const navHeading = (id, label, n, { shut = false, onToggle = null } = {})
   .when(n != null, (el) => el.child(div().font_family(MONO).text_size(T.xs).text_color(O.passive).child(String(n))));
 
 // A row: `lead` in a 22px slot, then what the caller adds. Selected: a soft white box; hover otherwise.
-export const navRow = (id, { on = false, two = false, lead = null } = {}) => h_flex().id(id).relative().flex_none().h(two ? ROW2_H : ROW_H)
+// `go`: what Enter does when the keyboard is on it (the same as its click).
+export const navRow = (id, { on = false, two = false, lead = null, go = null } = {}) => navKb(id, go, h_flex().id(id).relative().flex_none().h(two ? ROW2_H : ROW_H)
   .overflow_hidden().pl(8).pr(6).gap(10).items_center().rounded(R.md).cursor_pointer()
   .when(on, (el) => el.bg(O.fg + "1f"))
   .when(!on, (el) => el.hover((st) => st.bg(O.hover)))
-  .when(Boolean(lead), (el) => el.child(div().w(22).flex_none().flex().items_center().justify_center().child(lead)));
+  .when(Boolean(lead), (el) => el.child(div().w(22).flex_none().flex().items_center().justify_center().child(lead))));
 
 // A row's title (bright when selected or `bright`), and the small grey words at its end (a time, an ID).
 export const navTitle = (text, { on = false, bright = false } = {}) => div().flex_1().min_w(0).truncate().text_size(T.sm).font_medium()

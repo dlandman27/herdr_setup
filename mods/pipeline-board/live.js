@@ -12,6 +12,7 @@ import { v_flex, h_flex, HoverCard } from "gpui-base";
 import { shared, setShared, props, notify, playSound, run } from "herdr";
 import { O, T, R, MONO, N as NEUTRAL } from "./look.js";
 import { squiggled } from "./squiggle.js";
+import { navKb } from "./navlist.js";
 
 const MIN = 60000;
 const TOMATO = "#f97362";
@@ -170,7 +171,7 @@ export const liveMethods = {
           .child(`${p.focus} min`).child(svg("mods/workspace-chrome/chevron-down.svg").size(10)));
       return v_flex().flex_none().mx(2).gap(4)
         .when(Boolean(this.livePick), (el) => el.child(this.livePicker(p)))
-        .child(row);
+        .child(navKb("live-start", () => { this.livePick = false; this.liveToggle(); }, row));
     }
 
     // Running or paused: a card with the clock, a bar that fills as it runs and the controls.
@@ -190,6 +191,7 @@ export const liveMethods = {
           .tooltip(f.phase === "focus" ? "End focus now and take the break" : "End the break")
           .on_click((_e, cx) => { cx.stop_propagation(); this.liveSkip(); cx.notify(); })
           .child(f.phase === "focus" ? "Break →" : "Done")));
-    return div().flex_none().mx(2).child(squiggled(card, "focus", this.liveSz, tint + (running ? "b3" : "59"), { r: 11, inset: 1.5, amp: 1, period: 10 }));
+    // (The keys: Enter pauses or resumes it.)
+    return div().flex_none().mx(2).child(navKb("live-focus", () => this.liveToggle(), squiggled(card, "focus", this.liveSz, tint + (running ? "b3" : "59"), { r: 11, inset: 1.5, amp: 1, period: 10 })));
   },
 };

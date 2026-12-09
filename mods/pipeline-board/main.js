@@ -39,6 +39,7 @@ import { remoteMethods } from "./remote.js";
 import { liveMethods } from "./live.js";
 import { systemMethods } from "./system.js";
 import { quickLinksMethods } from "./quicklinks.js";
+import { setNavKb } from "./navlist.js";
 import { calendarMethods } from "./calendar.js";
 import { Overview as TicketOverview } from "./ticket/overview.js";
 import { islandMethods, clock24 } from "./island.js";
@@ -1376,7 +1377,7 @@ export default class PipelineBoard extends View {
       .bg(alert ? O.needs : O.fg + "14").text_size(T.xs).font_semibold().text_color(alert ? "#ffffff" : O.mutedFg).child(String(n)) : null);
 
     // A row under the open place. Selected: the nav lists' soft white box (navlist.js), no squiggle.
-    const sub = (id, label, on, onClick, right = null, lead = null, tint = this.navTint ?? O.fg) => h_flex().id(`nav-${id}`).relative().h(30).pl(lead ? 30 : 36).pr(8).gap(8).items_center().rounded(R.md)
+    const sub = (id, label, on, onClick, right = null, lead = null, tint = this.navTint ?? O.fg) => (this.navNext?.push({ id: `nav-${id}`, go: onClick, on }), h_flex()).id(`nav-${id}`).relative().h(30).pl(lead ? 30 : 36).pr(8).gap(8).items_center().rounded(R.md)
       .cursor_pointer().min_w(0)
       .when(on, (el) => el.bg(O.fg + "1f"))
       .when(!on, (el) => el.hover((st) => st.bg(O.hover)))
@@ -1547,13 +1548,22 @@ export default class PipelineBoard extends View {
     // Tickets' pages. Its page fills the centre; Chats and Reviews show only the open one there.
     if (this.navIcons()) {
       const peek = peeking();
+      // The keyboard's walk (remote.js navMove): every row in the order drawn, the place icons first,
+      // then the list under them, then the timer and Settings. kbItem records one and rings it.
+      this.navNext = mine ? [] : null;
+      const kbItem = (id, goTo, el, on = false) => {
+        if (!this.navNext) return el;
+        this.navNext.push({ id, go: goTo, on });
+        return kb(id) ? el.relative().child(div().absolute().top(0).left(0).size_full().rounded(R.md).border(1.5).border_color(O.fg + "b3")) : el;
+      };
+      setNavKb(kbItem);
       if (props()?.part === "sidebar" && shared("pipeline.navWide") !== true) setShared("pipeline.navWide", true);
       // Drag an icon along the row to reorder the places (as in the list nav and the rail).
       const head = h_flex().id("nav-icons").flex_none().px(6).pb(8).gap(2).items_center().flex_wrap()
         .on_mouse_up("left", (_e, cx) => endDrag(cx)).on_hover((h, cx) => { if (!h && this.navDrag) { this.navDrag = null; cx.notify(); } })
         .children(PLACES.map(([key, label, icon, n, alert, onClick]) => {
           const on = place === key;
-          return div().id(`navi-${key}`).size(36).relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer().tooltip(label)
+          return kbItem(`navi-${key}`, onClick, div().id(`navi-${key}`).size(36).relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer().tooltip(label)
             .when(true, grab(key)).when(true, dropZone(key, { horizontal: true }))
             .when(drag?.moving && drag.key === key, (el) => el.opacity(0.5))
             .when(on, (el) => el.bg(tintOf(key) + "1f").child(wavyOutline(36, 36, tintOf(key) + "d9", { r: 8, inset: 1.5, amp: 1, period: 9 })))
@@ -1563,7 +1573,7 @@ export default class PipelineBoard extends View {
             // Only Needs you carries a dot (something's waiting on you); the other places' counts are on their lists.
             .when(key === "needs" && n > 0, (el) => el.child(div().absolute().top(3).right(3).child(ui.dot(O.needs, 6))))
             .when(Boolean(dropBar(key, false)), (el) => el.child(dropBar(key, false)))
-            .when(Boolean(dropBar(key, true)), (el) => el.child(dropBar(key, true)));
+            .when(Boolean(dropBar(key, true)), (el) => el.child(dropBar(key, true))), on);
         }))
         .child(div().flex_1())
         // Hovered open: a pin keeps it open (the nav at its full width).
@@ -1578,10 +1588,22 @@ export default class PipelineBoard extends View {
         .on_click((_e, cx) => { go("settings", "settings"); cx.notify(); })
         .child(svg("mods/workspace-chrome/settings.svg").size(16).flex_none().text_color(scope === "settings" ? O.fg : O.fg + "b3"))
         .child(div().flex_1().text_size(T.base).font_semibold().text_color(O.fg + "e6").child("Settings")));
-      const settingsRow = settingsLink;
+      const settingsRow = (() => {
+        // (Registered after the list and the timer, below: it's last.)
+        this.navSettings = { id: "navi-settings", go: () => go("settings", "settings"), on: scope === "settings" };
+        return kb("navi-settings") ? settingsLink.relative().child(div().absolute().top(0).left(0).size_full().rounded(R.md).border(1.5).border_color(O.fg + "b3")) : settingsLink;
+      })();
       const title = PLACES.find(([k]) => k === place)?.[1] ?? (scope === "settings" ? "Settings" : "");
       this.navTint = tintOf(place);
       const { listed, body } = listOf(place);
+      const live = props()?.part !== "peek" ? this.liveArea() : null;
+      setNavKb(null);
+      if (this.navNext) {
+        this.navNext.push(this.navSettings);
+        this.navRows = this.navNext; this.navNext = null;
+        // (A ⌘⌥↑/↓ heard above moves once every row is known.)
+        if (this.navPend) { const d = this.navPend; this.navPend = 0; this.navMove(d); }
+      }
       return v_flex().id("nav").size_full().min_w(220).pt(12).text_color(O.fg)
         // (No heading: the lit icon says which list this is. The rail's hover panel has no icons either:
         // the rail beside it has them.)
@@ -1595,7 +1617,7 @@ export default class PipelineBoard extends View {
         .when(props()?.part !== "peek", (el) => el.child(v_flex().flex_none().px(4).pb(10).gap(4)
           // A line over the bottom section (the timer and Settings), apart from the list above.
           .child(div().flex_none().h(1).mx(4).mb(4).bg(O.border))
-          .child(this.liveArea()).child(settingsRow)));
+          .child(live).child(settingsRow)));
     }
     if (props()?.part === "sidebar" && shared("pipeline.navWide") !== false) setShared("pipeline.navWide", false);
     return v_flex().id("nav").size_full().min_w(220).pl(8).pr(4).pt(10).pb(10).gap(2).overflow_y_scrollbar().text_color(O.fg)

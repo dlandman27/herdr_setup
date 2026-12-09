@@ -70,7 +70,8 @@ export const allTicketsMethods = {
     const active = shown.filter((t) => t.state?.type === "started"), rest = shown.filter((t) => t.state?.type !== "started");
     const openId = shared("pipeline.ticketOpen")?.ticket?.id;
     // (The nav lists' look: navlist.js. The ID sits at the end, small; the state is the dot.)
-    const row = (t) => navRow(`tn-${t.identifier}`, { on: t.identifier === openId, lead: div().size(8).rounded_full().bg(t.state?.color ?? O.passive) })
+    const row = (t) => navRow(`tn-${t.identifier}`, { on: t.identifier === openId, lead: div().size(8).rounded_full().bg(t.state?.color ?? O.passive),
+      go: () => setShared("pipeline.openTicket", { id: t.identifier, title: t.title, url: t.url }) })
       .tooltip(`${t.identifier} · ${t.title}${t.state?.name ? ` · ${t.state.name}` : ""}`)
       .on_click(() => setShared("pipeline.openTicket", { id: t.identifier, title: t.title, url: t.url }))
       .child(navTitle(t.title, { on: t.identifier === openId }))

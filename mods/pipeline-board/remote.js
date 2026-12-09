@@ -132,7 +132,24 @@ export const remoteMethods = {
   zoneKeyDown(e, cx, area) {
     if (area === "top") return this.topKeyDown(e, cx);
     if (area === "nav") {
+      // On the row of place icons ←/→ walk along it; anywhere else → goes over to the page.
+      const icons = (this.navRows ?? []).filter((r) => r.id.startsWith("navi-") && r.id !== "navi-settings");
+      const ii = icons.findIndex((r) => r.id === this.navCur);
+      if ((e.key === "left" || e.key === "right") && ii >= 0 && this.zoneFocus?.is_focused()) {
+        const ni = ii + (e.key === "left" ? -1 : 1);
+        if (ni >= 0 && ni < icons.length) { this.navCur = icons[ni].id; cx.stop_propagation(); return cx.notify(); }
+      }
       if (e.key === "right" && this.zoneFocus?.is_focused()) { this.zoneKey("zone-right"); cx.stop_propagation(); return cx.notify(); }
+      // ↓ from the icons drops to the list under them (not along the icons).
+      if (e.key === "down" && ii >= 0 && this.zoneFocus?.is_focused()) {
+        const rows = this.navRows ?? [], first = rows.findIndex((r) => !r.id.startsWith("navi-") || r.id === "navi-settings");
+        if (first >= 0) { this.navCur = rows[first].id; cx.stop_propagation(); return cx.notify(); }
+      }
+      // ↑ from the list's first row goes back to the place you're on in the icons.
+      if (e.key === "up" && this.zoneFocus?.is_focused() && ii < 0 && icons.length) {
+        const rows = this.navRows ?? [], i = rows.findIndex((r) => r.id === this.navCur);
+        if (i > 0 && rows[i - 1].id.startsWith("navi-")) { this.navCur = (icons.find((r) => r.on) ?? icons[0]).id; cx.stop_propagation(); return cx.notify(); }
+      }
       return this.navKeyDown(e, cx);
     }
     if (!this.zoneFocus?.is_focused()) return;
