@@ -3731,15 +3731,17 @@ export default class PipelineBoard extends View {
     const stat = (a) => (!a.live ? ["ended", O.passive] : BOT_STATUS[a.status] ?? (a.status ? [a.status, O.mutedFg] : ["running", O.working]));
     const live = typed.filter((a) => a.live);
     const count = (pred) => live.filter(pred).length;
+    // The status filter: pills like the board's controls (a count each), not tiles.
     const tile = (id, n, label, color, key) => {
       const on = status === key;
-      return v_flex().id(id).flex_1().min_w(this.narrow() ? 120 : 0).p(14).gap(2).rounded(R.lg).cursor_pointer()
-        .bg(on ? (color ?? O.fg) + "1f" : NEUTRAL[950]).border(1).border_color(on ? (color ?? O.fg) + "aa" : O.cardEdge).shadow_sm()
-        .when(!on, (el) => el.hover((st) => st.bg(NEUTRAL[800])))
+      const pick = (cx) => { this.agentStatus = on || !key ? "" : key; cx.notify(); };
+      return this.pageItem(id, pick, h_flex().id(id).h(28).px(12).gap(6).flex_none().items_center().rounded_full().cursor_pointer()
+        .when(on, (el) => el.bg(O.fg + "1f").border(1).border_color(O.fg + "33"))
+        .when(!on, (el) => el.hover((st) => st.bg(O.hover)))
         .tooltip(key ? (on ? "Show all" : `Only ${label}`) : "Show all")
-        .on_click((_e, cx) => { this.agentStatus = on || !key ? "" : key; cx.notify(); })
-        .child(div().text_size(T.xl).font_semibold().text_color(n && color ? color : O.fg).child(String(n)))
-        .child(div().text_size(T.sm).text_color(on ? O.fg : O.mutedFg).child(label));
+        .on_click((_e, cx) => pick(cx))
+        .child(div().text_size(T.sm).font_medium().text_color(on ? O.fg : O.mutedFg).child(label.charAt(0).toUpperCase() + label.slice(1)))
+        .child(div().font_family(MONO).text_size(T.xs).text_color(n && color ? color : O.passive).child(String(n))));
     };
     const head = (a) => (a.robot ? this.face(a, 26)
       : a.role === "queen" ? queenIcon(a.queen, 20)
@@ -3754,8 +3756,7 @@ export default class PipelineBoard extends View {
         .child(div().text_size(T.sm).line_height(1.45).text_color(O.fg).child(JOB_ABOUT[role]))) : null);
     const botRow = (a, i) => {
       const [label, color] = stat(a);
-      return h_flex().id(`ag-${a.key}`).gap(10).items_center().h(38).px(6).rounded(R.sm)
-        .when(i > 0, (el) => el.border_t(1).border_color(O.border))
+      return h_flex().id(`ag-${a.key}`).gap(10).items_center().h(44).pl(34).pr(12).rounded(R.md)
         .when(a.live || Boolean(this.sessionOf(a)?.id), (el) => this.pageItem(`ag-${a.addr ?? a.key ?? a.who}`, (cx) => this.openAgent(a, shared("pipeline.side"), cx),
           el.cursor_pointer().hover((st) => st.bg(O.hover)).on_click((_e, cx) => this.openAgent(a, shared("pipeline.side"), cx))))
         .when(!a.live, (el) => el.opacity(0.55))
@@ -3771,17 +3772,28 @@ export default class PipelineBoard extends View {
           .child(ui.dot(color, 7))
           .when(!this.tiny(), (el) => el.child(div().text_size(T.sm).text_color(color).child(label))));
     };
+    // Like the board's List: a tinted header per ticket (its stage's colour; ▾ folds it), its bots under it.
+    this.agShut ??= new Set();
+    const group = (key, color, kids, bots) => {
+      const shut = this.agShut.has(key);
+      const flip = (cx) => { if (shut) this.agShut.delete(key); else this.agShut.add(key); cx.notify(); };
+      return [this.pageItem(`agg-${key}`, flip, h_flex().id(`agg-${key}`).h(36).px(12).gap(10).items_center().cursor_pointer().rounded(R.md)
+        .bg(color + "14").hover((st) => st.bg(color + "24")).on_click((_e, cx) => flip(cx))
+        .child(div().text_size(T.xs).text_color(O.mutedFg).w(10).child(shut ? "▸" : "▾"))
+        .children(kids)), ...(shut ? [] : bots.map(botRow))];
+    };
     const ticketCard = (id, bots) => {
       const c = cards.find((x) => x.id === id);
       const liveN = bots.filter((b) => b.live).length;
-      return ui.card(`agt-${id}`).p(14).gap(4)
-        .child(h_flex().gap(8).items_center().pb(6)
-          .child(div().flex_none().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(id))
-          .child(div().flex_1().min_w(0).truncate().text_size(T.base).font_medium().id(`agt-open-${id}`).cursor_pointer()
-            .on_click(() => c && this.openTicket(c)).child(c?.title ?? bots[0]?.title ?? ""))
-          .when(Boolean(c), (el) => el.child(div().flex_none().text_size(T.sm).text_color(COLUMN_COLOR[c.phase] ?? O.mutedFg).child(c.label)))
-          .child(ui.badge(liveN ? `${liveN} running` : "idle", liveN ? "success" : "outline")))
-        .children(bots.map(botRow));
+      const color = c ? COLUMN_COLOR[c.phase] ?? O.mutedFg : O.mutedFg;
+      return group(id, color, [
+        ui.dot(color, 9),
+        div().w(76).flex_none().font_family(MONO).text_size(T.sm).text_color(O.mutedFg).child(id),
+        div().flex_1().min_w(0).truncate().text_size(T.base).font_semibold().id(`agt-open-${id}`).cursor_pointer()
+          .on_click((_e, cx) => { cx.stop_propagation(); if (c) this.openTicket(c); }).child(c?.title ?? bots[0]?.title ?? ""),
+        ...(c && !this.narrow() ? [div().flex_none().text_size(T.sm).text_color(color).child(c.label)] : []),
+        div().flex_none().font_family(MONO).text_size(T.sm).text_color(liveN ? O.ready : O.passive).child(liveN ? `${liveN} running` : "idle"),
+      ], bots);
     };
     const section = (key, title, items) => {
       const queens = items.filter((a) => a.role === "queen");
@@ -3789,17 +3801,18 @@ export default class PipelineBoard extends View {
       for (const a of items.filter((x) => x.ticket)) { if (!byTicket.has(a.ticket)) byTicket.set(a.ticket, []); byTicket.get(a.ticket).push(a); }
       // Tickets with a bot running first, then by number.
       const order = [...byTicket].sort(([a, xa], [b, xb]) => (xb.some((x) => x.live) - xa.some((x) => x.live)) || a.localeCompare(b, undefined, { numeric: true }));
-      return v_flex().gap(10)
-        .when(Boolean(title), (el) => el.child(h_flex().gap(8).items_center().pt(6)
+      return v_flex().gap(2)
+        .when(Boolean(title), (el) => el.child(h_flex().gap(8).items_center().pt(6).pb(4)
           .child(div().text_size(T.md).font_semibold().child(title))
           .child(div().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(`${items.filter((a) => a.live).length} running`))))
-        .when(queens.length > 0, (el) => el.child(ui.card(`agq-${key}`).p(14).gap(4).child(ui.label("QUEEN")).children(queens.map(botRow))))
-        .children(order.map(([id, bots]) => ticketCard(id, bots)));
+        .when(queens.length > 0, (el) => el.children(group(`q-${key}`, HIVE.honey, [queenIcon(queens[0].queen, 16),
+          div().flex_1().text_size(T.base).font_semibold().child("Queen")], queens)))
+        .children(order.flatMap(([id, bots]) => ticketCard(id, bots)));
     };
     const groups = new Map();
     for (const a of list) { const k = byProject ? a.project ?? "No project" : "_"; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(a); }
-    return v_flex().w_full().gap(14)
-      .child(h_flex().gap(12).when(this.narrow(), (el) => el.flex_wrap())
+    return v_flex().w_full().gap(10)
+      .child(h_flex().gap(4).items_center().flex_wrap()
         .child(tile("agt-run", live.length, "running", null, ""))
         .child(tile("agt-work", count((a) => a.status === "working"), "working", O.working, "working"))
         .child(tile("agt-wait", count((a) => a.status === "blocked"), "waiting on you", BOT_STATUS.blocked[1], "blocked"))
@@ -3839,7 +3852,7 @@ export default class PipelineBoard extends View {
     else if (tab === "graph") body = this.graphPane(t, name, cards);
     else if (tab === "prs") body = this.prsPane(t, name, cards, this.renderCx);
     else if (tab === "releases") body = this.releasesPane(name, plan, cards);
-    else if (tab === "agents") body = v_flex().flex_1().min_h(0).px(20).py(16).overflow_y_scrollbar()
+    else if (tab === "agents") body = v_flex().flex_1().min_h(0).px(this.narrow() ? 10 : 14).py(10).overflow_y_scrollbar()
       .child(this.agentsDashboard(t, this.agentData(cards).filter((a) => a.project === name), cards, false));
     else if (tab === "tickets") body = v_flex().flex_1().min_h(0).px(20).py(16).overflow_y_scrollbar().child(ui.card("ptickets").p(16).child(this.ticketsByMilestone(plan)));
     // Every page but the Board is one full-height panel with the page tabs along its top, as the
@@ -4384,66 +4397,61 @@ export default class PipelineBoard extends View {
     const order = { OPEN: 0, DRAFT: 1, MERGED: 2, CLOSED: 3 };
     const state = (r) => (r.gh?.isDraft && r.gh.state === "OPEN" ? "DRAFT" : r.gh?.state);
     rows.sort((a, b) => (order[state(a)] ?? 0) - (order[state(b)] ?? 0) || a.c.id.localeCompare(b.c.id, undefined, { numeric: true }));
-    const tone = { OPEN: "success", DRAFT: "outline", MERGED: "info", CLOSED: "secondary" };
+    // Laid out like the board's List: a header per state (merged and closed folded to start), then a
+    // row per PR: its icon, ticket, title, where it goes, its size, the review and the checks.
+    const LOOK = { OPEN: ["Open", "#22c55e"], DRAFT: ["Draft", "#8a8f98"], MERGED: ["Merged", "#a78bfa"], CLOSED: ["Closed", "#8a8f98"] };
     const checks = (g) => {
       const runs = g?.statusCheckRollup ?? [];
       if (!runs.length) return null;
       const bad = runs.filter((x) => ["FAILURE", "ERROR", "TIMED_OUT", "CANCELLED"].includes(x.conclusion ?? x.state)).length;
       const wait = runs.filter((x) => !(x.conclusion ?? x.state) || ["PENDING", "IN_PROGRESS", "QUEUED"].includes(x.status ?? x.state)).length;
-      return bad ? ["checks failing", O.blocked ?? O.failed] : wait ? ["checks running", O.mutedFg] : ["checks pass", O.ready];
+      return bad ? ["x", O.failed, "Checks failing"] : wait ? ["clock", O.mutedFg, "Checks running"] : ["check", O.ready, "Checks pass"];
     };
-    const review = { APPROVED: "approved", CHANGES_REQUESTED: "changes asked", REVIEW_REQUIRED: "review needed" };
-    const open = rows.filter((r) => state(r) === "OPEN").length;
-    return v_flex().flex_1().min_h(0).px(20).py(16).overflow_y_scrollbar()
-      .child(ui.card("pprs").p(16).gap(2)
-        .child(h_flex().gap(8).items_center().pb(8).child(ui.label("PULL REQUESTS"))
-          .child(div().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(`${open} open · ${rows.length}`))
-          .child(div().flex_1())
-          .when(Boolean(this.prLoading || this.prFinding), (el) => el.child(div().text_size(T.sm).text_color(O.passive).child(this.prFinding ? "Searching GitHub for tickets without PRs…" : "Checking GitHub…"))))
-        .when(!rows.length, (el) => el.child(div().text_size(T.base).text_color(O.mutedFg).child("No PRs yet. They show here once a bot opens one.")))
-        .children(rows.map(({ c, pr, gh }, i) => {
-          const ck = checks(gh);
-          const repo = pr.url.split("/")[4];
-          return this.pageItem(`pr-${i}`, () => this.openPr(c, pr), h_flex().id(`pr-${i}`).gap(10).items_center().h(40).px(6).rounded(R.sm).cursor_pointer()
-            .when(i > 0, (el) => el.border_t(1).border_color(O.border)).hover((s) => s.bg(O.hover))
-            .on_click(() => this.openPr(c, pr)))
-            .child(div().w(this.tiny() ? 60 : 84).flex_none().child(ui.badge(state({ gh }) ? state({ gh }).toLowerCase() : "…", tone[state({ gh })] ?? "outline")))
-            .child(v_flex().flex_1().min_w(0)
-              .child(div().truncate().text_size(T.base).child(gh?.title ?? c.title))
-              .child(div().truncate().font_family(MONO).text_size(T.xs).text_color(O.mutedFg)
-                .child((this.narrow() ? [c.id, `${repo} ${prLabel(pr.url)}`] : [c.id, pr.found ? "found on GitHub" : null, `${repo} ${prLabel(pr.url)}`, `→ ${gh?.baseRefName ?? pr.base ?? "?"}`, gh ? `+${gh.additions} −${gh.deletions}` : null]).filter(Boolean).join(" · "))))
-            .when(Boolean(gh && review[gh.reviewDecision] && gh.state === "OPEN") && !this.narrow(), (el) => el.child(div().flex_none().text_size(T.sm).text_color(gh.reviewDecision === "APPROVED" ? O.ready : O.mutedFg).child(review[gh.reviewDecision])))
-            .when(Boolean(ck && gh?.state === "OPEN"), (el) => el.child(div().flex_none().text_size(T.sm).text_color(ck[1]).child(ck[0])));
-        })));
+    const review = { APPROVED: ["Approved", O.ready], CHANGES_REQUESTED: ["Changes asked", O.needs], REVIEW_REQUIRED: ["Review needed", O.mutedFg] };
+    const narrow = this.narrow();
+    this.prShut ??= new Set(["MERGED", "CLOSED"]);
+    const head = (k, n) => {
+      const shut = this.prShut.has(k), [label, color] = LOOK[k];
+      const flip = (cx) => { if (shut) this.prShut.delete(k); else this.prShut.add(k); cx.notify(); };
+      return this.pageItem(`prg-${k}`, flip, h_flex().id(`prg-${k}`).h(36).px(12).gap(10).items_center().cursor_pointer().rounded(R.md)
+        .bg(color + "14").hover((st) => st.bg(color + "24")).on_click((_e, cx) => flip(cx))
+        .child(div().text_size(T.xs).text_color(O.mutedFg).w(10).child(shut ? "▸" : "▾"))
+        .child(svg(`mods/pr-review/icons/${k === "CLOSED" ? "pr-closed" : "pr"}.svg`).size(14).text_color(color))
+        .child(div().text_size(T.base).font_semibold().child(label))
+        .child(div().font_family(MONO).text_size(T.sm).text_color(O.passive).child(String(n))));
+    };
+    const row = ({ c, pr, gh }, i) => {
+      const k = state({ gh }) ?? "OPEN", color = LOOK[k]?.[1] ?? O.mutedFg, ck = gh?.state === "OPEN" ? checks(gh) : null;
+      const rv = gh?.state === "OPEN" ? review[gh.reviewDecision] : null;
+      const repo = pr.url.split("/")[4];
+      return this.pageItem(`pr-${i}`, () => this.openPr(c, pr), h_flex().id(`pr-${i}`).h(44).px(12).gap(10).items_center().rounded(R.md).cursor_pointer()
+        .hover((st) => st.bg(O.hover)).on_click(() => this.openPr(c, pr))
+        .child(svg(`mods/pr-review/icons/${k === "CLOSED" ? "pr-closed" : "pr"}.svg`).size(14).flex_none().text_color(color))
+        .child(div().w(76).flex_none().font_family(MONO).text_size(T.sm).text_color(O.mutedFg).child(c.id))
+        .child(div().flex_1().min_w(0).truncate().text_size(T.base).child(gh?.title ?? c.title))
+        .when(!narrow, (el) => el.child(div().flex_none().font_family(MONO).text_size(T.xs).text_color(O.passive)
+          .child(`${repo}${prLabel(pr.url).startsWith("#") ? "" : " "}${prLabel(pr.url)}${gh?.baseRefName ? ` → ${gh.baseRefName}` : ""}`)))
+        .when(!narrow && Boolean(gh), (el) => el.child(h_flex().flex_none().gap(5).font_family(MONO).text_size(T.xs)
+          .child(div().text_color("#22c55e").child(`+${gh.additions}`)).child(div().text_color(O.failed).child(`−${gh.deletions}`))))
+        .when(Boolean(rv) && !narrow, (el) => el.child(div().flex_none().h(22).px(8).flex().items_center().rounded_full().border(1).border_color(O.border)
+          .text_size(T.xs).text_color(rv[1]).child(rv[0])))
+        .child(div().w(16).flex_none().flex().items_center().justify_center()
+          .when(Boolean(ck), (el) => el.tooltip(ck[2]).child(svg(`mods/workspace-chrome/${ck[0]}.svg`).size(14).text_color(ck[1])))));
+    };
+    const groups = ["OPEN", "DRAFT", "MERGED", "CLOSED"].map((k) => [k, rows.filter((r) => (state(r) ?? "OPEN") === k)]).filter(([, l]) => l.length);
+    const busy = this.prFinding ? "Searching GitHub for tickets without PRs…" : this.prLoading ? "Checking GitHub…" : null;
+    let n = 0;
+    return v_flex().id("pprs").flex_1().min_h(0).px(narrow ? 10 : 14).py(10).gap(2).overflow_y_scrollbar()
+      .when(Boolean(busy), (el) => el.child(div().px(12).pb(6).text_size(T.xs).text_color(O.passive).child(busy)))
+      .when(!rows.length, (el) => el.child(div().p(12).text_size(T.base).text_color(O.mutedFg).child("No PRs yet. They show here once a bot opens one.")))
+      .children(groups.flatMap(([k, l]) => [head(k, l.length), ...(this.prShut.has(k) ? [] : l.map((r) => row(r, n++)))]));
   }
 
-  // GitHub's state for these PRs, a few at a time (gh pr view per PR).
-  loadPrs(urls, cx) {
-    this.prLoading = true;
-    this.prState ??= {};
-    const fields = "state,isDraft,title,reviewDecision,statusCheckRollup,additions,deletions,baseRefName,mergedAt";
-    cx.spawn(async (cx) => {
-      for (let i = 0; i < urls.length; i += 4) {
-        await Promise.all(urls.slice(i, i + 4).map(async (url) => {
-          const r = await exec("gh", ["pr", "view", url, "--json", fields], { timeout: 30000 });
-          try { this.prState[url] = { ...JSON.parse(r.stdout), at: Date.now() }; }
-          catch { this.prState[url] = { state: null, title: null, at: Date.now(), error: (r.stderr || "").trim() }; }
-        }));
-      }
-      this.prLoading = false;
-      cx.notify();
-    });
-  }
-
-  // A PR in the ticket window's diff view (no action: merges and releases stay on the ticket).
+  // A PR from the project's PRs page: Hive's PR view, in a right-panel tab (as every PR link opens).
   openPr(c, pr) {
-    openOverlay({
-      kind: "window", frame: "none", key: `pr-${pr.url}`, width: 0.9, height: 0.9,
-      layout: { type: "column", radius: 18, border: { width: 1, color: "border" }, shadow: "lg", background: "background", padding: [0, 0], children: [
-        { type: "block", radius: 18, size: { px: 30 }, content: { mod: "pr-review", props: { bar: true } } },
-        { type: "block", radius: 18, size: { weight: 1 }, content: { mod: "pr-review", props: { ticket: c.id, pr: pr.url, terminal: c.raw?.agents?.builder, action: null } } },
-      ] },
-    });
+    const m = /github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/i.exec(pr.url ?? "");
+    setShared("pipeline.sideOp", { op: "open", side: "right", at: Date.now(),
+      view: m ? { kind: "pr", url: pr.url, repo: m[1], number: Number(m[2]), title: pr.title } : { kind: "web", url: pr.url, n: Date.now() } });
   }
 
   // Tickets grouped by milestone, each with its state; click opens it.
