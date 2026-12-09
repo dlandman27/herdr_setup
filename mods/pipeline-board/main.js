@@ -39,6 +39,7 @@ import { remoteMethods } from "./remote.js";
 import { liveMethods } from "./live.js";
 import { systemMethods } from "./system.js";
 import { quickLinksMethods } from "./quicklinks.js";
+import { calendarMethods } from "./calendar.js";
 import { Overview as TicketOverview } from "./ticket/overview.js";
 import { islandMethods, clock24 } from "./island.js";
 import { weatherMethods, weatherHex, weatherTint, weatherIsLight } from "./weather.js";
@@ -1005,6 +1006,7 @@ export default class PipelineBoard extends View {
     if (props()?.part === "agents") return this.agentsList(props().side ?? "left");
     if (props()?.part === "prs") return prList(this);
     if (props()?.part === "newtab") return this.newTabPage(cx);
+    if (props()?.part === "calendar") return this.calendarPage(cx);
     if (props()?.part === "show") return showPage(this, props().show, props().side);
     if (props()?.part === "code") return this.codePage(cx);
     if (props()?.part === "session") return v_flex().id("session-pane").size_full().min_h(0).bg(NEUTRAL[900]).rounded_b(18).font_family(SANS).text_color(O.fg)
@@ -1141,6 +1143,7 @@ export default class PipelineBoard extends View {
     if (props()?.part === "agents") return this.agentsList(props().side ?? "left");
     if (props()?.part === "prs") return prList(this);
     if (props()?.part === "newtab") return this.newTabPage(cx);
+    if (props()?.part === "calendar") return this.calendarPage(cx);
     if (props()?.part === "show") return showPage(this, props().show, props().side);
     if (props()?.part === "code") return this.codePage(cx);
     if (props()?.part === "session") return v_flex().id("session-pane").size_full().min_h(0).bg(NEUTRAL[900]).rounded_b(18).font_family(SANS).text_color(O.fg)
@@ -5429,4 +5432,4 @@ export default class PipelineBoard extends View {
 }
 
 // Pages and pieces kept in their own files, as methods on the board.
-Object.assign(PipelineBoard.prototype, assistantsMethods, projectsMethods, needsPageMethods, topbarMethods, rightTabsMethods, allTicketsMethods, panelCtlMethods, lookMethods, codeTabMethods, remoteMethods, liveMethods, islandMethods, weatherMethods, systemMethods, quickLinksMethods);
+Object.assign(PipelineBoard.prototype, assistantsMethods, projectsMethods, needsPageMethods, topbarMethods, rightTabsMethods, allTicketsMethods, panelCtlMethods, lookMethods, codeTabMethods, remoteMethods, liveMethods, islandMethods, weatherMethods, systemMethods, quickLinksMethods, calendarMethods);

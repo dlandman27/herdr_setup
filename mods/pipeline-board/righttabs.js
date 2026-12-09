@@ -36,6 +36,7 @@ export const tabKey = (v) => {
   if (v.kind === "session" || v.kind === "show") return `${v.kind}:${v.id}`;
   if (v.kind === "newtab" || v.kind === "web") return `${v.kind}:${v.n ?? 0}`;
   if (v.kind === "sim") return "sim"; // one simulator tab: the Preview picks the device
+  if (v.kind === "calendar") return "calendar"; // one Calendar tab
   if (v.kind === "code") return "code"; // one Code tab (hive look PATH:N-M): another look moves it
   if (v.kind === "page") return `page:${v.scope}|${v.page}`;
   if (v.kind === "diff") return `diff:${v.props?.ticket}`; // a ticket's changes (pr-review's diff)
@@ -46,10 +47,10 @@ export const rightTabs = () => shared(KEY) ?? { tabs: [], active: null };
 const ICON = { chat: "pipeline-board/icons/chat", session: "pipeline-board/icons/chat", show: "workspace-chrome/file-text",
   term: "workspace-chrome/terminal", terminal: "workspace-chrome/terminal", newtab: "pipeline-board/icons/plus", prs: "pr-review/icons/pr",
   agents: "pipeline-board/icons/bot", chats: "pipeline-board/icons/chat", page: "pipeline-board/icons/board", web: "pipeline-board/icons/globe",
-  sim: "over9k-preview/icons/smartphone", code: "workspace-chrome/file-text", diff: "workspace-chrome/git-compare" };
+  sim: "over9k-preview/icons/smartphone", calendar: "pipeline-board/icons/calendar", code: "workspace-chrome/file-text", diff: "workspace-chrome/git-compare" };
 const titleOfTab = (v) => (v.kind === "chat" || v.kind === "terminal" ? v.agent?.who ?? "Chat"
   : v.kind === "term" ? "Terminal" : v.kind === "newtab" ? "New tab" : v.kind === "prs" ? "Reviews" : v.kind === "agents" ? "Agents"
-  : v.kind === "chats" ? "Chats" : v.kind === "sim" ? "Simulator" : v.kind === "diff" ? `Changes · ${v.props?.ticket ?? ""}`
+  : v.kind === "chats" ? "Chats" : v.kind === "sim" ? "Simulator" : v.kind === "calendar" ? "Calendar" : v.kind === "diff" ? `Changes · ${v.props?.ticket ?? ""}`
   : v.kind === "code" ? `${String(v.path).split("/").pop()}:${v.from}${v.to !== v.from ? `-${v.to}` : ""}` : v.kind === "web" ? v.title || hostOf(v.url) : v.title ?? v.page ?? "Tab");
 // A document (a Claude doc or artifact, Notion, Figma, Google Docs, Linear) shows as the page alone,
 // no address bar: like an app, not a browser. Its tab can bring the bar back (view.app = false).
@@ -155,6 +156,7 @@ export const rightTabsMethods = {
       : v.kind === "term" ? { terminal: v.addr }
       // Over9k's Preview (vendor/herunan): the iOS simulator streamed into the panel, its own device bar.
       : v.kind === "sim" ? { mod: "over9k-preview" }
+      : v.kind === "calendar" ? { mod: "pipeline-board", props: { part: "calendar", side: "right" } }
       : v.kind === "code" ? { mod: "pipeline-board", props: { part: "code", path: v.path, from: v.from, to: v.to, n: v.n, side: "right" } }
       : v.kind === "diff" ? { mod: "pr-review", props: v.props }
       : this.sideBlocks(v, "right").body;
@@ -469,12 +471,8 @@ export const rightTabsMethods = {
               c.notify();
             }))
             .child(card("nt-sim", "over9k-preview/icons/smartphone", "Simulator", false, () => open({ kind: "sim" })))
-            // Google Calendar, in this tab.
-            .child(card("nt-cal", "pipeline-board/icons/calendar", "Calendar", false, (c) => {
-              if (canWeb()) open({ kind: "web", url: "https://calendar.google.com/calendar/u/0/r/day", n: Date.now() });
-              else exec("open", ["https://calendar.google.com/calendar/u/0/r/day"]);
-              c.notify();
-            })))
+            // Hive's own day view of Google Calendar (calendar.js).
+            .child(card("nt-cal", "pipeline-board/icons/calendar", "Calendar", false, () => open({ kind: "calendar" }))))
           .when(Boolean(this.ntError), (e2) => e2.child(div().text_size(T.sm).text_color(O.failed).child(this.ntError)))
           // Pinned links (quicklinks.js): open in this tab.
           .child(div().pt(6).text_size(T.sm).text_color(O.mutedFg).child("Links"))

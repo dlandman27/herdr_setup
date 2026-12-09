@@ -1,0 +1,826 @@
+#!/usr/bin/env python3
+"""cal - today's + tomorrow's meetings from a Google Calendar secret iCal URL, as JSON.
+
+Feeds Hive's "next meeting / today's agenda" widget. Stdlib only.
+
+  cal --set <url>     store the secret iCal address in the macOS keychain
+  cal --clear         forget it (and the cached .ics)
+  cal                 print {"connected":..., "now":..., "events":[...]}
+
+Hidden test flag:
+  cal --file <path> [--today YYYY-MM-DD]   parse a local .ics, optionally pretend today is that date
+"""
+
+import datetime as dt
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.request
+
+try:
+    from zoneinfo import ZoneInfo
+except Exception:  # pragma: no cover
+    ZoneInfo = None
+
+SERVICE = "hive-calendar-ics"
+ACCOUNT = "hive"
+CACHE = os.path.expanduser("~/.claude/pipeline/cal.ics")
+CACHE_TTL = 300
+FETCH_TIMEOUT = 15
+ME = "dylan.landman@chalkboard.io"
+UTC = dt.timezone.utc
+MAX_PERIODS = 50000
+
+WEEKDAYS = {"MO": 0, "TU": 1, "WE": 2, "TH": 3, "FR": 4, "SA": 5, "SU": 6}
+
+JOIN_PATTERNS = [
+    re.compile(r"https?://[\w.-]*zoom\.us/(?:j|my|w)/[^\s\"'<>\\]+", re.I),
+    re.compile(r"https?://meet\.google\.com/[a-z0-9-]+(?:\?[^\s\"'<>\\]*)?", re.I),
+    re.compile(r"https?://teams\.microsoft\.com/l/meetup-join/[^\s\"'<>\\]+", re.I),
+    re.compile(r"https?://teams\.live\.com/meet/[^\s\"'<>\\]+", re.I),
+]
+
+
+def out(obj, code=0):
+    sys.stdout.write(json.dumps(obj, separators=(",", ":")) + "\n")
+    sys.stdout.flush()
+    sys.exit(code)
+
+
+# ---------------------------------------------------------------- local zone
+
+def local_zone():
+    if ZoneInfo is not None:
+        name = os.environ.get("TZ", "").lstrip(":")
+        if name:
+            try:
+                return ZoneInfo(name)
+            except Exception:
+                pass
+        try:
+            real = os.path.realpath("/etc/localtime")
+            if "zoneinfo/" in real:
+                return ZoneInfo(real.split("zoneinfo/", 1)[1])
+        except Exception:
+            pass
+    return dt.datetime.now().astimezone().tzinfo
+
+
+LOCAL = local_zone()
+
+
+def get_zone(name):
+    if not name:
+        return None
+    name = name.strip().strip('"')
+    if name.upper() in ("UTC", "GMT", "Z", "ETC/UTC"):
+        return UTC
+    if ZoneInfo is not None:
+        try:
+            return ZoneInfo(name)
+        except Exception:
+            pass
+    return LOCAL  # unknown TZID (e.g. Windows names): best effort
+
+
+# ---------------------------------------------------------------- keychain
+
+def keychain_get():
+    try:
+        r = subprocess.run(["security", "find-generic-password", "-s", SERVICE, "-w"],
+                           capture_output=True, text=True, timeout=10)
+    except Exception:
+        return None
+    if r.returncode != 0:
+        return None
+    return r.stdout.strip() or None
+
+
+def cmd_set(url):
+    url = (url or "").strip()
+    if not re.match(r"^https://\S+$", url) or not (url.lower().split("?")[0].endswith(".ics") or "/ical/" in url.lower()):
+        out({"ok": False, "error": "not a calendar iCal URL (expected https://... ending in .ics)"}, 1)
+    try:
+        r = subprocess.run(["security", "add-generic-password", "-U", "-s", SERVICE, "-a", ACCOUNT, "-w", url],
+                           capture_output=True, text=True, timeout=10)
+    except Exception as e:
+        out({"ok": False, "error": "keychain: %s" % e}, 1)
+    if r.returncode != 0:
+        out({"ok": False, "error": "keychain: %s" % (r.stderr.strip() or "failed")}, 1)
+    try:
+        os.remove(CACHE)  # new URL: don't show the old calendar
+    except OSError:
+        pass
+    out({"ok": True})
+
+
+def cmd_clear():
+    try:
+        subprocess.run(["security", "delete-generic-password", "-s", SERVICE],
+                       capture_output=True, text=True, timeout=10)
+    except Exception:
+        pass
+    try:
+        os.remove(CACHE)
+    except OSError:
+        pass
+    out({"ok": True})
+
+
+# ---------------------------------------------------------------- fetch / cache
+
+def load_ics(url):
+    """Return (text, stale, error)."""
+    cached = None
+    age = None
+    try:
+        age = time.time() - os.path.getmtime(CACHE)
+        with open(CACHE, "r", encoding="utf-8", errors="replace") as f:
+            cached = f.read()
+    except OSError:
+        pass
+    if cached and age is not None and 0 <= age < CACHE_TTL:
+        return cached, False, None
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "hive-cal/1.0"})
+        with urllib.request.urlopen(req, timeout=FETCH_TIMEOUT) as resp:
+            data = resp.read().decode("utf-8", errors="replace")
+        if "BEGIN:VCALENDAR" not in data:
+            raise ValueError("response is not an iCalendar file")
+        try:
+            os.makedirs(os.path.dirname(CACHE), exist_ok=True)
+            tmp = CACHE + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write(data)
+            os.replace(tmp, CACHE)
+        except OSError:
+            pass
+        return data, False, None
+    except Exception as e:
+        err = str(e) or e.__class__.__name__
+        if cached:
+            return cached, True, err
+        return None, False, err
+
+
+# ---------------------------------------------------------------- ICS parsing
+
+def unfold(text):
+    lines = []
+    for raw in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        if raw[:1] in (" ", "\t") and lines:
+            lines[-1] += raw[1:]
+        else:
+            lines.append(raw)
+    return lines
+
+
+def parse_line(line):
+    """'NAME;P=V;Q="x:y":value' -> (NAME, {P: V}, value)"""
+    in_q = False
+    split = -1
+    for i, ch in enumerate(line):
+        if ch == '"':
+            in_q = not in_q
+        elif ch == ":" and not in_q:
+            split = i
+            break
+    if split < 0:
+        return None
+    head, value = line[:split], line[split + 1:]
+    parts = []
+    buf = ""
+    in_q = False
+    for ch in head:
+        if ch == '"':
+            in_q = not in_q
+            buf += ch
+        elif ch == ";" and not in_q:
+            parts.append(buf)
+            buf = ""
+        else:
+            buf += ch
+    parts.append(buf)
+    name = parts[0].strip().upper()
+    params = {}
+    for p in parts[1:]:
+        if "=" in p:
+            k, v = p.split("=", 1)
+            params[k.strip().upper()] = v.strip().strip('"')
+    return name, params, value
+
+
+def unescape(s):
+    def rep(m):
+        c = m.group(1)
+        return "\n" if c in "nN" else c
+    return re.sub(r"\\(.)", rep, s or "")
+
+
+def parse_events(text):
+    events = []
+    cur = None
+    depth = 0  # nesting inside a VEVENT (VALARM etc.)
+    for line in unfold(text):
+        if not line.strip():
+            continue
+        p = parse_line(line)
+        if p is None:
+            continue
+        name, params, value = p
+        if name == "BEGIN":
+            v = value.strip().upper()
+            if v == "VEVENT" and cur is None:
+                cur = {}
+                depth = 0
+            elif cur is not None:
+                depth += 1
+            continue
+        if name == "END":
+            v = value.strip().upper()
+            if cur is not None:
+                if depth > 0:
+                    depth -= 1
+                elif v == "VEVENT":
+                    events.append(cur)
+                    cur = None
+            continue
+        if cur is not None and depth == 0:
+            cur.setdefault(name, []).append((params, value))
+    return events
+
+
+def first(ev, name):
+    v = ev.get(name)
+    return v[0] if v else (None, None)
+
+
+def parse_dt_value(value, params):
+    """-> (is_date, naive date/datetime, tz). tz None for dates; LOCAL for floating."""
+    value = value.strip()
+    if params.get("VALUE", "").upper() == "DATE" or re.fullmatch(r"\d{8}", value):
+        return True, dt.date(int(value[0:4]), int(value[4:6]), int(value[6:8])), None
+    m = re.fullmatch(r"(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})?(Z?)", value)
+    if not m:
+        raise ValueError("bad date-time %r" % value)
+    y, mo, d, h, mi, s, z = m.groups()
+    naive = dt.datetime(int(y), int(mo), int(d), int(h), int(mi), int(s or 0))
+    if z:
+        tz = UTC
+    elif params.get("TZID"):
+        tz = get_zone(params["TZID"])
+    else:
+        tz = LOCAL
+    return False, naive, tz
+
+
+def aware(naive, tz):
+    return naive.replace(tzinfo=tz)
+
+
+def parse_duration(s):
+    m = re.fullmatch(r"([+-])?P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?", (s or "").strip())
+    if not m:
+        raise ValueError("bad duration")
+    sign, w, d, h, mi, sec = m.groups()
+    td = dt.timedelta(weeks=int(w or 0), days=int(d or 0), hours=int(h or 0),
+                      minutes=int(mi or 0), seconds=int(sec or 0))
+    return -td if sign == "-" else td
+
+
+def occ_key(is_date, val, tz):
+    """Comparable identity for an occurrence (RECURRENCE-ID / EXDATE matching)."""
+    if is_date:
+        return ("d", val)
+    return ("t", aware(val, tz).astimezone(UTC))
+
+
+def date_lists(ev, name):
+    res = []
+    for params, value in ev.get(name, []):
+        for part in value.split(","):
+            part = part.strip()
+            if not part:
+                continue
+            try:
+                res.append(parse_dt_value(part, params))
+            except Exception:
+                pass
+    return res
+
+
+def declined(ev):
+    for params, value in ev.get("ATTENDEE", []):
+        if params.get("PARTSTAT", "").upper() != "DECLINED":
+            continue
+        addr = value.strip()
+        if addr.lower().startswith("mailto:"):
+            addr = addr[7:]
+        if addr.strip().lower() == ME:
+            return True
+    return False
+
+
+def find_join(ev):
+    for name in ("X-GOOGLE-CONFERENCE", "LOCATION", "DESCRIPTION"):
+        for _p, value in ev.get(name, []):
+            text = unescape(value)
+            for pat in JOIN_PATTERNS:
+                m = pat.search(text)
+                if m:
+                    return m.group(0).rstrip(".,;)]>")
+    return None
+
+
+# ---------------------------------------------------------------- RRULE
+
+def parse_rrule(s):
+    rule = {}
+    for part in s.strip().split(";"):
+        if "=" in part:
+            k, v = part.split("=", 1)
+            rule[k.strip().upper()] = v.strip()
+    return rule
+
+
+def parse_byday(s):
+    res = []
+    for item in (s or "").split(","):
+        m = re.fullmatch(r"([+-]?\d{1,2})?(MO|TU|WE|TH|FR|SA|SU)", item.strip().upper())
+        if m:
+            res.append((int(m.group(1)) if m.group(1) else 0, WEEKDAYS[m.group(2)]))
+    return res
+
+
+def int_list(s):
+    res = []
+    for x in (s or "").split(","):
+        try:
+            res.append(int(x))
+        except ValueError:
+            pass
+    return res
+
+
+def days_in_month(y, m):
+    nxt = dt.date(y + (m == 12), m % 12 + 1, 1)
+    return (nxt - dt.date(y, m, 1)).days
+
+
+def month_days(y, m, rule, start_day, byday, bymonthday):
+    n = days_in_month(y, m)
+    days = set()
+    if bymonthday:
+        for d in bymonthday:
+            if d < 0:
+                d = n + 1 + d
+            if 1 <= d <= n:
+                days.add(d)
+    elif byday:
+        first_wd = dt.date(y, m, 1).weekday()
+        for nth, wd in byday:
+            matches = [d for d in range(1, n + 1) if (first_wd + d - 1) % 7 == wd]
+            if nth == 0:
+                days.update(matches)
+            elif nth > 0 and nth <= len(matches):
+                days.add(matches[nth - 1])
+            elif nth < 0 and -nth <= len(matches):
+                days.add(matches[nth])
+    else:
+        if start_day <= n:
+            days.add(start_day)
+    days = sorted(days)
+    setpos = int_list(rule.get("BYSETPOS"))
+    if setpos and days:
+        picked = set()
+        for p in setpos:
+            if 0 < p <= len(days):
+                picked.add(days[p - 1])
+            elif p < 0 and -p <= len(days):
+                picked.add(days[p])
+        days = sorted(picked)
+    return [dt.date(y, m, d) for d in days]
+
+
+def add_months(y, m, k):
+    t = y * 12 + (m - 1) + k
+    return t // 12, t % 12 + 1
+
+
+def rrule_dates(rule, start_date, skip_to):
+    """Yield candidate dates (ascending, >= start_date) per period. skip_to: date to jump near (None = from start)."""
+    freq = rule.get("FREQ", "").upper()
+    interval = max(1, int(rule.get("INTERVAL", "1") or 1))
+    byday = parse_byday(rule.get("BYDAY"))
+    bymonthday = int_list(rule.get("BYMONTHDAY"))
+    bymonth = int_list(rule.get("BYMONTH"))
+
+    if freq == "DAILY":
+        k0 = 0
+        if skip_to and skip_to > start_date:
+            k0 = max(0, (skip_to - start_date).days // interval - 1)
+        wdset = {wd for _n, wd in byday}
+        for k in range(k0, k0 + MAX_PERIODS):
+            d = start_date + dt.timedelta(days=k * interval)
+            if wdset and d.weekday() not in wdset:
+                continue
+            if bymonth and d.month not in bymonth:
+                continue
+            yield d
+    elif freq == "WEEKLY":
+        wds = sorted({wd for _n, wd in byday}) or [start_date.weekday()]
+        week0 = start_date - dt.timedelta(days=start_date.weekday())
+        k0 = 0
+        if skip_to and skip_to > start_date:
+            k0 = max(0, (skip_to - week0).days // 7 // interval - 1)
+        for k in range(k0, k0 + MAX_PERIODS):
+            wk = week0 + dt.timedelta(weeks=k * interval)
+            for wd in wds:
+                d = wk + dt.timedelta(days=wd)
+                if d >= start_date and (not bymonth or d.month in bymonth):
+                    yield d
+    elif freq == "MONTHLY":
+        k0 = 0
+        if skip_to and skip_to > start_date:
+            months = (skip_to.year - start_date.year) * 12 + skip_to.month - start_date.month
+            k0 = max(0, months // interval - 1)
+        for k in range(k0, k0 + MAX_PERIODS):
+            y, m = add_months(start_date.year, start_date.month, k * interval)
+            if bymonth and m not in bymonth:
+                continue
+            for d in month_days(y, m, rule, start_date.day, byday, bymonthday):
+                if d >= start_date:
+                    yield d
+    elif freq == "YEARLY":
+        months = bymonth or [start_date.month]
+        k0 = 0
+        if skip_to and skip_to > start_date:
+            k0 = max(0, (skip_to.year - start_date.year) // interval - 1)
+        for k in range(k0, k0 + MAX_PERIODS):
+            y = start_date.year + k * interval
+            for m in sorted(months):
+                if bymonth or byday or bymonthday:
+                    ds = month_days(y, m, rule, start_date.day, byday, bymonthday)
+                else:
+                    ds = [dt.date(y, m, start_date.day)] if start_date.day <= days_in_month(y, m) else []
+                for d in ds:
+                    if d >= start_date:
+                        yield d
+    # other FREQs (HOURLY etc.) unsupported: yield nothing beyond DTSTART
+
+
+def expand(is_date, start, tz, duration, rule, wstart, wend):
+    """Yield occurrence starts (naive date/datetime in the event's own zone) that may overlap the window."""
+    until = None
+    if rule.get("UNTIL"):
+        try:
+            u_is_date, u_val, u_tz = parse_dt_value(rule["UNTIL"], {})
+            if u_is_date:
+                until = ("d", u_val)
+            else:
+                until = ("t", aware(u_val, u_tz if u_tz is UTC else (tz or LOCAL)))
+        except Exception:
+            until = None
+    count = None
+    if rule.get("COUNT"):
+        try:
+            count = int(rule["COUNT"])
+        except ValueError:
+            count = None
+
+    start_date = start if is_date else start.date()
+    skip_to = None
+    if count is None:
+        skip_to = (wstart - duration - dt.timedelta(days=2)).astimezone(tz or LOCAL).date() if not is_date \
+            else (wstart - duration - dt.timedelta(days=2)).date()
+
+    def to_aware(d):
+        if is_date:
+            return dt.datetime.combine(d, dt.time(0), LOCAL)
+        return aware(d, tz)
+
+    def past_until(occ):
+        if until is None:
+            return False
+        if until[0] == "d":
+            return (occ if is_date else occ.date()) > until[1]
+        return to_aware(occ) > until[1]
+
+    def occurrences():
+        yield start  # DTSTART is always the first instance
+        for d in rrule_dates(rule, start_date, skip_to):
+            occ = d if is_date else dt.datetime.combine(d, start.time())
+            if occ > start:
+                yield occ
+
+    n = 0
+    for c in occurrences():
+        if past_until(c):
+            return
+        n += 1
+        if count is not None and n > count:
+            return
+        if to_aware(c) >= wend:
+            return
+        yield c
+
+
+# ---------------------------------------------------------------- build agenda
+
+def as_instant(is_date, val, tz):
+    if is_date:
+        return dt.datetime.combine(val, dt.time(0), LOCAL)
+    return aware(val, tz)
+
+
+def iso_out(is_date, val, tz):
+    if is_date:
+        return val.isoformat()
+    return aware(val, tz).astimezone(LOCAL).isoformat(timespec="seconds")
+
+
+def overlaps(s, e, wstart, wend):
+    if e <= s:
+        return wstart <= s < wend
+    return s < wend and e > wstart
+
+
+def make_item(ev, is_date, s_val, e_val, tz):
+    return {
+        "title": unescape(first(ev, "SUMMARY")[1] or "").strip() or "(No title)",
+        "start": iso_out(is_date, s_val, tz),
+        "end": iso_out(is_date, e_val, tz),
+        "allDay": bool(is_date),
+        "location": unescape(first(ev, "LOCATION")[1] or "").strip(),
+        "join": find_join(ev),
+        "uid": (first(ev, "UID")[1] or "").strip(),
+        "_sort": as_instant(is_date, s_val, tz),
+    }
+
+
+def event_times(ev):
+    sp, sv = first(ev, "DTSTART")
+    if sv is None:
+        raise ValueError("no DTSTART")
+    is_date, start, tz = parse_dt_value(sv, sp)
+    ep, evv = first(ev, "DTEND")
+    if evv is not None:
+        e_is_date, end, e_tz = parse_dt_value(evv, ep)
+        if is_date:
+            duration = (end if e_is_date else end.date()) - start
+            duration = dt.timedelta(days=duration.days)
+        else:
+            if e_is_date:
+                end = dt.datetime.combine(end, dt.time(0))
+                e_tz = tz
+            duration = aware(end, e_tz) - aware(start, tz)
+    else:
+        dp, dv = first(ev, "DURATION")
+        if dv is not None:
+            duration = parse_duration(dv)
+        else:
+            duration = dt.timedelta(days=1) if is_date else dt.timedelta(0)
+    if duration < dt.timedelta(0):
+        duration = dt.timedelta(0)
+    return is_date, start, tz, duration
+
+
+def build(text, today):
+    wstart = dt.datetime.combine(today, dt.time(0), LOCAL)
+    wend = dt.datetime.combine(today + dt.timedelta(days=2), dt.time(0), LOCAL)
+    events = parse_events(text)
+
+    masters = []
+    overrides = {}  # uid -> {key: ev}
+    for ev in events:
+        try:
+            uid = (first(ev, "UID")[1] or "").strip()
+            rp, rv = first(ev, "RECURRENCE-ID")
+            if rv is not None:
+                r_is_date, r_val, r_tz = parse_dt_value(rv, rp)
+                overrides.setdefault(uid, {})[occ_key(r_is_date, r_val, r_tz)] = ev
+            else:
+                masters.append(ev)
+        except Exception:
+            continue
+
+    master_by_uid = {(first(ev, "UID")[1] or "").strip(): ev for ev in masters}
+
+    def skip(ev):
+        return (first(ev, "STATUS")[1] or "").strip().upper() == "CANCELLED" or declined(ev)
+
+    items = []
+    for ev in masters:
+        try:
+            if skip(ev):
+                continue
+            uid = (first(ev, "UID")[1] or "").strip()
+            is_date, start, tz, duration = event_times(ev)
+            rr = first(ev, "RRULE")[1]
+            if not rr:
+                s = as_instant(is_date, start, tz)
+                e = as_instant(is_date, start + dt.timedelta(days=max(duration.days, 1)), tz) if is_date else s + duration
+                if overlaps(s, e, wstart, wend):
+                    e_val = start + dt.timedelta(days=max(duration.days, 1)) if is_date else (s + duration).astimezone(tz).replace(tzinfo=None)
+                    items.append(make_item(ev, is_date, start, e_val, tz))
+                continue
+            rule = parse_rrule(rr)
+            exdates = {occ_key(d_is, v, t if not d_is else None) for d_is, v, t in date_lists(ev, "EXDATE")}
+            # EXDATE given as DATE against a timed series: match by date too
+            exdays = {k[1] for k in exdates if k[0] == "d"}
+            ovr = overrides.get(uid, {})
+            for occ in expand(is_date, start, tz, duration, rule, wstart, wend):
+                try:
+                    key = occ_key(is_date, occ, tz)
+                    if key in exdates or (not is_date and occ.date() in exdays):
+                        continue
+                    if key in ovr:
+                        continue  # the override is handled on its own below
+                    s = as_instant(is_date, occ, tz)
+                    if is_date:
+                        e_val = occ + dt.timedelta(days=max(duration.days, 1))
+                        e = as_instant(True, e_val, None)
+                    else:
+                        e = s + duration
+                        e_val = e.astimezone(tz).replace(tzinfo=None)
+                    if overlaps(s, e, wstart, wend):
+                        items.append(make_item(ev, is_date, occ, e_val, tz))
+                except Exception:
+                    continue
+        except Exception:
+            continue
+
+    for uid, by_key in overrides.items():
+        for ev in by_key.values():
+            try:
+                if skip(ev):
+                    continue
+                is_date, start, tz, duration = event_times(ev)
+                s = as_instant(is_date, start, tz)
+                if is_date:
+                    e_val = start + dt.timedelta(days=max(duration.days, 1))
+                    e = as_instant(True, e_val, None)
+                else:
+                    e = s + duration
+                    e_val = e.astimezone(tz).replace(tzinfo=None)
+                if overlaps(s, e, wstart, wend):
+                    item = make_item(ev, is_date, start, e_val, tz)
+                    master = master_by_uid.get(uid)
+                    if master is not None:  # an override may omit fields the series has
+                        if not item["join"]:
+                            item["join"] = find_join(master)
+                        if not item["location"]:
+                            item["location"] = unescape(first(master, "LOCATION")[1] or "").strip()
+                    items.append(item)
+            except Exception:
+                continue
+
+    items.sort(key=lambda i: (i["_sort"], not i["allDay"], i["title"].lower()))
+    for i in items:
+        del i["_sort"]
+    return items
+
+
+# ---------------------------------------------------------------- main
+
+# ---------------------------------------------------------------- via Claude's Google Calendar connector
+# Chalkboard's Google Workspace has no secret iCal address, so with none in the keychain the meetings
+# (yesterday to a week ahead, for Hive's Calendar tab) come through Claude: a headless Haiku with the Google Calendar connector (as desk reads Slack), run in
+# the background every 15 minutes; `cal` itself only ever reads its cache, so it stays instant.
+VIA = os.path.expanduser("~/.claude/pipeline/cal-via-claude.json")
+VIA_LOCK = VIA + ".lock"
+VIA_EVERY, VIA_STUCK = 15 * 60, 6 * 60
+VIA_TOOLS = "mcp__claude_ai_Google_Calendar__list_events mcp__claude_ai_Google_Calendar__list_calendars"
+VIA_PROMPT = """Use the Google Calendar tools only. Output ONLY one JSON object, no prose, no code fences.
+List the events on my primary calendar from the start of yesterday to the end of the 7th day after today ({today}), in my local time zone ({zone}).
+Leave out cancelled events and events I declined. Shape:
+{{"events": [{{"title": "...", "start": "<ISO 8601 with UTC offset, or YYYY-MM-DD for all-day>", "end": "<same>", "allDay": true|false,
+"location": "...", "join": "<the Google Meet / Zoom / Teams link, or null>", "link": "<the event's htmlLink>", "uid": "<event id>"}}]}}"""
+
+
+def claude_bin():
+    import glob, shutil
+    found = shutil.which("claude") or next(iter(sorted(glob.glob(os.path.expanduser("~/.nvm/versions/node/*/bin/claude")), reverse=True)), None)
+    if not found:
+        raise RuntimeError("claude CLI not found")
+    return found
+
+
+def via_refresh_now():
+    """The background job: ask Claude, keep what it says (or the error, beside the last good copy)."""
+    prev = {}
+    try:
+        with open(VIA) as f:
+            prev = json.load(f)
+    except Exception:
+        pass
+    try:
+        cl = claude_bin()
+        now = dt.datetime.now(LOCAL)
+        prompt = VIA_PROMPT.format(today=now.date().isoformat(), zone=str(getattr(LOCAL, "key", "") or now.tzname()))
+        env = {**os.environ, "PATH": os.path.dirname(cl) + ":" + os.environ.get("PATH", "/usr/bin:/bin")}
+        r = subprocess.run([cl, "-p", prompt, "--no-session-persistence", "--model", "claude-haiku-4-5-20251001",
+                            "--allowedTools", *VIA_TOOLS.split(), "--output-format", "text"],
+                           capture_output=True, text=True, timeout=300, env=env, cwd=os.path.expanduser("~"))
+        if r.returncode != 0:
+            raise RuntimeError((r.stderr or r.stdout or "claude failed").strip()[-200:])
+        m = re.search(r"\{.*\}", r.stdout, re.S)
+        data = json.loads(m.group(0)) if m else None
+        if not isinstance(data, dict) or not isinstance(data.get("events"), list):
+            raise RuntimeError(r.stdout.strip()[:200] or "no answer")
+        data = {"events": data["events"], "at": time.time(), "day": now.date().isoformat()}
+    except Exception as e:
+        data = {**prev, "error": str(e)[:200]}
+    tmp = VIA + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(data, f)
+    os.replace(tmp, VIA)
+    try:
+        os.unlink(VIA_LOCK)
+    except OSError:
+        pass
+
+
+def via_connector(now):
+    """What `cal` prints without an iCal address: the cached meetings, starting a refresh when they're old."""
+    data = None
+    try:
+        with open(VIA) as f:
+            data = json.load(f)
+    except Exception:
+        pass
+    old = not data or data.get("day") != now.date().isoformat() or time.time() - (data.get("at") or 0) > VIA_EVERY
+    running = os.path.exists(VIA_LOCK) and time.time() - os.path.getmtime(VIA_LOCK) < VIA_STUCK
+    if old and not running:
+        with open(VIA_LOCK, "w") as f:
+            f.write(str(os.getpid()))
+        subprocess.Popen([sys.executable, os.path.realpath(__file__), "--refresh-connector"],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        running = True
+    result = {"connected": True, "via": "claude", "now": now.replace(microsecond=0).isoformat()}
+    if data and isinstance(data.get("events"), list):
+        result["events"] = data["events"]
+        if old:
+            result["stale"] = True
+    elif data and data.get("error") and not running:
+        result["error"] = "Google Calendar through Claude: " + data["error"]
+    else:
+        result["loading"] = True
+    if data and data.get("error"):
+        result["stale"] = True
+    out(result)
+
+
+def main(argv):
+    args = argv[1:]
+    if args[:1] == ["--set"]:
+        cmd_set(args[1] if len(args) > 1 else "")
+    if args[:1] == ["--clear"]:
+        cmd_clear()
+    if args[:1] == ["--refresh-connector"]:
+        via_refresh_now()
+        return
+
+    now = dt.datetime.now(LOCAL)
+    if "--today" in args:
+        try:
+            d = dt.date.fromisoformat(args[args.index("--today") + 1])
+            now = dt.datetime.combine(d, now.time().replace(microsecond=0), LOCAL)
+        except Exception:
+            out({"connected": True, "error": "bad --today (want YYYY-MM-DD)"}, 1)
+
+    result = {"connected": True, "now": now.replace(microsecond=0).isoformat()}
+    if "--file" in args:
+        try:
+            with open(args[args.index("--file") + 1], "r", encoding="utf-8", errors="replace") as f:
+                text = f.read()
+        except Exception as e:
+            out({"connected": True, "error": "cannot read file: %s" % e})
+        stale = False
+    else:
+        url = keychain_get()
+        if not url:
+            via_connector(now)
+        text, stale, err = load_ics(url)
+        if text is None:
+            out({"connected": True, "error": "could not fetch calendar: %s" % err})
+    try:
+        result["events"] = build(text, now.date())
+    except Exception as e:
+        out({"connected": True, "error": "could not parse calendar: %s" % e})
+    if stale:
+        result["stale"] = True
+    out(result)
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv)
+    except SystemExit:
+        raise
+    except Exception as e:
+        sys.stdout.write(json.dumps({"connected": True, "error": "cal crashed: %s" % e}) + "\n")
+        sys.exit(0)
