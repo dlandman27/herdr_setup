@@ -870,7 +870,7 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
     // Where Claude Code compacted the chat (its summary is hidden): a line across with the words in the middle.
     if (m.kind === "compacted") return h_flex().id(`tm-${i}`).w_full().gap(10).items_center().py(4).text_size(T.xs).text_color(O.passive)
       .tooltip(when(m.at) ? `Compacted · ${when(m.at)}` : "Compacted")
-      .child(div().flex_1().h(1).bg(O.border)).child(div().flex_none().child("Conversation compacted")).child(div().flex_1().h(1).bg(O.border));
+      .child(div().flex_1().h(1).bg(O.border)).child(div().flex_none().child("✻ Conversation compacted")).child(div().flex_1().h(1).bg(O.border));
     // A slash command you ran, and what it printed (they don't go to Claude, so no bubble of their own).
     if (m.kind === "command") return h_flex().id(`tm-${i}`).w_full().justify_end()
       .child(div().id(`tmc-${i}`).px(10).py(5).rounded_full().bg(tint + "1f").border(1).border_color(tint + "8c")
