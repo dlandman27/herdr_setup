@@ -836,6 +836,10 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
   const tint = EMBER;
   const bubble = (m, i) => {
     const key = `${id}-${i}`;
+    // Squiggles only on the last few (a drawn path each, every redraw: a long chat's dozens of them ran
+    // past Herdr's time for a redraw, "interrupted"); older ones get a plain line in the same colour.
+    const recent = i >= items.length - 12;
+    const sqz = (el, k, sz, col, o) => (recent ? squiggled(el, k, sz, col, o) : el.border(1).border_color(String(col).slice(0, 7) + "59"));
     // A run of tool calls: a little squiggle chip (lagoon); open, its calls hang off a wavy rail.
     if (m.tools) {
       const open = view.trOpen.has(key);
@@ -846,7 +850,7 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
       const main = kindColor(Object.entries(tally).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "other");
       const kinds = [...new Map(calls.map((t) => [t.icon, t])).values()].slice(0, 5);
       return v_flex().id(`tm-${i}`).gap(6).items_start()
-        .child(squiggled(h_flex().id(`tmt-${i}`).h(26).px(12).gap(6).items_center().rounded_full().cursor_pointer().bg(main + "0d")
+        .child(sqz(h_flex().id(`tmt-${i}`).h(26).px(12).gap(6).items_center().rounded_full().cursor_pointer().bg(main + "0d")
           .text_size(T.xs).font_family(MONO).text_color(main).hover((st) => st.bg(main + "2b"))
           .on_click((_e, cx) => { if (open) view.trOpen.delete(key); else view.trOpen.add(key); cx.notify(); })
           .children(kinds.map((t) => svg(`mods/${t.icon}.svg`).size(12).flex_none().text_color(t.color)))
@@ -887,7 +891,7 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
     const pics = (m.images ?? []).length ? h_flex().id(`tmi-${i}`).w_full().gap(6).flex_wrap().when(m.role === "user", (el) => el.justify_end())
       // Each picture in a faded squiggle frame (quiet, like tool calls), inset enough that the picture's
       // square corners sit inside the frame's curves (Herdr clips to rectangles, not rounded corners).
-      .children(m.images.map((src, j) => { const fc = TOOLS; return squiggled(div().id(`tmi-${i}-${j}`).p(7).rounded(R.lg)
+      .children(m.images.map((src, j) => { const fc = TOOLS; return sqz(div().id(`tmi-${i}-${j}`).p(7).rounded(R.lg)
         .bg(fc + "14").cursor_pointer().tooltip("Open the full picture")
         .on_click(() => exec("open", [`${home()}/.config/herdr-app/${src}`]))
         // Full width, cut off at the max height: a long screenshot shows its top instead of shrinking to a sliver.
@@ -906,7 +910,8 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
           const o = view.bubSz[key];
           if (!o || Math.abs(o.w - size.width) > 0.5 || Math.abs(o.h - size.height) > 0.5) { view.bubSz[key] = { w: size.width, h: size.height }; cx.notify(); }
         })
-        .when(Boolean(view.bubSz[key]), (el) => el.child(wavyOutline(view.bubSz[key].w, view.bubSz[key].h, tint + "d9", { r: 12, inset: 1.5, amp: 1.2, period: 12 })))
+        .when(!recent, (el) => el.border(1).border_color(tint + "59"))
+        .when(recent && Boolean(view.bubSz[key]), (el) => el.child(wavyOutline(view.bubSz[key].w, view.bubSz[key].h, tint + "d9", { r: 12, inset: 1.5, amp: 1.2, period: 12 })))
         .when(Boolean(tip), (el) => el.tooltip(`You · ${tip}`)).child(markdown(c.text, `tm-${i}-md`)).when(c.more, (el) => el.child(moreBtn(key))))
       : v_flex().id(`tm-${i}`).w_full().min_w(0).max_w(760).when(Boolean(tip), (el) => el.tooltip(`Claude · ${tip}`)).child(markdown(c.text, `tm-${i}-md`)).when(c.more, (el) => el.child(moreBtn(key)));
     if (!pics) return m.pending ? div().w_full().opacity(0.6).child(msg) : msg;
