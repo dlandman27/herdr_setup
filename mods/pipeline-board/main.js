@@ -2549,10 +2549,14 @@ export default class PipelineBoard extends View {
   // ID and title, Linear, its session and changes) and its body the ticket (pr-review's overview).
   ticketCenter(t, overview) {
     if (this.inPanel()) return this.askBoard("ticket", null, { ticket: t, overview });
-    // A ticket opens as a page of My issues, as a PR does in Reviews: the nav stays (its ticket list),
-    // the page shows the ticket; ‹ (or back) returns to the board.
-    setShared("pipeline.ticketOpen", { ticket: t, overview, at: Date.now() });
-    this.pickTab("board");
+    // A ticket opens on top of the page you're on (a project's page, My issues…), not by jumping to My
+    // issues: the nav stays where it was, and ‹ steps back down the stack (the ticket you came from,
+    // then the page). One stack per place: opening one from a ticket page stacks it on that one.
+    const now = shared("pipeline.ticketOpen");
+    const from = now?.from ?? this.currentView();
+    const prev = now && now.ticket?.id !== t.id ? now : now?.prev ?? null;
+    setShared("pipeline.ticketOpen", { ticket: t, overview, at: Date.now(), from, prev: this.trimStack(prev) });
+    if (from === "board" && this.tab !== "board") this.pickTab("board"); else showBoard(); // (the page, not a chat, in the centre)
     return Promise.resolve();
     setShared("pipeline.center", { kind: "ticket", ticket: t });
     return editLayout((tree) => {
@@ -2613,6 +2617,15 @@ export default class PipelineBoard extends View {
           : div().px(16).py(14).text_size(T.sm).text_color(O.mutedFg).child("Opening…")));
   }
 
+  // (The ticket stack, kept short: 20 deep.)
+  trimStack(o, n = 0) { return !o ? null : n >= 20 ? null : { ...o, prev: this.trimStack(o.prev, n + 1) }; }
+
+  // One step back down the ticket stack: the ticket before, else the page it was opened on.
+  ticketBack() {
+    const now = shared("pipeline.ticketOpen");
+    setShared("pipeline.ticketOpen", now?.prev ? { ...now.prev, at: Date.now() } : null);
+  }
+
   // The bar over a ticket in the main panel.
   ticketBar(t, crumb = false) {
     // (Each joins the page's keyboard walk: pageItem.)
@@ -2625,17 +2638,19 @@ export default class PipelineBoard extends View {
       .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); onClick(); cx.notify(); }).child(label));
     return h_flex().id("ticket-head").size_full().pl(10).pr(8).gap(10).items_center().rounded_t(18).font_family(SANS).text_color(O.fg)
       // (Straight back to the page: back() would shut the right panel first.)
-      .child(btn("tb-back", "mods/workspace-chrome/chevron-left.svg", "Back to the board", () => (shared("pipeline.ticketOpen") ? setShared("pipeline.ticketOpen", null) : showBoard())))
-      // As a page of My issues: Linear's breadcrumb (My issues › ID title).
+      .child(btn("tb-back", "mods/workspace-chrome/chevron-left.svg", "Back", () => (shared("pipeline.ticketOpen") ? this.ticketBack() : showBoard())))
+      // Linear's breadcrumb: where it was opened (the project, or My issues) › ID title. The first part
+      // goes straight back to that page.
       .when(crumb, (el) => el.child(div().id("tb-crumb").flex_none().text_size(T.base).text_color(O.mutedFg).cursor_pointer().hover((st) => st.text_color(O.fg))
-        .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); setShared("pipeline.ticketOpen", null); cx.notify(); }).child("My issues"))
+        .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); setShared("pipeline.ticketOpen", null); cx.notify(); })
+        .child(((f) => (f && f !== "board" && this.hiveNames().includes(f) ? f : f === "reviews" ? "Reviews" : f === "projects" ? "Projects" : "My issues"))(shared("pipeline.ticketOpen")?.from)))
         .child(svg("mods/workspace-chrome/chevron-right.svg").size(13).flex_none().text_color(O.passive)))
       .child(div().flex_none().font_family(MONO).text_size(T.sm).text_color(crumb ? O.fg : O.mutedFg).child(t.id))
       .child(div().flex_1().min_w(0).overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(T.base).font_semibold().child(t.title || ""))
       .when(Boolean(t.hasSession), (el) => el.child(pill("tb-sess", "Session", () => setShared("pipeline.openTicket", { id: t.id, session: true }))))
       .when(Boolean(t.hasDiff), (el) => el.child(pill("tb-diff", "Changes", () => setShared("pipeline.openTicket", { id: t.id, diff: true }))))
       .when(Boolean(t.url), (el) => el.child(pill("tb-linear", "Open in Linear", () => openLink(t.url))))
-      .child(btn("tb-close", "mods/workspace-chrome/x.svg", "Close", () => showBoard()));
+      .child(btn("tb-close", "mods/workspace-chrome/x.svg", "Close", () => { if (shared("pipeline.ticketOpen")) setShared("pipeline.ticketOpen", null); else showBoard(); }));
   }
 
   // A chat opens in the dock on the right: the layout is rewritten with that bot in the dock's chat
@@ -3694,7 +3709,9 @@ export default class PipelineBoard extends View {
     if (view === "settings") return this.settingsView();
     if (view === "reviews") return reviewsPage(this, this.renderCx, { mode: this.listOffPage() ? "detail" : "both" });
     // My issues: no title (the nav says where you are), just how it shows: Kanban or List.
-    if (view === "board" && shared("pipeline.ticketOpen")) return this.ticketPage(shared("pipeline.ticketOpen"));
+    // A ticket opened on this page (its stack): it shows over the page, the nav staying put.
+    const tOpen = shared("pipeline.ticketOpen");
+    if (tOpen && (tOpen.from ?? "board") === view) return this.ticketPage(tOpen);
     if (view === "board") {
       // What's picked, for the sidebar's controls (a copy of its own: it asks back through "pipeline.boardAsk").
       const now = { scope: this.ticketScope ?? "mine", view: this.boardViewOf("all"), views: this.boardViews("all").map((k) => [k, BOARD_VIEWS[k][0]]), sort: this.sortBy ?? "priority",

@@ -243,7 +243,9 @@ export const remoteMethods = {
     if (this.kbOn) return false; // (the board's tickets have the keys)
     // A ticket open over the board: Esc (from anywhere on it) goes back, onto the ticket you opened.
     if (e.key === "escape" && props()?.part === "main" && shared("pipeline.ticketOpen")) {
-      setShared("pipeline.ticketOpen", null);
+      // One step back: the ticket before (a stack), else the page it was opened on.
+      this.ticketBack();
+      if (shared("pipeline.ticketOpen")) { this.pageCur = null; return true; }
       this.pageOn = false; this.kbOn = Boolean(this.kbCard);
       return true;
     }
