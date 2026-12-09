@@ -138,17 +138,17 @@ export const liveMethods = {
       .on_click((_e, cx) => { cx.stop_propagation(); onClick(); cx.notify(); })
       .child(svg(`${ICON}/${icon}.svg`).size(13).text_color(O.fg + "cc"));
 
-    // The collapsed rail: nothing while idle (start it from the open nav); while it runs, only the
-    // little clock running down, its time on hover.
+    // The collapsed rail: while idle, the timer's icon (a click starts focus; hovering it shows the
+    // start row and its lengths); while it runs, only the little clock running down, its time on hover.
     if (rail) {
-      if (idle) return null;
       // Hovering it shows only the timer (its card, beside the rail), not the whole nav: it shuts the
       // nav's hover panel and cancels one on its way.
       const icon = div().id("live-rail").size(46).flex_none().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
         .hover((st) => st.bg(O.fg + "12"))
         .on_hover((h) => { if (h) run("layout.peek_close"); })
         .on_click((_e, cx) => { this.liveToggle(); cx.notify(); })
-        .child(div().opacity(running ? 1 : 0.5).child(clockFace(26, Math.max(0, Math.min(1, left / length(f))), tint)));
+        .child(idle ? svg(`${ICON}/timer.svg`).size(18).text_color(O.fg + "b3")
+          : div().opacity(running ? 1 : 0.5).child(clockFace(26, Math.max(0, Math.min(1, left / length(f))), tint)));
       return HoverCard.new("live-rail-card").anchor("left_center").open_delay(120).close_delay(220)
         .trigger(icon)
         .content(div().ml(10).w(250).rounded(R.lg).bg(O.card).shadow_lg().child(this.liveArea(false)));
