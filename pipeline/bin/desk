@@ -551,6 +551,11 @@ def cmd_transcript(args):
             msgs.append({"role": "assistant", "kind": "turn", "text": "", "secs": round(d["durationMs"] / 1000), "at": (at or "")[:19] + "Z"})
             continue
         if d.get("type") not in ("user", "assistant") or d.get("isMeta"): continue
+        # The summary Claude Code writes when it compacts a chat is stored as your message; show a
+        # quiet marker instead (it read like a strange message from the bot).
+        if d.get("isCompactSummary"):
+            msgs.append({"role": "assistant", "kind": "compacted", "text": "", "at": (at or "")[:19] + "Z"})
+            continue
         m = d.get("message") or {}
         # Thinking: the transcript keeps no text, only that it happened; its time is the gap before it.
         if d["type"] == "assistant" and isinstance(m.get("content"), list) and any(isinstance(b, dict) and b.get("type") == "thinking" for b in m["content"]):
