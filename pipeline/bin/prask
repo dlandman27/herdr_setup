@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""prask: ask Claude about a line of a PR (Hive's PR view: click a line, Ask Claude).
+
+  prask <pr-url> <path> <line> <side LEFT|RIGHT> <question>
+
+Claude (Sonnet) gets the PR's title and description, that file's diff (the hunks near the line, the
+line marked) and the question; it answers in a few short paragraphs, plain markdown.
+"""
+import glob, json, os, re, shutil, subprocess, sys
+
+PROMPT = """You're helping an engineer review a pull request. They clicked a line in the diff and asked about it.
+Answer the question directly and briefly (a few short paragraphs or bullets, markdown, no headings). If the
+diff alone can't tell, say what you'd need to check. Don't restate the code back.
+
+PR: {title}
+Description:
+{body}
+
+File: {path}  (the line asked about is marked with >>>)
+{hunk}
+
+Question: {question}
+"""
+
+
+def claude_bin():
+    found = shutil.which("claude") or next(iter(sorted(glob.glob(os.path.expanduser("~/.nvm/versions/node/*/bin/claude")), reverse=True)), None)
+    if not found:
+        raise RuntimeError("claude CLI not found")
+    return found
+
+
+def file_hunk(diff, path, line, side):
+    """That file's diff around the line (60 lines either side), the line marked."""
+    out, on, o, n, mark = [], False, 0, 0, None
+    for raw in diff.split("\n"):
+        if raw.startswith("diff --git "):
+            on = raw.split(" b/")[-1] == path
+            continue
+        if not on or raw.startswith(("index ", "--- ", "+++ ", "new file", "deleted file")):
+            continue
+        h = re.match(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@", raw)
+        if h:
+            o, n = int(h.group(1)), int(h.group(2))
+            out.append(raw)
+            continue
+        here = False
+        if raw.startswith("+"):
+            here = side == "RIGHT" and n == line; n += 1
+        elif raw.startswith("-"):
+            here = side == "LEFT" and o == line; o += 1
+        else:
+            here = side == "RIGHT" and n == line; o += 1; n += 1
+        if here:
+            mark = len(out)
+        out.append((">>> " if here else "    ") + raw)
+    if mark is None:
+        return "\n".join(out[:200])
+    return "\n".join(out[max(0, mark - 60): mark + 60])
+
+
+def main():
+    if len(sys.argv) < 6:
+        print(__doc__.strip())
+        sys.exit(2)
+    url, path, line, side, question = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4].upper(), " ".join(sys.argv[5:])
+    v = subprocess.run(["gh", "pr", "view", url, "--json", "title,body"], capture_output=True, text=True, timeout=60)
+    pr = json.loads(v.stdout) if v.returncode == 0 else {"title": url, "body": ""}
+    d = subprocess.run(["gh", "pr", "diff", url], capture_output=True, text=True, timeout=60)
+    if d.returncode != 0:
+        sys.exit((d.stderr or "gh pr diff failed").strip())
+    prompt = PROMPT.format(title=pr.get("title", ""), body=(pr.get("body") or "(none)")[:3000], path=path,
+                           hunk=file_hunk(d.stdout, path, line, side), question=question)
+    cl = claude_bin()
+    env = {**os.environ, "PATH": os.path.dirname(cl) + ":" + os.environ.get("PATH", "/usr/bin:/bin")}
+    r = subprocess.run([cl, "-p", "--no-session-persistence", "--model", "claude-sonnet-5-5", "--output-format", "text"],
+                       input=prompt, capture_output=True, text=True, timeout=240, env=env, cwd=os.path.expanduser("~"))
+    if r.returncode != 0 or not r.stdout.strip():
+        sys.exit((r.stderr or r.stdout or "claude failed").strip()[-300:])
+    print(r.stdout.strip())
+
+
+if __name__ == "__main__":
+    main()

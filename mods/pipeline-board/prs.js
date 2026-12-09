@@ -241,7 +241,7 @@ export function prPage(view, cx) {
 
   const body = p.loading ? div().p(20).text_color(O.passive).child("Loading the PR…")
     : p.error ? div().p(20).text_color(O.failed).child(p.error)
-    : tab === "files" ? filesView(view, p) : conversationView(d);
+    : tab === "files" ? filesView(view, p, item, true) : conversationView(d);
 
   const busy = view.prBusy;
   const reviewBar = v_flex().gap(8).p(12).rounded(R.lg).bg(NEUTRAL[900] + "f2").border(1).border_color(O.cardEdge)
@@ -277,46 +277,176 @@ function conversationView(d) {
     .children(timeline.map((x) => x.el));
 }
 
-function filesView(view, p) {
-  let budget = MAX_LINES;
-  // Files after the first five start folded (a big diff is a lot to draw); a click opens one.
-  if (view.prShutFor !== p.id) { view.prShutFor = p.id; view.prShut = new Set((p.files ?? []).slice(5).map((f) => f.path)); }
-  const shut = view.prShut;
-  return v_flex().children((p.files ?? []).map((f, fi) => {
-    const closed = shut.has(f.path);
-    const lines = closed ? [] : f.lines.slice(0, Math.max(0, budget));
-    budget -= lines.length;
-    return v_flex().id(`pf-${fi}`).border_b(1).border_color(O.border)
-      .child(h_flex().id(`pfh-${fi}`).h(36).px(12).gap(8).items_center().cursor_pointer().bg(NEUTRAL[800] + "99").hover((st) => st.bg(NEUTRAL[800]))
-        .on_click((_e, cx) => { if (closed) shut.delete(f.path); else shut.add(f.path); cx.notify(); })
-        .child(div().text_size(T.xs).text_color(O.mutedFg).child(closed ? "▸" : "▾"))
-        .child(div().flex_1().min_w(0).truncate().font_family(MONO).text_size(T.sm).text_color(O.fg).child(f.path))
-        .child(div().font_family(MONO).text_size(T.xs).text_color(ADD).child(`+${f.add}`))
-        .child(div().font_family(MONO).text_size(T.xs).text_color(DEL).child(`−${f.del}`)))
-      .children(lines.map((l, li) => diffLine(view, p, f, l, `${fi}-${li}`)))
-      .when(!closed && lines.length < f.lines.length, (el) => el.child(div().px(12).py(6).text_size(T.sm).text_color(O.passive)
-        .child("The rest is too long to draw here: open it on GitHub.")));
-  }));
+// ── The Diff tab ──────────────────────────────────────────────────────────────────────────────────
+// The files on the left (name, folder, +/−, a viewed tick), one file at a time on the right (its own
+// scroll; ‹ › and j/k-free buttons for the next), unified or split. A click on a line opens its actions:
+// a comment on GitHub, Ask Claude (answered right under the line), or Ask the builder (sent to its chat).
+const ASK_BIN = `${DESK.replace(/desk$/, "prask")}`;
+const baseName = (p) => String(p).split("/").pop();
+const dirName = (p) => String(p).split("/").slice(0, -1).join("/");
+
+function filesView(view, p, pr, wide) {
+  const files = p.files ?? [];
+  if (!files.length) return div().p(24).text_size(T.sm).text_color(O.passive).child("No changes to show.");
+  const key = p.id;
+  view.prFile ??= {}; view.prViewed ??= {};
+  const viewed = (view.prViewed[key] ??= {});
+  const sel = files.find((f) => f.path === view.prFile[key]) ?? files[0];
+  const at = files.indexOf(sel);
+  const pick = (f) => (cx) => { view.prFile[key] = f.path; view.prLine = null; cx?.notify?.(); };
+  const done = Object.keys(viewed).filter((k) => viewed[k]).length;
+
+  const fileRow = (f, i) => {
+    const on = f === sel, seen = Boolean(viewed[f.path]);
+    return ui.pageKb(`pff-${i}`, pick(f), h_flex().id(`pff-${i}`).h(44).px(10).gap(8).items_center().rounded(R.md).cursor_pointer()
+      .when(on, (el) => el.bg(O.fg + "1a")).when(!on, (el) => el.hover((st) => st.bg(O.hover)))
+      .on_click((_e, cx) => pick(f)(cx))
+      .child(div().id(`pfv-${i}`).size(16).flex_none().rounded(R.sm).border(1).border_color(seen ? GREEN : O.border).bg(seen ? GREEN + "33" : "#00000000")
+        .flex().items_center().justify_center().tooltip(seen ? "Viewed" : "Mark viewed")
+        .on_click((_e, cx) => { cx.stop_propagation(); viewed[f.path] = !seen; cx.notify(); })
+        .when(seen, (el) => el.child(svg(ICON("workspace-chrome/check")).size(11).text_color(GREEN))))
+      .child(v_flex().flex_1().min_w(0)
+        .child(div().truncate().text_size(T.sm).font_medium().text_color(seen ? O.mutedFg : O.fg).child(baseName(f.path)))
+        .when(Boolean(dirName(f.path)), (el) => el.child(div().truncate().text_size(T.xs).text_color(O.passive).child(dirName(f.path)))))
+      .child(v_flex().flex_none().items_end().font_family(MONO).text_size(T.xs)
+        .when(f.add > 0, (el) => el.child(div().text_color(ADD).child(`+${f.add}`)))
+        .when(f.del > 0, (el) => el.child(div().text_color(DEL).child(`−${f.del}`)))));
+  };
+  const list = v_flex().id("pf-list").gap(1).p(6).when(wide, (el) => el.w(280).flex_none().h_full().overflow_y_scrollbar().border_r(1).border_color(O.border))
+    .child(div().px(6).pt(4).pb(8).text_size(T.xs).text_color(O.passive).child(`${files.length} files · ${done} viewed`))
+    .children(files.map(fileRow));
+
+  const split = Boolean(view.prSplit);
+  const seg = (k, label) => h_flex().id(`pfm-${k}`).h(24).px(10).items_center().rounded_full().cursor_pointer().text_size(T.xs).font_medium()
+    .when((k === "split") === split, (el) => el.bg(O.fg + "1a").text_color(O.fg)).when((k === "split") !== split, (el) => el.text_color(O.mutedFg).hover((st) => st.bg(O.hover)))
+    .on_click((_e, cx) => { view.prSplit = k === "split"; cx.notify(); }).child(label);
+  const nav = (id, icon, tip, f) => h_flex().id(id).size(26).flex_none().items_center().justify_center().rounded_full()
+    .when(Boolean(f), (el) => el.cursor_pointer().hover((st) => st.bg(O.fg + "14")).on_click((_e, cx) => pick(f)(cx)))
+    .tooltip(tip).child(svg(ICON(icon)).size(13).text_color(f ? O.fg + "b3" : O.passive));
+  const seen = Boolean(viewed[sel.path]);
+  const head = h_flex().flex_none().h(44).px(12).gap(8).items_center().border_b(1).border_color(O.border).bg(NEUTRAL[900])
+    .child(nav("pf-prev", "workspace-chrome/chevron-left", "Previous file", files[at - 1]))
+    .child(nav("pf-next", "workspace-chrome/chevron-right", "Next file", files[at + 1]))
+    .child(div().flex_1().min_w(0).truncate().font_family(MONO).text_size(T.sm).text_color(O.fg).child(sel.path))
+    .child(div().flex_none().font_family(MONO).text_size(T.xs).text_color(ADD).child(`+${sel.add}`))
+    .child(div().flex_none().font_family(MONO).text_size(T.xs).text_color(DEL).child(`−${sel.del}`))
+    .child(h_flex().flex_none().p(2).gap(2).rounded_full().bg(O.fg + "0a").child(seg("unified", "Unified")).child(seg("split", "Split")))
+    .child(ui.button("pf-viewed", seen ? "Viewed ✓" : "Mark viewed", { variant: seen ? "secondary" : "outline", size: "xs",
+      onClick: (cx) => { viewed[sel.path] = !seen; if (!seen && files[at + 1]) pick(files[at + 1])(); cx.notify(); } }));
+
+  const lines = sel.lines.slice(0, MAX_LINES);
+  const body = v_flex().id(`pf-body-${at}`).flex_1().min_h(0).overflow_y_scrollbar().pb(40)
+    .children(split ? splitRows(view, p, pr, sel, lines) : lines.map((l, li) => diffLine(view, p, pr, sel, l, `${at}-${li}`)))
+    .when(sel.lines.length > MAX_LINES, (el) => el.child(div().px(12).py(8).text_size(T.sm).text_color(O.passive).child("The rest is too long to draw here: open it on GitHub.")));
+  const right = v_flex().flex_1().min_w(0).min_h(0).child(head).child(body);
+  return wide ? h_flex().flex_1().min_h(0).items_stretch().child(list).child(right)
+    : v_flex().flex_1().min_h(0).child(v_flex().id("pf-list-n").flex_none().max_h(180).overflow_y_scrollbar().border_b(1).border_color(O.border).child(list)).child(right);
 }
 
-function diffLine(view, p, f, l, key) {
+// Split: removed lines on the left, added on the right, paired up within each change.
+function splitRows(view, p, pr, f, lines) {
+  const rows = [];
+  let i = 0;
+  while (i < lines.length) {
+    const l = lines[i];
+    if (l.kind === "hunk") { rows.push(diffLine(view, p, pr, f, l, `s${i}`)); i++; continue; }
+    if (l.kind === "ctx") { rows.push(splitRow(view, p, pr, f, l, l, `s${i}`)); i++; continue; }
+    const dels = [], adds = [];
+    while (i < lines.length && lines[i].kind === "del") dels.push(lines[i++]);
+    while (i < lines.length && lines[i].kind === "add") adds.push(lines[i++]);
+    for (let k = 0; k < Math.max(dels.length, adds.length); k++) rows.push(splitRow(view, p, pr, f, dels[k] ?? null, adds[k] ?? null, `s${i}-${k}`));
+  }
+  return rows;
+}
+function splitRow(view, p, pr, f, left, right, key) {
+  const cell = (l, side) => {
+    if (!l) return div().flex_1().min_w(0).bg(O.fg + "05");
+    const kind = l.kind === "ctx" ? "ctx" : side === "LEFT" ? "del" : "add";
+    const n = side === "LEFT" ? l.o : l.n;
+    const bg = kind === "add" ? ADD + "1f" : kind === "del" ? DEL + "1f" : "#00000000";
+    return h_flex().id(`dc-${key}-${side}`).flex_1().min_w(0).min_h(20).items_start().bg(bg).cursor_pointer().hover((st) => st.bg(kind === "ctx" ? NEUTRAL[800] : bg))
+      .on_click((_e, cx) => { const here = lineIs(view, f, n, side); view.prLine = here ? null : { path: f.path, line: n, side }; view.prLineMode = view.prLineMode ?? "ask"; cx.notify(); })
+      .child(div().w(40).flex_none().text_right().pr(6).font_family(MONO).text_size(T.xs).text_color(O.passive).child(String(n ?? "")))
+      .child(div().flex_1().min_w(0).font_family(MONO).text_size(T.sm).text_color(O.fg).child(l.text || " "));
+  };
+  const lHere = left && lineIs(view, f, left.o, "LEFT"), rHere = right && lineIs(view, f, right.n, "RIGHT");
+  return v_flex().id(`dsr-${key}`)
+    .child(h_flex().w_full().child(cell(left, "LEFT")).child(div().w(1).flex_none().bg(O.border)).child(cell(right, "RIGHT")))
+    .when(Boolean(lHere || rHere), (el) => el.child(lineActions(view, p, pr, f, lHere ? left.o : right.n, lHere ? "LEFT" : "RIGHT", key)));
+}
+const lineIs = (view, f, line, side) => Boolean(view.prLine && view.prLine.path === f.path && view.prLine.line === line && view.prLine.side === side);
+
+function diffLine(view, p, pr, f, l, key) {
   if (l.kind === "hunk") return div().id(`dl-${key}`).px(12).py(3).bg("#3b82f61a").font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(l.text);
   const line = l.kind === "del" ? l.o : l.n, side = l.kind === "del" ? "LEFT" : "RIGHT";
-  const here = view.prLine && view.prLine.path === f.path && view.prLine.line === line && view.prLine.side === side;
+  const here = lineIs(view, f, line, side);
   const bg = l.kind === "add" ? ADD + "1f" : l.kind === "del" ? DEL + "1f" : "#00000000";
+  const asked = view.prAsks?.[`${p.id}|${f.path}|${side}|${line}`];
   return v_flex().id(`dl-${key}`)
-    .child(h_flex().min_h(20).items_start().bg(bg).cursor_pointer().hover((st) => st.bg(l.kind === "ctx" ? NEUTRAL[800] : bg))
-      .on_click((_e, cx) => { view.prLine = here ? null : { path: f.path, line, side }; cx.notify(); })
+    .child(h_flex().min_h(20).items_start().bg(here ? BLUE + "26" : bg).cursor_pointer().hover((st) => st.bg(l.kind === "ctx" ? NEUTRAL[800] : bg))
+      .on_click((_e, cx) => { view.prLine = here ? null : { path: f.path, line, side }; view.prLineMode = view.prLineMode ?? "ask"; cx.notify(); })
       .child(div().w(44).flex_none().text_right().pr(6).font_family(MONO).text_size(T.xs).text_color(O.passive).child(l.kind === "add" ? "" : String(l.o ?? "")))
       .child(div().w(44).flex_none().text_right().pr(6).font_family(MONO).text_size(T.xs).text_color(O.passive).child(l.kind === "del" ? "" : String(l.n ?? "")))
       .child(div().w(16).flex_none().font_family(MONO).text_size(T.sm).text_color(l.kind === "add" ? ADD : l.kind === "del" ? DEL : O.passive).child(l.kind === "add" ? "+" : l.kind === "del" ? "−" : ""))
-      .child(div().flex_1().min_w(0).font_family(MONO).text_size(T.sm).text_color(O.fg).child(l.text || " ")))
-    .when(here, (el) => el.child(v_flex().gap(6).p(10).ml(104).mr(12).my(4).rounded(R.md).bg(NEUTRAL[800]).border(1).border_color(O.cardEdge)
-      .child(div().child(Textarea.new(view.prLineBody).w_full().text_size(T.base).text_color(O.fg)))
-      .child(h_flex().gap(6).child(div().flex_1())
-        .child(ui.button(`dlc-x-${key}`, "Cancel", { variant: "ghost", size: "xs", onClick: (cx) => { view.prLine = null; cx.notify(); } }))
-        .child(ui.button(`dlc-s-${key}`, view.prBusy === "line" ? "Posting…" : "Comment on line", { variant: "default", size: "xs",
-          onClick: view.prBusy ? null : (cx) => { const b = view.prLineBody.value().trim(); if (b) prAct(view, cx, "line", { body: b, path: f.path, line, side }); } })))));
+      .child(div().flex_1().min_w(0).font_family(MONO).text_size(T.sm).text_color(O.fg).child(l.text || " "))
+      .when(Boolean(asked) && !here, (el) => el.child(div().flex_none().px(6).text_size(T.xs).text_color(BLUE).child("asked"))))
+    .when(here, (el) => el.child(lineActions(view, p, pr, f, line, side, key)));
+}
+
+// A clicked line's actions: Ask Claude (answered here), Ask the builder (sent to its chat, which opens),
+// or Comment (posted on GitHub).
+function lineActions(view, p, pr, f, line, side, key) {
+  const mode = view.prLineMode ?? "ask";
+  const askKey = `${p.id}|${f.path}|${side}|${line}`;
+  const asked = view.prAsks?.[askKey];
+  const busy = view.prBusy;
+  const ticket = ticketOf(pr, p.data);
+  const live = ((shared("pipeline.side") ?? {}).agents ?? []).filter((a) => a.ticket === ticket);
+  const builder = live.find((a) => a.role === "builder") ?? live[0];
+  const tab = (k, label, color) => h_flex().id(`dla-${k}-${key}`).h(26).px(10).items_center().rounded_full().cursor_pointer().text_size(T.xs).font_semibold()
+    .when(mode === k, (el) => el.bg(color + "26").text_color(color)).when(mode !== k, (el) => el.text_color(O.mutedFg).hover((st) => st.bg(O.hover)))
+    .on_click((_e, cx) => { view.prLineMode = k; cx.notify(); }).child(label);
+  const send = (cx) => {
+    const text = (view.prLineBody?.value?.() ?? "").trim();
+    if (!text) return;
+    const where = `${f.path}:${line}${side === "LEFT" ? " (old side)" : ""}`;
+    if (mode === "comment") return prAct(view, cx, "line", { body: text, path: f.path, line, side });
+    if (mode === "builder") {
+      const msg = `About ${where} in your PR ${pr.url}: ${text}`;
+      if (builder?.addr) exec(`${DESK.replace(/desk$/, "hsend")}`, [builder.addr, msg]).catch(() => {});
+      setShared("pipeline.chatTicket", { id: ticket, role: "builder", at: Date.now() });
+      view.prLineBody?.set_value?.(""); view.prLine = null; cx.notify();
+      return;
+    }
+    view.prAsks ??= {};
+    view.prAsks[askKey] = { q: text, busy: true };
+    view.prLineBody?.set_value?.("");
+    cx.spawn(async (cx) => {
+      const r = await exec(ASK_BIN, [pr.url, f.path, String(line), side, text], { timeout: 260000 }).catch((e) => ({ code: 1, stderr: String(e) }));
+      view.prAsks[askKey] = r.code === 0 ? { q: text, a: r.stdout.trim() } : { q: text, error: (r.stderr || "Claude couldn't answer").trim().split("\n").pop() };
+      cx.notify();
+    });
+    cx.notify();
+  };
+  const color = mode === "ask" ? BLUE : mode === "builder" ? O.working : O.fg;
+  return v_flex().id(`dla-${key}`).gap(8).p(10).ml(side === "LEFT" ? 8 : 60).mr(12).my(6).rounded(R.md).bg(NEUTRAL[800]).border(1).border_color(color + "55")
+    .child(h_flex().gap(4).items_center()
+      .child(tab("ask", "Ask Claude", BLUE))
+      .when(Boolean(ticket), (el) => el.child(tab("builder", builder?.who ? `Ask ${builder.who}` : "Ask the builder", O.working)))
+      .child(tab("comment", "Comment", O.fg))
+      .child(div().flex_1())
+      .child(div().font_family(MONO).text_size(T.xs).text_color(O.passive).child(`${baseName(f.path)}:${line}`)))
+    .when(mode === "ask" && Boolean(asked), (el) => el.child(v_flex().gap(6).p(10).rounded(R.md).bg(BLUE + "14").border(1).border_color(BLUE + "33")
+      .child(div().text_size(T.xs).font_semibold().text_color(BLUE).child(asked.q))
+      .when(Boolean(asked.busy), (e2) => e2.child(v_flex().gap(6).child(div().w("80%").h(10).rounded(R.sm).bg(BLUE + "26")).child(div().w("60%").h(10).rounded(R.sm).bg(BLUE + "26"))))
+      .when(Boolean(asked.error), (e2) => e2.child(div().text_size(T.sm).text_color(O.failed).child(asked.error)))
+      .when(Boolean(asked.a), (e2) => e2.child(markdown(asked.a, `ask-${key}`)))))
+    .when(mode === "builder" && !builder, (el) => el.child(div().text_size(T.xs).text_color(O.mutedFg).child("Its builder isn't running: this opens its chat and you can ask there.")))
+    .child(div().child(Textarea.new(view.prLineBody).w_full().text_size(T.sm).text_color(O.fg)))
+    .child(h_flex().gap(6).child(div().flex_1())
+      .child(ui.button(`dlc-x-${key}`, "Close", { variant: "ghost", size: "xs", onClick: (cx) => { view.prLine = null; cx.notify(); } }))
+      .child(ui.button(`dlc-s-${key}`, mode === "comment" ? (busy === "line" ? "Posting…" : "Comment on GitHub") : mode === "builder" ? "Send to the builder" : asked?.busy ? "Asking…" : "Ask",
+        { variant: "default", size: "xs", onClick: (mode === "comment" && busy) || asked?.busy ? null : send })));
 }
 
 // ── The PRs page, after Linear's Reviews ─────────────────────────────────────────────────────────
@@ -531,14 +661,16 @@ function detailPane(view, cx, pr, mine) {
 
   const body = p.loading ? prSkeleton()
     : p.error ? div().p(24).text_size(T.sm).text_color(O.failed).child(p.error)
-    : tab === "files" ? (p.files == null ? div().p(24).text_size(T.sm).text_color(O.passive).child("Loading the diff…") : filesView(view, p))
+    : tab === "files" ? (p.files == null ? div().p(24).text_size(T.sm).text_color(O.passive).child("Loading the diff…") : filesView(view, p, pr, wide))
     : tab === "checks" ? checksView(view, cx, pr, d)
     : overview(view, cx, pr, d, group, ticket, mine, wide);
 
   return v_flex().flex_1().min_w(0).h_full().min_h(0)
     .on_size_change((size, cx) => { if (Math.abs((view.prW ?? 0) - size.width) > 20) { view.prW = size.width; cx.notify(); } })
     .child(header)
-    .child(v_flex().id("pr-scroll").flex_1().min_h(0).overflow_y_scrollbar().child(body));
+    // (The Diff has its own scrolling columns: the files and the file.)
+    .child(tab === "files" && !p.loading && !p.error && p.files ? v_flex().flex_1().min_h(0).child(body)
+      : v_flex().id("pr-scroll").flex_1().min_h(0).overflow_y_scrollbar().child(body));
 }
 
 // Talk to the bot that did the ticket (its builder): its chat opens in the right panel. Named and with

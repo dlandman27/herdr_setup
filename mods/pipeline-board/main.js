@@ -506,7 +506,7 @@ export default class PipelineBoard extends View {
     // Needs you: the answer to a session's question (one box; it shows under the one being answered).
     this.needReply = wrapBox("Your answer (Enter to send)…", 1, 6, (cx) => this.needReplySend?.(cx));
     this.prBody = wrapBox("Leave a review (optional for Approve)…", 3, 10);
-    this.prLineBody = wrapBox("Comment on this line…", 2, 8);
+    this.prLineBody = wrapBox("Ask about this line, or comment on it…", 2, 8);
     this.impSearch = InputState.new({ placeholder: "Search Linear projects…" });
     this.impSearch.on("change", (_e, cx) => cx.notify());
     this.sessSearch = InputState.new({ placeholder: "Search chats" });
