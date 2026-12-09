@@ -1,6 +1,6 @@
-// The System page: the Mac's memory, CPU, disk and battery as tiles, then what's using the memory
+// Settings → System: the Mac's memory, CPU, disk and battery as tiles, then what's using the memory
 // (apps summed with their helpers, each Claude session by its folder) with a Quit that asks first.
-// It reads `sysstat` every 3 seconds, and only while the page is on screen.
+// It reads `sysstat` every 3 seconds, and only while Settings is on screen.
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { exec, home, notify } from "herdr";
@@ -46,7 +46,8 @@ export const systemMethods = {
     });
   },
 
-  systemView() {
+  // The System section's body (Settings → System): the tiles, then what's using it.
+  systemBody() {
     this.sysPoll(this.renderCx);
     const d = this.sys;
     const narrow = this.narrow?.();
@@ -100,11 +101,8 @@ export const systemMethods = {
         .child(div().w(18).flex_none()).child(div().flex_1().child("WHAT'S USING IT"))
         .child(div().w(52).flex_none().child("CPU")).child(div().w(72).flex_none().child("MEMORY")).child(div().w(40).flex_none()).child(div().w(84).flex_none()))
       .children(procs.map(row));
-    const body = v_flex().w_full().p(narrow ? 12 : 20).gap(20)
+    return v_flex().w_full().gap(20)
       .child(d ? tiles : div().text_size(T.sm).text_color(this.sysErr ? O.failed : O.mutedFg).child(this.sysErr ?? "Reading…"))
       .when(procs.length > 0, (el) => el.child(list));
-    return div().flex_1().min_h(0).flex().flex_col().px(12).py(4)
-      .child(v_flex().id("sys-panel").flex_1().min_h(0).w_full().rounded(R.box).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_hidden()
-        .child(v_flex().id("sys-scroll").flex_1().min_h(0).overflow_y_scrollbar().child(body)));
   },
 };

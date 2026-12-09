@@ -39,6 +39,7 @@ import { remoteMethods } from "./remote.js";
 import { liveMethods } from "./live.js";
 import { systemMethods } from "./system.js";
 import { quickLinksMethods } from "./quicklinks.js";
+import { calendarMethods } from "./calendar.js";
 import { Overview as TicketOverview } from "./ticket/overview.js";
 import { islandMethods, clock24 } from "./island.js";
 import { weatherMethods, weatherHex, weatherTint, weatherIsLight } from "./weather.js";
@@ -1316,8 +1317,6 @@ export default class PipelineBoard extends View {
       ["agents", "Chats", "pipeline-board/icons/chat", agents.length, waitingAgents > 0, () => { setShared("pipeline.sessSel", null); go("agents", "running"); }],
       // Assistants: scheduled helpers (the standup draft); a dot while today's draft is waiting.
       ["assistants", "Assistants", "pipeline-board/icons/bot", sd.standupNew ? 1 : 0, Boolean(sd.standupNew), () => go("all", "assistants")],
-      // System: the Mac's memory, CPU, disk and battery, and what's using them (system.js).
-      ["system", "System", "workspace-chrome/monitor", 0, false, () => go("all", "system")],
     ];
     // Dylan's order (dragged in the nav; shared, so it's saved and the rail follows). Places it doesn't
     // name yet keep their default spot after the ones it does.
@@ -3436,7 +3435,9 @@ export default class PipelineBoard extends View {
                 .text_size(T.base).font_medium()
                 .when(clock24() === k, (el) => el.bg(O.card).text_color(O.fg).shadow_sm()).when(clock24() !== k, (el) => el.text_color(O.mutedFg).hover((st) => st.text_color(O.fg)))
                 .on_click((_e, cx) => { setShared("pipeline.clock24", k); cx.notify(); }).child(l)))))
-            .child(section("background", "Background", "One background behind every place and board, one for each mode.", big)))));
+            .child(section("background", "Background", "One background behind every place and board, one for each mode.", big))
+            // The Mac's memory, CPU, disk and battery, and what's using them (system.js).
+            .child(section("system", "System", "Your Mac right now, every 3 seconds while Settings is open. Quit asks first.", this.systemBody())))));
   }
 
   // The Board page's views, for the header's view dropdown.
@@ -3644,7 +3645,8 @@ export default class PipelineBoard extends View {
     // (With the icon header, the open sidebar has the list: the centre shows just the open one.)
     if (view === "bots") return v_flex().flex_1().min_h(0).child(sessionsPage(this, this.renderCx, { mode: this.listOffPage() ? "detail" : "both" }));
     if (view === "assistants") return this.assistantsView();
-    if (view === "system") return this.systemView();
+    // (System lives in Settings now.)
+    if (view === "system") return this.settingsView();
     if (this.hiveNames().includes(view)) return this.projectView(t, view, cards);
     if (view === "needs") return this.needsPage(t, mine, hiveNeeds);
     // Needs you, in its scope: everything (All), one project's, or tickets with no project.
@@ -5417,4 +5419,4 @@ export default class PipelineBoard extends View {
 }
 
 // Pages and pieces kept in their own files, as methods on the board.
-Object.assign(PipelineBoard.prototype, assistantsMethods, projectsMethods, needsPageMethods, topbarMethods, rightTabsMethods, allTicketsMethods, panelCtlMethods, lookMethods, codeTabMethods, remoteMethods, liveMethods, islandMethods, weatherMethods, systemMethods, quickLinksMethods);
+Object.assign(PipelineBoard.prototype, assistantsMethods, projectsMethods, needsPageMethods, topbarMethods, rightTabsMethods, allTicketsMethods, panelCtlMethods, lookMethods, codeTabMethods, remoteMethods, liveMethods, islandMethods, weatherMethods, systemMethods, quickLinksMethods, calendarMethods);

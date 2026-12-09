@@ -43,7 +43,7 @@ export function paletteItems() {
   place("projects", "Projects", "projects", "projects", "pr-review/icons/project", TINT.projects, { keywords: "hives" });
   place("agents", "Chats", "agents", "running", "pipeline-board/icons/chat", TINT.agents, { keywords: "agents sessions claude bots chat" });
   place("assistants", "Assistants", "all", "assistants", "pipeline-board/icons/bot", TINT.assistants ?? "#f08a4b", { keywords: "standup scheduled helpers" });
-  place("system", "System", "all", "system", "workspace-chrome/monitor", "#94a3b8", { keywords: "ram memory cpu disk battery activity monitor processes" });
+  place("system", "System", "settings", "settings", "workspace-chrome/monitor", "#94a3b8", { keywords: "ram memory cpu disk battery activity monitor processes" });
   place("settings", "Settings", "settings", "settings", "workspace-chrome/settings", TINT.settings, { keywords: "preferences" });
   for (const p of sd.projects ?? []) {
     const slug = projectSlug(p.name);
