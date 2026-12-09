@@ -9,9 +9,11 @@ import { O, T, R, MONO, N as NEUTRAL, isLight, SQ } from "./look.js";
 import * as ui from "./ui.js";
 import { DESK, HSEND } from "./home.js";
 import { markdown } from "./md.js";
+import { openLink } from "./links.js";
 import { wavyOutline, squiggled, railed, squiggleDots } from "./squiggle.js";
 import { navSearch, navTabs, navTop, navList, navHeading, navRow, navTitle, navMeta, navNote } from "./navlist.js";
 import { activityOf, activityRow, questionCard } from "./activity.js";
+import { blob, libFace, LIBRARY_IDS } from "./blob.js";
 import { favicon } from "./righttabs.js"; // (a cycle, but only used while drawing)
 
 function ago(iso) {
@@ -93,7 +95,8 @@ function saveRename(view, cx, keep = true) {
 }
 // The title, or (being renamed) a box in its place. `look` styles both alike: size, weight, colour.
 export function sessionTitle(view, id, title, look) {
-  title = title || "New chat"; // (a new chat has no title yet)
+  // (a new chat has no title yet; a title that isn't text, e.g. an object from the transcript, can't be a child)
+  title = (typeof title === "string" ? title : title == null ? "" : String(title?.text ?? "")) || "New chat";
   if (view.renaming === id && view.renameBox) {
     return div().id(`ren-${id}`).flex_1().min_w(0)
       .on_key_down((e, cx) => { if (e.key === "escape") { cx.stop_propagation(); saveRename(view, cx, false); } })
@@ -129,6 +132,9 @@ export function loadSessions(view, cx, force = false) {
       try {
         view.sessions = JSON.parse(r.stdout);
         setShared("pipeline.sessions", view.sessions.slice(0, 20).map(({ id, title, at, active }) => ({ id, title, at, active })));
+        // Which bot each chat was (desk's records), for every copy's faces: only when it changed.
+        const bots = Object.fromEntries(view.sessions.filter((x) => x.bot).map((x) => [x.id, x.bot]));
+        if (JSON.stringify(bots) !== JSON.stringify(shared("pipeline.sessBots") ?? {})) setShared("pipeline.sessBots", bots);
       } catch {}
     }
     cx.notify();
@@ -273,23 +279,64 @@ function newChat(view, cx, cwd, prompt = "") {
 // (No tab row: the app's top bar holds the tabs.)
 // `mode`: "both" (the page), "list" (only the list: the left sidebar's, with the icon header), or
 // "detail" (only the open chat, while the sidebar has the list).
+// Picking a chat's face: click it for a grid of every library icon (robots, animals, monsters, people);
+// the pick is saved per chat (pipeline.chatFaces, shared so every copy shows it). Default goes back to
+// its bot's face, or its robot.
+// A queen's chat picks only from the queens (the cast's, crowns, hearts, the crowned bee…).
+const FACE_GROUPS = [["robot", "Robots"], ["animal", "Animals"], ["monster", "Monsters"], ["people", "People"]];
+const QUEEN_GROUPS = [["queen", "Queens"]];
+export function facePicker(view, id, faceEl) {
+  const open = view.facePick === id;
+  const groups = view.sessionBot?.(id)?.role === "queen" ? QUEEN_GROUPS : FACE_GROUPS;
+  const picks = shared("pipeline.chatFaces") ?? {}, cur = picks[id];
+  const set = (lid, cx) => {
+    const next = { ...picks };
+    if (lid) next[id] = lid; else delete next[id];
+    setShared("pipeline.chatFaces", next);
+    view.facePick = null; cx.notify();
+  };
+  const trigger = div().id(`fp-${id}`).size(22).rounded_full().overflow_hidden().cursor_pointer().tooltip("Change face")
+    .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+    .on_click((_e, cx) => { cx.stop_propagation(); view.facePick = open ? null : id; cx.notify(); })
+    .child(faceEl);
+  // The menu only while it's open: a Popup made for every row on every redraw was most of the Chats
+  // list's cost (it ran past Herdr's time for a redraw, "interrupted").
+  if (!open) return trigger;
+  return Popup.new(`fp-pop-${id}`, trigger).anchor("top_left")
+    .when(open, (el) => el.content(v_flex().id(`fp-menu-${id}`).mt(6).w(8 * 38 + 14).p(8).gap(6)
+      .rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg()
+      .on_mouse_down_out((_e, cx) => { if (view.facePick === id) { view.facePick = null; cx.notify(); } })
+      .children(groups.map(([g, name]) => v_flex().gap(2)
+        .child(div().px(2).child(ui.label(name.toUpperCase())))
+        .child(h_flex().flex_wrap().gap(2).children(LIBRARY_IDS.filter((x) => x.startsWith(`${g}:`)).map((lid) =>
+          div().id(`fp-${id}-${lid}`).size(36).rounded(R.md).flex().items_center().justify_center().cursor_pointer()
+            .when(cur === lid, (e) => e.bg(O.fg + "1f").border(1).border_color(O.fg + "40"))
+            .hover((st) => st.bg(O.hover)).tooltip(lid.split(":")[1])
+            .on_click((_e, cx) => set(lid, cx))
+            .child(libFace(lid, "working", 30)))))))
+      .child(h_flex().pt(4).border_t(1).border_color(O.border).child(div().flex_1())
+        .child(ui.button(`fp-reset-${id}`, "Default", { variant: "ghost", size: "sm", onClick: (cx) => set(null, cx) })))));
+}
+
 export function sessionsPage(view, cx, { mode = "both" } = {}) {
   if (cx) loadSessions(view, cx);
   const sel = shared("pipeline.sessSel");
   const all = view.sessions ?? [];
   // The pipeline's running bots, by their Claude session: those chats show the bot's face and name.
   const bots = new Map(((shared("pipeline.side") ?? {}).agents ?? []).filter((a) => a.session).map((a) => [a.session, a]));
+  // (A bot that's gone still counts: desk knows which bot each pipeline session was.)
+  const botOf = (s) => bots.get(s.id) ?? s.bot ?? null;
   const botName = (a) => `${a.who ?? "Bot"} · ${a.ticket ?? String(a.project ?? "").split(":")[0] ?? a.role}`;
   const filter = view.chatFilter ?? "all";
   const q = (view.sessSearch?.value?.() ?? "").trim().toLowerCase();
   // One line, always: some titles are whole prompts with line breaks (a review's "REPO: … PR: … BASE"),
   // which spilled out of their row.
   const oneLine = (t) => String(t ?? "").replace(/\s+/g, " ").trim();
-  const titleFor = (s) => oneLine(bots.has(s.id) ? botName(bots.get(s.id)) : titleOf(s)) || "Untitled";
+  const titleFor = (s) => oneLine(botOf(s) ? botName(botOf(s)) : titleOf(s)) || "Untitled";
   const kept = keptReviews(), stored = archived();
   const liveNow = (x) => Boolean(x.active || herdrTerm(x.id));
   const arch = new Set([...stored, ...all.filter((x) => isReviewSession(x) && !kept.has(x.id) && !liveNow(x)).map((x) => x.id)]);
-  const list = all.filter((s) => (filter === "archived" ? arch.has(s.id) : !arch.has(s.id) && (filter === "all" || (filter === "bots") === bots.has(s.id)))
+  const list = all.filter((s) => (filter === "archived" ? arch.has(s.id) : !arch.has(s.id) && (filter === "all" || (filter === "bots") === Boolean(botOf(s))))
     && (!q || `${titleFor(s)} ${s.cwd} ${s.first ?? ""} ${s.last ?? ""}`.toLowerCase().includes(q)));
   const day = (iso) => {
     const d = new Date(iso), now = new Date();
@@ -344,13 +391,15 @@ export function sessionsPage(view, cx, { mode = "both" } = {}) {
   // live); the title, with the time on the right (nothing while live: the dot says it); under it the
   // repo in its colour and the last thing said. Archive on hover.
   const row = (s) => {
-    const on = s.id === sel, bot = bots.get(s.id), live = isLive(s);
+    const on = s.id === sel, bot = botOf(s), live = isLive(s);
     const isArch = arch.has(s.id), hov = view.chatHover === s.id;
     const repo = repoOf(s.cwd), rc = repoColor(repo);
     // (The nav lists' row: navlist.js.)
-    return navRow(`ss-${s.id}`, { on, two: true, go: () => openSession({ ...s, title: titleFor(s) }), lead: bot ? div().relative().size(22).child(div().size(22).rounded_full().overflow_hidden().child(view.face?.(bot, 22) ?? div()))
-          .when(live, (el) => el.child(div().absolute().bottom(-2).right(-2).size(9).rounded_full().border(2).border_color(NEUTRAL[900]).bg(O.ready)))
-          : div().size(8).rounded_full().bg(live ? O.ready : O.fg + "33") })
+    // Every chat has a face (one you picked, its bot's, else a steel robot), a green dot while live;
+    // clicking the face picks another.
+    const face = facePicker(view, s.id, view.sessionFace?.(s.id, 22, live) ?? blob(s.id, "working", 22));
+    return navRow(`ss-${s.id}`, { on, two: true, go: () => openSession({ ...s, title: titleFor(s) }), lead: div().relative().size(22).child(face)
+          .when(live, (el) => el.child(div().absolute().bottom(-2).right(-2).size(9).rounded_full().border(2).border_color(NEUTRAL[900]).bg(O.ready))) })
       .on_hover((h, cx) => { if (h ? view.chatHover !== s.id : view.chatHover === s.id) { view.chatHover = h ? s.id : null; cx.notify(); } })
       .on_click(() => openSession({ ...s, title: titleFor(s) }))
       .child(v_flex().flex_1().min_w(0).gap(1)
@@ -389,7 +438,7 @@ export function sessionsPage(view, cx, { mode = "both" } = {}) {
           .child(div().truncate().text_size(T.base).text_color(O.fg).child(folder(cwd) || "~"))
           .child(div().truncate().text_size(T.xs).text_color(O.passive).child(cwd.replace(/^\/Users\/[^/]+/, "~"))))))));
   const shown = all.filter((x) => !arch.has(x.id));
-  const counts = { all: shown.length, bots: shown.filter((x) => bots.has(x.id)).length, sessions: shown.filter((x) => !bots.has(x.id)).length,
+  const counts = { all: shown.length, bots: shown.filter((x) => botOf(x)).length, sessions: shown.filter((x) => !botOf(x)).length,
     archived: all.filter((x) => arch.has(x.id)).length };
   const card = () => v_flex().rounded(R.box).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).shadow_sm().overflow_hidden();
   const narrow = view.narrow?.();
@@ -731,6 +780,27 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
         .child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(O.fg).child(x.title))
         .child(div().flex_none().font_family(MONO).text_size(T.xs).text_color(O.passive).child(x.type))
         .child(div().flex_none().text_size(T.xs).text_color(O.passive).child(x.active ? "running" : ago(x.at))))))
+    : null;
+  // Links: every url in Claude's replies (desk transcript gathers them), newest first, behind a pill that
+  // opens them as a list over the chat.
+  const links = !isSub && view.tr?.id === id ? view.tr?.data?.links ?? [] : [];
+  const linkStrip = links.length ? h_flex().id("ss-links").flex_none().px(8).py(6).border_b(1).border_color(O.border)
+    .child(Popup.new("ss-links-pop", squiggled(h_flex().id("ss-links-h").h(26).px(12).gap(8).items_center().rounded_full().cursor_pointer()
+      .bg(NAV + "14").text_size(T.sm).text_color(NAV).hover((st) => st.bg(NAV + "2b"))
+      .on_click((_e, cx) => { view.linksOpen = !view.linksOpen; cx.notify(); })
+      .child(div().child(`🔗 ${links.length} link${links.length === 1 ? "" : "s"}`))
+      .child(div().child(view.linksOpen ? "▾" : "▸")), "links", view.bubSz, NAV + "b3", { r: 13, amp: 1, period: 10 })).anchor("top_left")
+      .when(Boolean(view.linksOpen), (el) => el.content(v_flex().id("ss-links-menu").mt(6).w(420).p(6)
+        .rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg().overflow_hidden()
+        .on_mouse_down_out((_e, cx) => { view.linksOpen = false; cx.notify(); })
+        // (A scroll list needs a set height: as tall as its rows, up to 10 of them.)
+        .child(v_flex().id("ss-links-list").h(Math.min(links.length, 10) * 38 - 2).gap(2).overflow_y_scrollbar()
+          .children(links.map((l, i) => h_flex().id(`ss-link-${i}`).h(36).px(8).gap(10).items_center().rounded(R.md).cursor_pointer()
+            .hover((st) => st.bg(O.hover)).tooltip(l.url)
+            .on_click((_e, cx) => { view.linksOpen = false; openLink(l.url); cx.notify(); })
+            .child(div().w(56).flex_none().font_family(MONO).text_size(T.xs).text_color(O.passive).child(l.kind))
+            .child(div().flex_1().min_w(0).truncate().text_size(T.base).text_color(O.fg).child(l.label))
+            .child(div().flex_none().text_size(T.xs).text_color(O.passive).child(ago(l.at)))))))))
     : null;
   // Watching an active session: re-check every 5 s whether it's still running elsewhere, so the
   // message box unlocks a few seconds after it's closed there.
@@ -1100,6 +1170,7 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
       // (In the side panel its own header names the session: no second one here.)
       .when(!pane, (el) => el.child(header))
       .when(Boolean(subStrip), (el) => el.child(subStrip))
+      .when(Boolean(linkStrip), (el) => el.child(linkStrip))
       // How far up from the newest message: counted from the wheel (the list reports no position).
       // Past ~400px a "↓ Latest" button shows; it scrolls to the last message.
       .relative()

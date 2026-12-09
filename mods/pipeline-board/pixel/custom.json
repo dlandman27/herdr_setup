@@ -1,0 +1,3 @@
+{
+  "_how": "Change any bot's look, then run: python3 -I mods/pipeline-board/pixel/build.py (add a path to also write a gallery of every icon). A name maps to a library icon (\"Yoda\": \"animal:frog\"; the ids are in the gallery: robot:*, animal:*, monster:*, people:*), or to bust parts that change its look (\"Mario\": {\"hat_c\": \"#2563eb\"}; a new name needs a job: {\"job\": \"builder\", \"hair\": \"afro\", \"hair_c\": \"pink\"}). A PNG at pixel/custom/<name-slug>.png beats both. Keys starting with _ are notes."
+}

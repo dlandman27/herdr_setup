@@ -2,6 +2,7 @@
 // click, close and drag. Mixed into PipelineBoard by main.js.
 import { div, svg } from "gpui-kit";
 import { wavyOutline } from "./squiggle.js";
+import { blob, libFace, statusOf as faceStatus } from "./blob.js";
 import { O, R, T, N as NEUTRAL } from "./look.js";
 import { h_flex } from "gpui-base";
 import { layout as herdrLayout, shared, setShared } from "herdr";
@@ -55,6 +56,34 @@ export const topbarMethods = {
     const key = o.place ? (o.place.scope === "all" ? (o.place.page === "assistants" || o.place.page === "system" ? o.place.page : "board") : o.place.scope)
       : o.ticket ? "board" : o.pr ? "prs" : "agents";
     return key === "settings" ? O.fg : BACKDROP_TINT[this.backdropOf(key)] ?? O.fg;
+  },
+
+  // A chat's bot: the running agent whose session it is, a queen (her session's terminal is her project's
+  // lead), else the bot desk's records say it was (pipeline.sessBots). One that isn't running counts as
+  // live while its chat is (`live`, or the chat list's "active").
+  sessionBot(id, live = null) {
+    const agents = (shared("pipeline.side") ?? {}).agents ?? [];
+    const run = agents.find((x) => x.session === id);
+    if (run) return run;
+    const addr = (shared("pipeline.sessAddr") ?? {})[id];
+    const q = addr && Object.keys(this.plans ?? {}).find((k) => this.plans[k]?.lead === addr);
+    const was = (shared("pipeline.sessBots") ?? {})[id];
+    if (!q && !was) return null;
+    const on = live ?? Boolean([...(shared("pipeline.sessions") ?? []), ...(shared("pipeline.sessOpen") ?? [])].find((x) => x.id === id)?.active);
+    return { ...(q ? this.queenAgent(q) : was), running: on };
+  },
+  // A chat's face: the one picked for it (pipeline.chatFaces), its bot's, else a steel robot picked by the chat.
+  sessionFace(id, size, live = null) {
+    const a = this.sessionBot(id, live), pick = (shared("pipeline.chatFaces") ?? {})[id];
+    if (pick) return libFace(pick, a ? faceStatus({ running: a.live ?? a.running ?? true, waiting: a.waiting, status: a.status, stage: a.stage }) : "working", size);
+    return a ? this.face(a, size) : blob(id, "working", size);
+  },
+  // A recent chip's face: a chat's (as above), a bot's terminal's, else none (the place's icon).
+  recentFace(e) {
+    const o = e.open ?? {}, agents = (shared("pipeline.side") ?? {}).agents ?? [];
+    if (o.session) return this.sessionFace(o.session.id, 16);
+    if (!o.agent) return null;
+    return this.face(agents.find((x) => (o.agent.key && x.key === o.agent.key) || (o.agent.addr && x.addr === o.agent.addr)) ?? o.agent, 16);
   },
 
   trackRecent() {
@@ -142,7 +171,7 @@ export const topbarMethods = {
         .on_mouse_down("left", (ev, cx) => { cx.stop_propagation(); this.rcDrag = { from, key: e.key, x0: ev.position.x, left: xs(list)[e.key] ?? 0, moving: false }; })
         .on_mouse_up("left", (_e, cx) => this.endChipDrag(cx))
         .on_click((_e, cx) => { if (this.rcDragJust || this.rcDrag?.moving) return; if (!on) reopen(e); cx.notify(); })
-        .child(svg(`mods/${e.icon}.svg`).size(14).flex_none().text_color(on ? tint : O.fg + "99"))
+        .child(this.recentFace(e) ?? svg(`mods/${e.icon}.svg`).size(14).flex_none().text_color(on ? tint : O.fg + "99"))
         .child(div().flex_1().min_w(0).truncate().child(e.title))
         // The tab you're on closes too (as ctrl-W: you land on the one to its left).
         .when(on && hov, (el) => el.child(div().id("rc-close").size(18).flex_none().rounded(R.sm).flex().items_center().justify_center()

@@ -251,7 +251,8 @@ export const rightTabsMethods = {
       const on = t.key === st.active, v = t.view, i = st.tabs.indexOf(t), held = Boolean(live) && live.key === t.key;
       if (held && !float) return div().id(`rt-gap-${t.key}`).flex_none().w(wOf(t.key)).h_full();
       const slide = (el) => (live && !float ? el.left(shift[t.key] ?? 0).transition("left", { duration: 160, easing: "ease-out" }) : el);
-      const face = (v.kind === "chat" || v.kind === "terminal") && v.agent ? this.face?.(v.agent, 16) : null;
+      const face = (v.kind === "chat" || v.kind === "terminal") && v.agent ? this.face?.(v.agent, 16)
+        : v.kind === "session" ? this.sessionFace?.(v.id, 16) : null;
       const fav = v.kind === "web" ? favicon(on && webNow()?.url ? webNow().url : v.url, this.renderCx) : null;
       // A segment of the pill: the one you're on a raised pill of its own, the rest muted until hovered.
       // (⌃n is in its tooltip.)

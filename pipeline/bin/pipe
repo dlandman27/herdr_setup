@@ -15,8 +15,8 @@ PROJECTS = os.path.join(ROOT, "projects")
 MEMORY = os.path.join(ROOT, "memory")
 ROLES_DIR = os.path.join(ROOT, "roles")
 ROLES = ["shepherd", "builder", "qa", "mobile", "release", "monitor"]
-# Characters per job, one family each (mods/pipeline-board/characters/build.py draws them into
-# robots/<slug>.svg; keep its CAST in step). The board shows the name in the job's colour.
+# Characters per job, one family each (mods/pipeline-board/pixel/build.py draws each as a pixel bust;
+# keep its CAST in step, or a new name shows as a robot). The board shows the name in the job's colour.
 ROBOTS = {
     "shepherd": ["Gandalf", "Yoda", "Dumbledore", "Mr. Miyagi", "Mary Poppins", "Obi-Wan", "Merlin", "Morpheus", "Professor X", "Uncle Iroh", "Glinda", "Fairy Godmother", "Alfred", "Hagrid", "Professor Oak", "Elrond", "Haymitch", "Galadriel", "Leia", "Mentor Mac"],
     "builder": ["Bob the Builder", "Wreck-It Ralph", "Mario", "Tony Stark", "Wallace", "Handy Manny", "Luigi", "MacGyver", "Rosie the Riveter", "Geppetto", "Emmet", "Scotty", "Q", "Steve", "Hiro", "Doc Brown", "Gru", "Tim Taylor", "Ada Lovelace", "Fix-It Felix"],
@@ -26,8 +26,8 @@ ROBOTS = {
     # Mobile testers drive the app in the iOS simulator: tech wizards (the detectives are QA's).
     "mobile": ["Kim Possible", "Penny", "Felicity", "Garcia", "Benji", "Chloe O'Brian", "Abby Sciuto", "Wade", "Shuri", "Data"],
 }
-# Queens, one per project, in the order projects get them: each has a headshot in
-# mods/pipeline-board/queens/<slug>.svg (queens/build.py).
+# Queens, one per project, in the order projects get them: each has a pixel bust
+# (mods/pipeline-board/pixel/build.py).
 QUEENS = ["Cleopatra", "Elizabeth I", "Nefertiti", "Snow Queen", "Victoria", "Queen of Hearts", "Boudica",
           "Catherine the Great", "Titania", "Marie Antoinette", "Isabella", "Guinevere"]
 # Milestone captains, famous ones, in the order milestones get them (characters/build.py draws them).

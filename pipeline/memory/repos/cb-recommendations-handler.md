@@ -16,6 +16,7 @@
 - [2026-11-17 PLAT-1121] Alpha NUO config (2026-11-17) already has DFS+SWEEPS enabled; SWEEPS reward row holds a 24-hex id (6ab3ee65…) that matches no promoCardTemplateId, so Sweeps grants dead-letter. Read it via GET kube-alpha /av2/office/new-user-offer-config with headers hooked from the admin NUO page; cards via GET /promo-cards?userId=&promoCardTemplateId=.
 - [2026-11-17 PLAT-1121] Engine Level Up open rows in user_promo_group_inventory by era: since 2025-06-27 type 1 + metadata level_achieved <n> (groupId 2099010121 for L1 since Aug 2025, a promo_pack_level_up_cards id before); 2025-06-24..27 untyped, groupName 'Level Up <n>'; earlier rows carry no level. Schema has timestamps:true in every era (createdAt usable); Level Up rows also carry grantedAt at open.
 - [2026-11-17 PLAT-1121] No KYC-approved-at timestamp exists: PG users has dfsVerificationStatus (string) and lastSoccureCheck (Socure only, moves on re-checks); grant_new_user_offer carries only {userId}. Also: current app builds auto-open Level 1 at KYC success.
+- [2026-12-09 PLAT-1397] Lightweight local round-trip without docker: ~/.cache/mongodb-binaries/mongod-arm64-darwin-7.0.14 --dbpath <scratch> --port 27099 --fork, then a temporary jest spec that builds a Nest test module with the real controllers/services + MongooseModule.forRoot to it (stub swish/market/constants/expiration deps) and supertest. Can app.listen() to serve backoffice harnesses over real HTTP. Stop mongod by PID (this build rejects --shutdown).
 
 ## Team patterns
 
@@ -46,3 +47,5 @@
 - [2026-11-17 PLAT-1121] Beta deploys of recommendations-handler don't show up as infra-application commits (alpha and prod do); confirm a beta rollout from Datadog env:beta boot logs and the image version tag.
 - [2026-11-17 PLAT-1121] The consumer doesn't log queue registration: a clean boot with no PRECONDITION_FAILED / channel-closed is the only log proof a new queue declared.
 - [2026-11-17 PLAT-1121] Alpha may pin a rmq-queue-contracts prerelease from another ticket (e.g. 1.18.0-plat-1143.1) that lacks your contract; check origin/alpha's lockfile before bumping on alpha.
+- [2026-12-09 PLAT-1397] promoCardTemplateId is tmpl_<YYYYMMDDHHMMSS>_<type>, so two templates of the same type created in the same second share an id; space creates >1s apart in tests/QA or lookups by id return the wrong doc.
+- [2026-12-09 PLAT-1397] CORRECTS the PLAT-1130 prettier note: as of 2026-12-09 the promo-card-templates and promo-pack-groups specs are prettier-clean on main, so prettier --write only touches your lines. Check with: git show HEAD:<f> | npx prettier --stdin-filepath <f> --check.

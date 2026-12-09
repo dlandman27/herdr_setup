@@ -25,6 +25,11 @@
 - [2026-11-20] A project imported from Linear whose tickets are unassigned or someone else's (mine=false): check for their PRs first and ask Dylan once whether to watch or close, before anything else. Dylan closed one like this (Sweeps + Pulls NUO, 2026-11-20).
 - [2026-11-23] Closing a queen with 'hc kill' doesn't stick: Herdr revives it on restart while the project is still in the hive at phase building. When Dylan closes a queen, ask how to take the project off the board (e.g. phase done/archived) rather than just killing the session.
 - [2026-12-03] Dylan rule (2026-12-03): never send Slack messages (send, draft, schedule, react). Reading threads is fine; give Dylan the text to post himself.
+- [2026-12-07] The Hive board applies hive panel/show requests with a lag (seconds to minutes), and 'hive panel' state can be stale. Send once, don't resend or select repeatedly; ask Dylan if it's there.
+- [2026-12-07] A project can end up with two queen sessions (e.g. a resumed/forked session Dylan talks to directly). When phase or docs change without your doing, check hc ls for critics/bots parented by another terminal before acting; ask Dylan which one leads instead of duplicating work.
+- [2026-12-07] Frame product-content choices (what an offer contains, whether to run it) as the team's/ops' call. Tech plan questions are only about what to build. Don't ask the eng lead to decide offer contents.
+- [2026-12-09] Currency/eligibility rules: write them as 'real money, not COIN' and give the test plan one row per currency per app (USD, CAD, CB Cash, COIN). The NUO plan wrote 'dfs = DFS USD' while fixing a COIN bug and locked out Canada; 3 critic passes missed it because they checked code paths, not the state/app availability table. Tell critics to check rules against which apps are available where (2026-12-09).
+- [2026-12-09] The memory guard pauses tickets and later says 'Memory has recovered', but doesn't resume them: the shepherd sits 'waiting for resume'. Each round, check paused tickets with hc read and pipe resume them once the guard reports recovery.
 
 ## Task learnings
 

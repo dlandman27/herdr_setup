@@ -404,6 +404,30 @@ def term_of(sid):
     except OSError:
         return None
 
+_bot_sessions = None
+def bot_sessions():
+    """Which bot each pipeline session was, from the tickets' and projects' records (bots long gone too):
+    {session id: {role, robot | queen, ticket | project}}."""
+    import glob
+    global _bot_sessions
+    if _bot_sessions is not None: return _bot_sessions
+    out = {}
+    for f in glob.glob(os.path.join(ROOT, "tickets", "*.json")):
+        t = read_json(f, {})
+        for role, rec in (t.get("sessions") or {}).items():
+            if isinstance(rec, dict) and rec.get("id"):
+                out[rec["id"]] = {"role": role, "robot": rec.get("robot"), "who": rec.get("robot"), "ticket": t.get("id") or os.path.basename(f)[:-5]}
+    for f in glob.glob(os.path.join(ROOT, "projects", "*.json")):
+        pr = read_json(f, {})
+        name = pr.get("name") or os.path.basename(f)[:-5]
+        sid = (pr.get("lead_session") or {}).get("id")
+        if sid: out[sid] = {"role": "queen", "queen": pr.get("queen"), "who": pr.get("queen") or "Queen", "project": name}
+        for r in pr.get("research") or []:
+            sid = (r.get("session") or {}).get("id")
+            if sid: out[sid] = {"role": "scout", "robot": r.get("scout"), "who": r.get("scout"), "project": name}
+    _bot_sessions = out
+    return out
+
 def session_info(path):
     import time
     sid = os.path.basename(path)[:-6]
@@ -428,6 +452,9 @@ def session_info(path):
         if not info["at"] and d.get("timestamp"): info["at"] = d["timestamp"][:19] + "Z"
         if (custom or info["title"]) and info["last"] and info["at"]: break
     info["title"] = custom or session_titles().get(sid) or info["title"]
+    if sid in bot_sessions(): info["bot"] = bot_sessions()[sid]
+    # Before your first message, the last "prompt" is a command a mod ran at start (/links): not yours.
+    if not info["first"] and info["last"] and info["last"].startswith("/"): info["last"] = None
     if not info["at"]: info["at"] = datetime.fromtimestamp(os.path.getmtime(path), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     info["title"] = info["title"] or (info["first"] or "Untitled session")[:80]
     sub = os.path.join(path[:-6], "subagents")
@@ -525,6 +552,31 @@ def command_entry(t):
         return ("output", body) if body else ("skip", None)
     return None
 
+MD_LINK_RE = re.compile(r"\[([^\]\n]{1,120})\]\((https?://[^)\s]+)\)")
+URL_RE = re.compile(r"https?://[^\s<>()\[\]`\"'|]+")
+
+def link_of(raw):
+    """A link Claude wrote, as the Links pill shows it: {url, kind, label} (the claude-links mod's kinds)."""
+    from urllib.parse import urlparse, unquote
+    url = re.sub(r"[.,;:!?*_~]+$", "", raw)
+    try: u = urlparse(url)
+    except ValueError: return None
+    host, segs = (u.hostname or "").lower(), [x for x in u.path.split("/") if x]
+    if not host: return None
+    last = lambda n: "/".join(segs[-n:])
+    if host == "linear.app":
+        m = re.search(r"/issue/([A-Za-z]+-\d+)", u.path)
+        return {"url": url, "kind": "Linear", "label": m.group(1).upper() if m else last(2)}
+    if host == "github.com" and len(segs) >= 4 and segs[2] == "pull" and segs[3].isdigit():
+        return {"url": url, "kind": "PR", "label": f"{segs[1]}#{segs[3]}"}
+    if host == "github.com": return {"url": url, "kind": "GitHub", "label": last(3) or "GitHub"}
+    if host.endswith("notion.so") or host.endswith("notion.com"):
+        return {"url": url, "kind": "Notion", "label": re.sub(r"-?[0-9a-f]{32}$", "", last(1)).replace("-", " ") or "Notion page"}
+    if host.endswith("figma.com"): return {"url": url, "kind": "Figma", "label": unquote(last(1)).replace("-", " ") or "Figma file"}
+    if "datadoghq" in host: return {"url": url, "kind": "Datadog", "label": last(2) or "Datadog"}
+    if host.endswith("slack.com"): return {"url": url, "kind": "Slack", "label": "Slack thread" if re.search(r"/p\d+$", u.path) else "Slack"}
+    return {"url": url, "kind": "Web", "label": host + ("" if u.path in ("", "/") else u.path)}
+
 def cmd_transcript(args):
     """One session's last messages (you, Claude, tool calls as one line): desk transcript <id> [max]."""
     import glob
@@ -535,9 +587,16 @@ def cmd_transcript(args):
         path = next(iter(glob.glob(os.path.join(PROJECTS_DIR, "*", parent, "subagents", f"{aid}.jsonl"))), None)
     else:
         path = next(iter(glob.glob(os.path.join(PROJECTS_DIR, "*", f"{sid}.jsonl"))), None)
+        # A chat just started has no file until its first message is saved: an empty conversation, not an error.
+        if not path: return print(json.dumps({"session": {"id": sid}, "messages": []}))
     if not path: sys.exit(f"no session {sid}")
     msgs = []
     prev_at = None  # the last record's time: a thinking block took (about) the gap before it
+    # Commands a mod runs (the dashboard mod's /links and /sessions, opening its panes when a session starts
+    # or resumes) come in through the input queue; ones you type don't. Not something you said: hidden,
+    # with what they printed.
+    queued, hide_out = [], False
+    links = {}  # the links in Claude's replies (not tool output), by url: the latest mention wins
     def secs(a, b):
         try: return max(1, round((datetime.fromisoformat(b.replace("Z", "+00:00")) - datetime.fromisoformat(a.replace("Z", "+00:00"))).total_seconds()))
         except (ValueError, AttributeError): return None
@@ -546,6 +605,9 @@ def cmd_transcript(args):
         except ValueError: continue
         at, last_at = d.get("timestamp"), prev_at
         if at: prev_at = at
+        if d.get("type") == "queue-operation" and d.get("operation") == "enqueue" and str(d.get("content") or "").startswith("/"):
+            queued.append(str(d["content"]).strip())
+            continue
         # How long a turn took (Claude Code logs it when the turn ends): "Cooked for 2m 9s" in the chat.
         if d.get("type") == "system" and d.get("subtype") == "turn_duration" and d.get("durationMs"):
             msgs.append({"role": "assistant", "kind": "turn", "text": "", "secs": round(d["durationMs"] / 1000), "at": (at or "")[:19] + "Z"})
@@ -561,11 +623,26 @@ def cmd_transcript(args):
         if d["type"] == "assistant" and isinstance(m.get("content"), list) and any(isinstance(b, dict) and b.get("type") == "thinking" for b in m["content"]):
             msgs.append({"role": "assistant", "kind": "thinking", "text": "", "secs": secs(last_at, at) if last_at and at else None, "at": (at or "")[:19] + "Z"})
         t = _text(m.get("content"))
+        if d["type"] == "assistant" and not d.get("isSidechain"):
+            for b in m.get("content") if isinstance(m.get("content"), list) else []:
+                if isinstance(b, dict) and b.get("type") == "text":
+                    txt = b.get("text") or ""
+                    # [Title](url): the title names it better than the url can (a Notion page id, a Slack thread).
+                    named = {re.sub(r"[.,;:!?*_~]+$", "", u): n.strip() for n, u in MD_LINK_RE.findall(txt)}
+                    for raw in URL_RE.findall(txt):
+                        l = link_of(raw)
+                        if not l: continue
+                        name = named.get(l["url"]) or (links.get(l["url"]) or {}).get("name")
+                        links.pop(l["url"], None)
+                        links[l["url"]] = {**l, **({"label": name, "name": name} if name and not name.startswith("http") else {}), "at": (at or "")[:19] + "Z"}
         # Slash commands and what they printed show as such (they used to be dropped, so a command
         # looked like it did nothing).
         cmd = command_entry(t)
         if cmd:
-            if cmd[0] != "skip":
+            if cmd[0] == "command":
+                hide_out = cmd[1] in queued
+                if hide_out: queued.remove(cmd[1])
+            if cmd[0] != "skip" and not (hide_out and cmd[0] in ("command", "output")):
                 msgs.append({"role": "user" if cmd[0] == "command" else "assistant", "kind": cmd[0], "text": cmd[1][:6000],
                              "at": (d.get("timestamp") or "")[:19] + "Z"})
             continue
@@ -576,7 +653,7 @@ def cmd_transcript(args):
     if "/" in sid:
         meta = read_json(path[:-6] + ".meta.json", {})
         info.update({"id": sid, "title": meta.get("description") or info["title"], "parent": sid.split("/")[0], "type": meta.get("agentType")})
-    print(json.dumps({"session": info, "messages": msgs[-most:]}))
+    print(json.dumps({"session": info, "messages": msgs[-most:], "links": list(reversed(links.values()))[:100]}))
 
 def parse_commands(text):
     """The / commands from a headless start's stream-json: the init message names them, and

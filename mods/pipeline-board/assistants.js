@@ -95,9 +95,9 @@ export const assistantsMethods = {
     try { await fs.writeFile(`${ROOT}/assistant-runs/${name}.json`, JSON.stringify(runs.slice(0, 40), null, 2)); } catch {}
   },
 
-  // An assistant as a face: its character (robots/), else a pink dot.
+  // An assistant as a face: its character's, else a robot in the assistants' pink.
   asFace(a, size) {
-    return a.character ? blob(a.character, "working", size) : ui.dot(JOB_COLOR.assistant, size / 2);
+    return blob(a.character ?? a.name, "working", size, "assistant");
   },
 
   // An assistant's profile card (the Assistants grid, and the left of its own page): a banner in the
