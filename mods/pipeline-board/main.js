@@ -615,6 +615,9 @@ export default class PipelineBoard extends View {
     }
     // A released ticket's bots are done: retire any still running (sessions kept, resumable).
     if (this.owner) cx.timer.every(120000, () => exec(PIPE, ["sweep"]).catch(() => null));
+    // Merges, approvals and change requests done on GitHub by hand (not through pipe): the board catches
+    // them up every 2 minutes (stage, Linear, and a word to the shepherd), so nobody has to say so.
+    if (this.owner) cx.timer.every(120000, () => exec(PIPE, ["recheck"], { timeout: 110000 }).catch(() => null));
     // `pipe open ID` (the notch, a terminal): open that ticket's window here.
     if (this.owner) {
       let openedAt = Date.now();

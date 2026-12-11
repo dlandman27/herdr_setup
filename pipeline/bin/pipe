@@ -876,6 +876,13 @@ def cmd_recheck(args):
         verdict = recheck_verdict(prs) if len(prs) == len(urls) else "unknown"
         waiting = blockers_of(t) if verdict in ("approved", "waiting") else []
         to = RECHECK_MOVE.get(verdict)
+        # Merged where there's no beta: a library's merge is its release (the shepherd publishes it), a
+        # repo without beta goes straight to ready for prod.
+        rules = repos().get(t.get("repo") or "", {})
+        if verdict == "merged" and rules.get("library"):
+            to = "shipping"
+        elif verdict == "merged" and rules.get("beta") is False:
+            to = "ready-for-prod"
         if verdict == "approved" and waiting:
             verdict, to = "blocked", "blocked-by-release"   # approved, but what it depends on isn't out
         moved = bool(to and to != stage)
@@ -892,7 +899,8 @@ def cmd_recheck(args):
                     set_stage(k, to, note)
             shep = (t.get("agents") or {}).get("shepherd")
             if not paused and shep and bot_running(shep, live):
-                send(shep, {"merged": f"Board recheck: {t['id']}'s PRs to main are merged. It's at deploying main → beta now; carry on from there.",
+                send(shep, {"merged": f"Board recheck: {t['id']}'s PRs to main are merged (by hand, on GitHub). It's at {st.get(to, {}).get('label', to)} now; carry on from there"
+                                      + (" (a library: publish the release, then mark it released)." if to == "shipping" else "."),
                                   "approved": f"Board recheck: {t['id']}'s PRs to main are approved. It's at ready to merge (Dylan merges).",
                                   "changes": f"Board recheck: a reviewer asked for changes on {t['id']}'s PR to main. It's at changes requested; address them.",
                                   "blocked": f"Board recheck: {t['id']} is approved but must not merge until " + ", ".join(f"{b['id']} ({b['label']})" for b in waiting)
