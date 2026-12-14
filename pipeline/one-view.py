@@ -167,7 +167,8 @@ if not find(d, "titlebar"):
 # The right panel: open (380px and up) or shut (let go under 300px), no rail of faces; it slides open
 # and shut (snap: the divider-hover Herdr build).
 # Open or shut, no rail: one stop (380px and up); let go under 300px and it shuts.
-DOCK_SNAP = {"stops": [380], "close_below": 300}
+# A magnet at half the window: dragged within 40px of it, the panel sticks there (the divider-hover Herdr build).
+DOCK_SNAP = {"stops": [380], "close_below": 300, "magnets": [0.5], "pull": 40}
 dock = find(d, "dock")
 if dock is not None and (dock.get("snap") != DOCK_SNAP or dock.get("min") != 30 or dock.get("slide")):
     dock["snap"] = DOCK_SNAP

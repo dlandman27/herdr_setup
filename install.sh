@@ -130,6 +130,8 @@ mine["layout:pipeline"] = theirs["layout:pipeline"]
 mine["layout:pipeline"]["cmd-["] = "pipeline-board.back"
 # ⌘\\: collapse or bring back the Hive sidebar.
 mine["layout:pipeline"]["cmd-\\"] = "pipeline-board.sidebar"
+# ⌘⌥1 / ⌘⌥2 / ⌘⌥3: the right panel narrow, half the window, two-thirds.
+for i in (1, 2, 3): mine["layout:pipeline"][f"cmd-alt-{i}"] = f"pipeline-board.dock-w{i}"
 # ⌘]: forward (the pair of ⌘[; Herdr's own ⌘] steps through agents in the hidden dashboard).
 mine["layout:pipeline"]["cmd-]"] = "pipeline-board.forward"
 # ⌘B: the Hive sidebar too (Herdr's would show its old sidebar beside Hive's).

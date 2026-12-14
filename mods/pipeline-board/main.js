@@ -197,6 +197,15 @@ const SIDEBAR_W = 248;
 export const hiveHidden = () => Boolean(findNode(herdrLayout(), "hive")?.hidden);
 // The sidebar is never shut, only collapsed to its rail (48) or open (268): ⌘\ and the top bar's button switch
 // between the two (a hidden one, from before, comes back open).
+// The right panel's set widths: 1 narrow (its open stop, 380), 2 half the window, 3 two-thirds. Opens it if shut.
+// (The window's width comes from the top bar, which spans it: pipeline.winW.)
+export const DOCK_WIDTHS = [[1, "Narrow", "⌘⌥1"], [2, "Half", "⌘⌥2"], [3, "Wide", "⌘⌥3"]];
+export const dockTo = (n) => {
+  const W = shared("pipeline.winW") ?? 1440;
+  const px = n === 1 ? 380 : Math.round(W * (n === 2 ? 1 / 2 : 2 / 3));
+  if (findNode(herdrLayout(), "dock")?.hidden) run("layout.show", { id: "dock" });
+  run("layout.resize", { id: "dock", px });
+};
 export const toggleHive = () => {
   if (hiveHidden()) { run("layout.show", { id: "hive" }); run("layout.resize", { id: "hive", px: 268 }); return; }
   run("layout.resize", { id: "hive", px: shared("pipeline.navWide") === false ? 268 : 48 });
@@ -872,6 +881,8 @@ export default class PipelineBoard extends View {
   boardCmd(c) {
     if (c === "sidebar") toggleHive();
     else if (c === "dock") setShared("pipeline.sideOp", { op: "toggle-right", at: Date.now() });
+    // ⌘⌥1 / ⌘⌥2 / ⌘⌥3 (keys.json: pipeline-board.dock-w1…): the right panel narrow, half the window, two-thirds.
+    else if (/^dock-w[123]$/.test(c)) dockTo(Number(c.slice(6)));
     // ⌘⌥ + arrows (keys.json: pipeline-board.zone-left…): the keyboard remote (remote.js).
     else if (c.startsWith("zone-")) this.zoneKey(c);
     else if (c === "back") this.back();
@@ -998,7 +1009,10 @@ export default class PipelineBoard extends View {
         unseen > 0 ? div().absolute().top(1).right(1).min_w(14).h(14).px(3).rounded_full().bg(O.needs).flex().items_center().justify_center()
           .text_size(9).font_semibold().text_color("#ffffff").child(String(unseen)) : null));
     return div().id("top-bar").size_full().relative().font_family(SANS)
-      .on_size_change((size, cx) => { if (Math.abs((this.topW ?? 0) - size.width) > 0.5) { this.topW = size.width; cx.notify(); } })
+      .on_size_change((size, cx) => {
+        if (Math.abs((this.topW ?? 0) - size.width) > 0.5) { this.topW = size.width; cx.notify(); }
+        if (Math.abs((shared("pipeline.winW") ?? 0) - size.width) > 1) setShared("pipeline.winW", Math.round(size.width));
+      })
       .on_mouse_move((e, cx) => this.chipDragMove(e, cx))
       .on_mouse_up("left", (_e, cx) => this.endChipDrag(cx)).on_hover((hv, cx) => { if (!hv && this.rcDrag) { this.rcDrag = null; cx.notify(); } })
       .child(div().absolute().top(0).bottom(0).left(0).flex().child(left))

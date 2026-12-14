@@ -22,6 +22,7 @@ const canWeb = () => {
 };
 import { MONO, N as NEUTRAL, O, R, SANS, T, isLight } from "./look.js";
 import { loadSessions, openSession, titleOf } from "./sessions.js";
+import { dockTo, DOCK_WIDTHS } from "./main.js"; // (a cycle, but only used on a click)
 // hc by its full path: Herdr can start without the shell's PATH (~/.local/bin isn't on it).
 const HC = `${home()}/.local/bin/hc`;
 
@@ -311,6 +312,9 @@ export const rightTabsMethods = {
         .child(div().id("rt-new").size(26).flex_none().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
           .hover((h) => h.bg(O.hover)).tooltip("New tab").on_click((_e, cx) => { ask("new"); cx.notify(); }).child(icon("pipeline-board/icons/plus")))
         .when(Boolean(live && st.tabs.some((t) => t.key === live.key)), (el) => el.child(tab(st.tabs.find((t) => t.key === live.key), true))))
+      // Its width, one click to the next of the set widths (narrow, half, two-thirds; ⌘⌥1–3 go straight to one).
+      .child(btn("rt-width", "workspace-chrome/panel-right", `Width: ${DOCK_WIDTHS.map(([, l, k]) => `${l} ${k}`).join(" · ")}`,
+        () => { this.dockW = ((this.dockW ?? 1) % 3) + 1; dockTo(this.dockW); }))
       .when(Boolean(canWide), (el) => el.child(btn("rt-wide", "pipeline-board/icons/expand", "Open in the centre", () => ask("wide"))))
       // A document: just reload, and the address bar if you want to browse from it.
       .when(appWeb, (el) => el.child(btn("rt-doc-reload", "pipeline-board/icons/reload", "Reload", () => run("web.reload", { id: activeWeb() })))
