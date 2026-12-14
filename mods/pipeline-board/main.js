@@ -1081,8 +1081,8 @@ export default class PipelineBoard extends View {
       const packed = JSON.stringify(side);
       if (packed !== this.packedSide) { this.packedSide = packed; setShared("pipeline.side", side); }
       // Dragged narrower than COLLAPSE_AT: collapse it, and put its width back for when it returns.
-      // The nav's panel: translucent, no border or shadow, a step quieter than the page's card.
-      const navCard = (id) => mouseBack(v_flex().id(id), this).relative().size_full().min_h(0).pt(8).rounded(18).overflow_hidden().bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).font_family(SANS).text_size(T.base).text_color(O.fg);
+      // The nav sits straight on the window's background (as Linear's does): no box, fill or border.
+      const navCard = (id) => mouseBack(v_flex().id(id), this).relative().size_full().min_h(0).pt(8).overflow_hidden().font_family(SANS).text_size(T.base).text_color(O.fg);
       return navCard("hive-root")
         .on_size_change((size, cx) => {
           // Rail or full nav: decided once the width settles (160 ms), so a slide open or shut doesn't
