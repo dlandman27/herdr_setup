@@ -5234,12 +5234,11 @@ export default class PipelineBoard extends View {
         .child(div().size(8).rounded_full().bg(color))
         .child(div().min_w(0).truncate().text_size(T.base).font_medium().text_color(O.fg).child(label))
         .child(div().flex_1().text_size(T.base).text_color(O.mutedFg).child(String(list.length))))
-      .when(list.length > 0, (el) => el.child(v_flex().id(`col-${key}`).flex_1().min_h(0).px(8).pb(8).overflow_y_scrollbar()
-        .child(v_flex().id(`colc-${key}`).w_full().flex_none().gap(8).children(body)
-          .on_size_change((size, cx) => {
-            this.colH ??= {};
-            if (Math.abs((this.colH[key] ?? -1) - size.height) > 0.5) { this.colH[key] = size.height; cx.notify(); }
-          }))))
+      // The cards scroll with their bar in its own strip beside them (not laid over the cards), always shown.
+      .when(list.length > 0, (el) => el.child(h_flex().flex_1().min_h(0).w_full().pb(8)
+        .child(v_flex().id(`col-${key}`).flex_1().min_w(0).h_full().pl(8).overflow_y_scroll()
+          .child(v_flex().id(`colc-${key}`).w_full().flex_none().gap(8).children(body)))
+        .child(div().relative().w(10).h_full().flex_none().child(Scrollbar.vertical(`col-${key}`).mode("always").absolute().inset_0()))))
       .when(!list.length, (el) => el.child(div().px(8).pb(8).child(this.wavyEmpty(`col-${key}`, div().text_size(T.sm).text_color(O.passive).child("Nothing here"), COLUMN_W, 56))));
   }
 
