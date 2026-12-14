@@ -1683,7 +1683,8 @@ export default class PipelineBoard extends View {
       return h_flex().id("nav").size_full().min_w(220).text_color(O.fg)
         .child(head.child(live ?? div()).child(settingsRow))
         .child(v_flex().flex_none().h_full().py(10).child(div().flex_1().w(1).bg(O.border)))
-        .child(v_flex().flex_1().min_w(0).h_full().pt(12).pl(4).child(pane));
+        // (Reviews, Chats and Tickets bring their own head, whose title lines up with the first icon.)
+        .child(v_flex().flex_1().min_w(0).h_full().pt(listed ? 0 : 10).pl(4).child(pane));
     }
     if (props()?.part === "sidebar" && shared("pipeline.navWide") !== false) setShared("pipeline.navWide", false);
     return v_flex().id("nav").size_full().min_w(220).pl(8).pr(4).pt(10).pb(10).gap(2).overflow_y_scrollbar().text_color(O.fg)
