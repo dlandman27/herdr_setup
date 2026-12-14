@@ -4954,8 +4954,25 @@ export default class PipelineBoard extends View {
         .when(!live, (el) => el.child(ui.button("q-start", "Start queen", { variant: "default", onClick: () => this.startQueen(name) })))
         .when(live && !beside, (el) => el.child(ui.button("q-open", "Open session", { variant: "secondary", onClick: (cx) => this.openQueen(name, cx) })))
         .when(state === "leading", (el) => el.child(ui.button("q-pause", "Pause", { variant: "outline", onClick: (cx) => this.setPaused(name, true, cx) })))
-        .when(state === "paused", (el) => el.child(ui.button("q-resume", "Resume", { variant: "outline", onClick: (cx) => this.setPaused(name, false, cx) })))));
-    if (plan?.next) parts.push(sec("q-next", "NEXT UP", v_flex().gap(4)
+        .when(state === "paused", (el) => el.child(ui.button("q-resume", "Resume", { variant: "outline", onClick: (cx) => this.setPaused(name, false, cx) }))))
+      // The pull queue: on, the next ticket starts by itself whenever a build slot frees up (pipe pull).
+      .when(plan?.phase === "building", (el) => el.child(this.autoPullRow(name, plan))));
+    // What auto-pull starts next, in order; "Not yet" keeps one back until you allow it.
+    if (plan?.phase === "building" && ((plan.queue ?? []).length || (plan.holds ?? []).length)) parts.push(sec("q-queue", plan.auto_pull ? "UP NEXT" : "UP NEXT (WHEN AUTO-PULL IS ON)", v_flex().gap(2)
+      .children((plan.queue ?? []).slice(0, 5).map((id, i) => {
+        const x = (plan.tickets ?? []).find((y) => y.id === id);
+        return h_flex().id(`qq-${id}`).h(30).gap(8).items_center()
+          .child(div().w(18).flex_none().font_family(MONO).text_size(T.xs).text_color(O.passive).child(`${i + 1}`))
+          .child(div().w(76).flex_none().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(id))
+          .child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(O.fg).child(x?.title ?? ""))
+          .child(ui.button(`qq-hold-${id}`, "Not yet", { variant: "ghost", size: "xs", onClick: (cx) => this.holdTicket(name, id, true, cx) }));
+      }))
+      .children((plan.holds ?? []).map((id) => h_flex().id(`qh-${id}`).h(30).gap(8).items_center()
+        .child(div().w(18).flex_none().text_size(T.xs).text_color(O.passive).child("–"))
+        .child(div().w(76).flex_none().font_family(MONO).text_size(T.xs).text_color(O.passive).child(id))
+        .child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(O.passive).child("Held back"))
+        .child(ui.button(`qh-allow-${id}`, "Allow", { variant: "ghost", size: "xs", onClick: (cx) => this.holdTicket(name, id, false, cx) }))))));
+    if (plan?.next && !plan?.auto_pull) parts.push(sec("q-next", "NEXT UP", v_flex().gap(4)
       .child(div().text_size(T.base).line_height(1.4).child(`${plan.next.id} ${plan.next.title}`))
       .when(plan.next.unblocks.length > 0, (el) => el.child(h_flex().gap(4).flex_wrap().child(div().text_size(T.sm).text_color(O.mutedFg).child("unblocks"))
         .children(plan.next.unblocks.map((u) => ui.badge(u, "outline")))))));
@@ -5208,6 +5225,48 @@ export default class PipelineBoard extends View {
         .child(this.button(t, "create", "Create project", create, null, "primary")));
   }
 
+  // The queen card's pull row: the Auto-pull switch, and how full its lanes are.
+  autoPullRow(name, plan) {
+    const on = Boolean(plan?.auto_pull);
+    const lane = (k, l) => { const x = plan?.lanes?.[k]; return x ? `${l} ${x.used}/${x.limit}` : null; };
+    return h_flex().id("q-autopull").gap(10).items_center().pt(2)
+      .child(h_flex().id("q-ap-switch").h(24).gap(8).items_center().cursor_pointer()
+        .tooltip(on ? "Tickets start by themselves as build slots free up. Click to stop." : "Start the next ticket by itself whenever a build slot frees up")
+        .on_click((_e, cx) => this.setAutoPull(name, !on, cx))
+        // A small switch: a track and a knob that slides across.
+        .child(div().relative().w(30).h(18).flex_none().rounded_full().bg(on ? O.ready : O.fg + "26")
+          .child(div().absolute().top(2).left(on ? 14 : 2).size(14).rounded_full().bg("#ffffff").shadow_sm().transition("left", { duration: 160, easing: "ease-out" })))
+        .child(div().text_size(T.sm).font_medium().text_color(O.fg).child("Auto-pull")))
+      .child(div().flex_1())
+      .child(div().text_size(T.xs).text_color(O.passive).child([lane("build", "Building"), lane("qa", "Review & QA")].filter(Boolean).join(" · ")));
+  }
+
+  setAutoPull(name, on, cx) {
+    if (this.plans[name]) this.plans[name] = { ...this.plans[name], auto_pull: on };
+    cx.notify();
+    cx.spawn(async (cx) => {
+      await exec(PIPE, ["pull", name, on ? "--on" : "--off"]).catch(() => null);
+      this.refreshPlan(name, cx);
+    });
+  }
+
+  holdTicket(name, id, hold, cx) {
+    cx.spawn(async (cx) => {
+      await exec(PIPE, ["pull", name, hold ? "--hold" : "--unhold", id]).catch(() => null);
+      this.refreshPlan(name, cx);
+    });
+  }
+
+  // Where a Todo ticket stands in its project's pull queue (1 = next), when auto-pull is on.
+  queuePos(id) {
+    for (const p of Object.values(this.plans ?? {})) {
+      if (!p?.auto_pull) continue;
+      const i = (p.queue ?? []).indexOf(id);
+      if (i >= 0) return i + 1;
+    }
+    return 0;
+  }
+
   setPaused(name, paused, cx) {
     cx.spawn(async (cx) => {
       const r = await exec(PIPE, ["project", name, paused ? "--pause" : "--resume"]);
@@ -5396,6 +5455,9 @@ export default class PipelineBoard extends View {
       .child(div().flex_none().child(c.id))
       .when(Boolean(c.milestone), (el) => el.child(div().min_w(0).truncate().child(`· ${milestoneShort(c.milestone)}`)))
       .child(div().flex_1())
+      .when(c.phase === "todo" && this.queuePos(c.id) > 0, (el) => el.child(h_flex().id(`qp-${c.id}`).flex_none().px(6).h(18).items_center().rounded_full()
+        .border(1).border_color(O.border).font_family(SANS).font_medium().text_color(O.mutedFg)
+        .tooltip("Auto-pull starts this when a build slot frees up").child(`Next ${this.queuePos(c.id)}`)))
       .when(c.stage === "paused", (el) => el.child(h_flex().flex_none().px(6).h(18).items_center().rounded_full().bg(O.validating + "24")
         .font_family(SANS).font_semibold().text_color(O.validating).child("Paused")))
       .when(unblocks > 0, (el) => el.child(h_flex().id(`unb-${c.id}`).flex_none().px(6).h(18).gap(3).items_center().rounded_full()
