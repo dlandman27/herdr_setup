@@ -407,7 +407,7 @@ export function sessionsPage(view, cx, { mode = "both" } = {}) {
     // The face sits in a round avatar (a soft disc behind it), the live dot on its edge.
     // (Sized like the other side lists' row icons, so the titles line up with Reviews' and Tickets'.)
     const face = facePicker(view, s.id, view.sessionFace?.(s.id, 16, live) ?? blob(s.id, "working", 16));
-    return navRow(`ss-${s.id}`, { on, two: true, go: () => openSession({ ...s, title: titleFor(s) }), lead: div().relative().size(24).flex_none()
+    return navRow(`ss-${s.id}`, { on, go: () => openSession({ ...s, title: titleFor(s) }), lead: div().relative().size(24).flex_none()
           .child(div().size(24).rounded_full().bg(O.fg + "14").border(1).border_color(O.cardEdge).flex().items_center().justify_center().child(face))
           .when(live, (el) => el.child(div().absolute().bottom(-1).right(-1).size(9).rounded_full().border(2).border_color(NEUTRAL[950]).bg(O.ready))) })
       .on_hover((h, cx) => { if (h ? view.chatHover !== s.id : view.chatHover === s.id) { view.chatHover = h ? s.id : null; cx.notify(); } })
@@ -418,11 +418,7 @@ export function sessionsPage(view, cx, { mode = "both" } = {}) {
           // Waiting on you: a dot, as Reviews marks a PR that needs you.
           .when(needIds.has(s.id), (el) => el.child(ui.dot(O.needs, 7)))
           .when(!hov, (el) => el.child(navMeta(live ? "now" : ago(s.at)))))
-        // Under it: where it was (its repo) and what it said last (Claude's words, else your last message).
-        .child(h_flex().gap(5).items_center().min_w(0).text_size(T.xs).text_color(O.mutedFg)
-          .child(div().flex_none().font_medium().text_color(O.fg + "b3").child(repo))
-          .when(Boolean(s.said || s.last), (el) => el.child(div().flex_none().text_color(O.passive).child("·"))
-            .child(div().flex_1().min_w(0).truncate().child(oneLine(s.said || s.last))))))
+      )
       // End a chat that's open in Herdr (not a pipeline bot's): it stays in the list; Continue reopens it.
       .when(hov && !bot && inHerdr(s.id), (el) => el.child(div().id(`ssk-${s.id}`).size(26).flex_none().rounded(R.md).flex().items_center().justify_center()
         .text_color(O.mutedFg).hover((st) => st.bg(O.failed + "26").text_color(O.failed)).tooltip("End chat (Continue reopens it)")
