@@ -184,21 +184,21 @@ export class Overview {
     });
   }
 
-  // While Claude reads the PRs: the words in the middle of the card, their colour drifting through a
-  // rainbow (a copy per colour, each fading at its own pace), over a rainbow bar sliding to and fro.
-  // Native loops: render doesn't run for them, and they stop when the breakdown arrives.
+  // While Claude reads the PRs: the shape of what's coming (a summary's lines and two areas) breathing
+  // softly, each line at its own pace, under a small spinner and what it's doing. Linear's quiet loading:
+  // native loops, so render doesn't run for them, and they stop when the breakdown arrives.
   reading() {
-    const RAINBOW = ["#ff5f6d", "#ffa94d", "#ffd43b", "#69db7c", "#4dabf7", "#9775fa", "#f783ac"];
-    const words = (color) => div().text_size(T.md).font_semibold().text_color(color).child("Reading the PRs…");
-    const seg = (c, i) => div().id(`rb-${i}`).flex_1().h_full().bg(c);
-    return v_flex().id("reading").w_full().py(36).gap(14).items_center().justify_center()
-      .child(div().relative()
-        .child(words(O.fg))
-        .children(RAINBOW.map((c, i) => div().absolute().top(0).left(0).loop("opacity", { from: 0, to: 0.9, period: 1600 + i * 430 }).child(words(c)))))
-      .child(div().relative().w(220).h(4).rounded_full().overflow_hidden().bg(O.fg + "14")
-        .child(h_flex().absolute().top(0).h_full().w(660).loop("left", { from: -440, to: 0, period: 4200, easing: "linear" })
-          .children([...RAINBOW, ...RAINBOW, ...RAINBOW].map(seg))))
-      .child(div().text_size(T.sm).text_color(O.passive).child("About 20 seconds"));
+    const bone = (i, w, h = 10) => div().id(`rd-${i}`).w(w).h(h).flex_none().rounded(R.sm).bg(O.fg + "1a")
+      .loop("opacity", { from: 0.35, to: 1, period: 1400 + (i % 3) * 260, easing: "ease-in-out" });
+    return v_flex().id("reading").w_full().gap(16).py(4)
+      .child(h_flex().gap(8).items_center()
+        .child(svg("mods/workspace-chrome/spinner.svg").size(13).flex_none().text_color(O.mutedFg).spin(900))
+        .child(div().text_size(T.sm).font_medium().text_color(O.mutedFg).child("Reading the PRs…"))
+        .child(div().text_size(T.sm).text_color(O.passive).child("about 20 seconds")))
+      .child(v_flex().gap(9).child(bone(0, "92%")).child(bone(1, "84%")).child(bone(2, "58%")))
+      .child(h_flex().gap(12)
+        .child(v_flex().flex_1().gap(9).p(12).rounded(R.md).border(1).border_color(O.cardEdge).child(bone(3, "40%", 12)).child(bone(4, "86%")).child(bone(5, "70%")))
+        .child(v_flex().flex_1().gap(9).p(12).rounded(R.md).border(1).border_color(O.cardEdge).child(bone(6, "46%", 12)).child(bone(7, "80%")).child(bone(8, "64%"))));
   }
 
   // What changed: the summary, the changes by area, risks and how to verify.
