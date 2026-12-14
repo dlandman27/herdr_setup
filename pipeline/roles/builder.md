@@ -54,7 +54,8 @@ against. **Reading is free. Every write is asked first**, one ✋, before you do
 - Anything in prod. That's never yours, even if Dylan's message seems to allow it; say so and stop.
 
 Ask with what you'd change, before → after, and how to undo it:
-`pipe need <ID> "QA wants to write to <env>: <what> (<before> → <after>); creates <new items>. Undo: <how>. Needed because <why>." --option "Go ahead" --option Skip --option "Do it differently" --from $HC_TERMINAL_ID`
+`pipe need <ID> "QA wants to write to <env>: <what, in a few words>?" --detail "- Change: <before> → <after>\n- Creates: <new items>\n- Undo: <how>\n- Why: <why>" --option "Go ahead" --option Skip --option "Do it differently" --from $HC_TERMINAL_ID`
+(The question is one short sentence Dylan reads at a glance; everything else goes in `--detail`, a line per point.)
 then wait for the answer. "Skip": test without the write and say what stayed unchecked.
 
 **Prefer tests that write nothing:**

@@ -419,18 +419,27 @@ def cmd_note(args):
 
 
 def cmd_need(args):
-    """need ID TEXT [--option A]... ask Dylan something (Needs you strip; answer comes by hsend)"""
+    """need ID TEXT [--option A]... [--detail MORE]   ask Dylan something (Needs you; the answer comes by hsend).
+                                   TEXT is the question in one short sentence; the context goes in --detail
+                                   (markdown: short lines, "- " bullets). A long TEXT is split for you."""
     o, rest = opts(args, ["from", "kind", "detail"], multi=["option"])
     if len(rest) < 2:
         die("usage: pipe need ID TEXT [--option A] [--option B] [--from TERMINAL] [--kind permission --detail WHAT]")
     i = norm_id(rest[0])
+    text, detail = " ".join(rest[1:]).strip(), (o.get("detail") or "").replace("\\n", "\n") or None
+    # Dylan reads the question at a glance: a long one keeps its first sentence as the question and the
+    # rest becomes its detail (shown under it, laid out).
+    if len(text) > 220 and not detail:
+        m = re.match(r"(.{20,200}?[.?!:])\s", text)
+        cut = m.end(1) if m else text.rfind(" ", 0, 180)
+        text, detail = text[:cut].strip(), text[cut:].strip()
     with ticket(i) as t:
-        t["needs"] = {"text": " ".join(rest[1:]), "at": now()}
+        t["needs"] = {"text": text, "at": now()}
         # A permission prompt in the bot's session: answered with a key press there, not a message.
         if o.get("kind"):
             t["needs"]["kind"] = o["kind"]
-        if o.get("detail"):
-            t["needs"]["detail"] = o["detail"][:600]
+        if detail:
+            t["needs"]["detail"] = detail[:4000]
         if o["option"]:
             t["needs"]["options"] = o["option"]
         if o.get("from"):  # the session that asked: the board answers it and opens it

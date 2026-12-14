@@ -91,6 +91,22 @@ function span(ms) {
   const h = Math.round(m / 60);
   return h < 48 ? `${h}h` : `${Math.round(h / 24)}d`;
 }
+// A bot's question for the page: one short sentence on top, the rest laid out under it. A long question
+// with no detail (asked before pipe split them) is split here the same way; the detail gets a paragraph
+// per lettered option (A), (B), per step (B1:, B2:) and per Undo / Caveat / Code path.
+function splitAsk(text, detail) {
+  text = String(text ?? "").trim();
+  let more = String(detail ?? "").replace(/\\n/g, "\n").trim();
+  if (text.length > 220 && !more) {
+    const m = /^(.{20,200}?[.?!:])\s/.exec(text);
+    const cut = m ? m[1].length : Math.max(text.lastIndexOf(" ", 180), 80);
+    more = text.slice(cut).trim();
+    text = text.slice(0, cut).trim();
+  }
+  more = more.replace(/\s+(?=\([A-Z]\)\s)/g, "\n\n").replace(/\s+(?=[A-Z]\d:\s)/g, "\n\n")
+    .replace(/\s+(?=(Undo|Caveat|Code path|Before|After|Why|Risk|Note):\s)/g, "\n\n");
+  return [text, more];
+}
 function ago(iso) {
   const m = Math.floor((Date.now() - Date.parse(iso)) / 60000);
   if (m < 1) return "now";
@@ -516,6 +532,8 @@ export class Overview {
     }
     const need = k.needs ?? {};
     const since = need.at ? ago(need.at) : null;
+    const [question, more] = ask ? [ask, need.detail ?? ""] : splitAsk(need.text, need.detail);
+    const long = more.length > 420, open = this.askOpen === need.at;
     const options = need.options ?? [];
     return v_flex().id("waiting").w_full().rounded(R.lg).border(1).border_color(O.needs + "66").bg(O.needs + "0d").overflow_hidden()
       .child(h_flex().h(40).px(14).gap(8).items_center()
@@ -524,9 +542,14 @@ export class Overview {
         .child(div().flex_1())
         .when(Boolean(since), (el) => el.child(div().text_size(T.xs).text_color(O.passive).child(since))))
       .child(v_flex().px(14).pb(14).gap(10)
-        .child(div().w_full().min_w(0).text_size(T.base).line_height(1.55).text_color(O.fg).child(ask ?? need.text ?? ""))
+        .child(div().w_full().min_w(0).text_size(T.md).font_semibold().line_height(1.4).text_color(O.fg).child(question))
         .when(Boolean(ask) && Boolean(k.note), (el) => el.child(div().text_size(T.sm).line_height(1.5).text_color(O.mutedFg).child(k.note)))
-        .when(Boolean(need.detail), (el) => el.child(div().text_size(T.sm).line_height(1.5).text_color(O.mutedFg).child(need.detail)))
+        .when(Boolean(more), (el) => el.child(v_flex().id("ask-more").w_full().min_w(0).gap(4)
+          .child(div().w_full().when(long && !open, (d) => d.max_h(132).overflow_hidden())
+            .child(TextView.markdown(`ask-${k.id}-${need.at}`, more).selectable(true).on_link_click((url) => openLink(url)).text_size(T.sm).text_color(O.mutedFg)))
+          .when(long, (d) => d.child(div().id("ask-toggle").text_size(T.sm).font_medium().text_color(O.fg).cursor_pointer().hover((s) => s.text_color(O.mutedFg))
+            .on_click((_e, cx) => { cx.stop_propagation(); this.askOpen = open ? null : need.at; cx.notify(); })
+            .child(open ? "Show less" : "Show all")))))
         .when(options.length > 0 || (Boolean(ask) && this.props.hasDiff) || Boolean(k.draft) || (!ask && !need.auto && !options.length), (el) => el.child(h_flex().gap(8).flex_wrap()
           .children(options.map((o, i) => pill(`opt-${i}`, o, () => this.answer(k, o), i === 0)))
           .when(Boolean(ask) && this.props.hasDiff && !this.props.diff, (e2) => e2.child(pill("need-review", "Show changes", () => this.panes(true, true), true)))
