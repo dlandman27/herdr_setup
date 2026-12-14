@@ -178,6 +178,10 @@ then the `blocks` relations. Check for existing matches first (don't duplicate).
 **building** — Run the build, as before:
 - **Start** each ticket in `start` (empty while paused or at the in-flight cap):
   `pipe kickoff <ID> --title "<title>" --url "<linear url>"`, then log why now.
+  **Auto-pull on** (the plan's `auto_pull` is true): `start` is empty and you don't kick anything off.
+  `pipe pull` starts the next ticket itself whenever a build slot frees up (lowest milestone, then what
+  it unblocks), logs it, and sends you a line ("Auto-pull started <ID>…"). Keep shepherding as usual;
+  `pipe pull "<name>" --dry` shows the lanes and what's up next if Dylan asks.
 - **Stuck** (same stage over 2 days): `hsend <shepherd> "Queen: <ID> has been at <stage> for
   <N> days. What's blocking it?"` (`pipe show <ID>` → `agents.shepherd`). Shepherd gone, or still
   stuck next round → `pipe need <ID> "<ID> stuck at <stage> for <N> days: <what you know>" --from $HC_TERMINAL_ID`.

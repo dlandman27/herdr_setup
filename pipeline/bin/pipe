@@ -327,7 +327,7 @@ def plan_project(project, ledger, state, cfg, stage_phase, at):
         "untracked": untracked, "unserviced": unserviced,
         "active": active, "blocked": blocked, "startable": [x["identifier"] for x in startable], "stuck": stuck,
         "next": card(startable[0]) if startable else None,
-        "start": [] if state.get("paused") else [card(x) for x in startable[:room]],
+        "start": [] if state.get("paused") or state.get("auto_pull") else [card(x) for x in startable[:room]],
         "tickets": tickets,
     }
 
@@ -374,6 +374,9 @@ def set_stage(t, stage, note=None, sync=True):
     elif stage != prev:
         t.pop("note", None)
     t.setdefault("history", []).append(entry)
+    # Left a lane (on to a stage waiting on Dylan, parked, paused, done): a slot is free, so pull.
+    if prev in LANE_OF and LANE_OF.get(stage) != LANE_OF.get(prev):
+        pull_soon()
     info = st[stage]
     # A ✋ stage is itself the ask: it shows in Needs you until the stage moves on.
     if info.get("you"):
@@ -1582,6 +1585,147 @@ def cmd_kickoff(args):
     print(json.dumps({"ticket": i, "terminal": info.get("address") or info.get("terminal") or info.get("id")}))
 
 
+# ── the pull queue ──────────────────────────────────────────────────────────
+# A project with auto-pull on starts its next ticket by itself whenever a lane has room: no queen round,
+# no click. Lanes count only tickets whose bots are working; ones waiting on Dylan, parked at
+# ready-for-prod or later, paused or blocked don't hold a slot. Order: lowest milestone first, then what
+# it unblocks (priorities()), then Linear priority, then ticket number. (docs/superpowers/specs/
+# 2026-12-14-auto-pull-queue-design.md)
+
+LANES = {
+    "build": {"starting", "scoping", "building", "testing-local", "self-review", "ci-running", "ci-failing"},
+    "qa": {"deploying-alpha", "qa-alpha", "qa-alpha-failed", "alpha-verified", "tested-awaiting-approval",
+           "awaiting-approvals", "changes-requested", "deploying-beta", "qa-beta", "qa-beta-failed", "beta-verified"},
+}
+LANE_OF = {s: lane for lane, ss in LANES.items() for s in ss}
+
+
+def lane_limits():
+    p = config().get("project", {})
+    lanes = p.get("lanes") or {}
+    return {"build": int(lanes.get("build", p.get("max_active", 2))), "qa": int(lanes.get("qa", 2))}
+
+
+def pull_plan(h, ledger=None, pr=None):
+    """What pull would do for hive `h`: lanes in use, room, and the ordered queue of startable tickets."""
+    led = {x["id"]: x for x in (all_tickets() if ledger is None else ledger)}
+    ids = {x["id"] for x in h.get("tickets") or []}
+    used = {"build": [], "qa": []}
+    # (Only tickets with a bot actually running hold a slot: one left at "starting" with no bot since
+    # last month isn't using the machine. The stalled ones show on the board as before.)
+    live = set(live_terminals())
+    for i in ids:
+        k = led.get(i) or {}
+        lane = LANE_OF.get(k.get("stage"))
+        if lane and any(bot_running(a, live) for a in (k.get("agents") or {}).values()):
+            used[lane].append(i)
+    limits = lane_limits()
+    score = {x["id"]: x["score"] for x in (priorities() if pr is None else pr)}
+    holds = set(h.get("holds") or [])
+    ms = [m["name"] for m in h.get("milestones") or []]
+    cands = [x for x in h.get("tickets") or []
+             if x.get("mine") and not x.get("done") and x["id"] not in led and x["id"] not in holds
+             and x.get("type") in ("backlog", "unstarted", "triage") and not x.get("blockedBy")]
+    cands.sort(key=lambda x: (ms.index(x["milestone"]) if x.get("milestone") in ms else len(ms), milestone_rank(x.get("milestone")),
+                              -score.get(x["id"], 0), (x.get("priority") or 5), int(x["id"].split("-")[1])))
+    return {"used": used, "limits": limits, "room": {k: max(0, limits[k] - len(v)) for k, v in used.items()},
+            "queue": [x["id"] for x in cands], "titles": {x["id"]: x.get("title") for x in cands}, "urls": {x["id"]: x.get("url") for x in cands}}
+
+
+def pull_project(name, dry=False):
+    """Start tickets into the build lane while it has room (auto-pull on, not paused). Returns what it did.
+    One pull at a time (pull.lock): two at once could start the same ticket twice."""
+    os.makedirs(ROOT, exist_ok=True)
+    with open(os.path.join(ROOT, "pull.lock"), "w") as lk:
+        fcntl.flock(lk, fcntl.LOCK_EX)
+        return _pull_project(name, dry)
+
+
+def _pull_project(name, dry=False):
+    h = read_hive(name)
+    if not h:
+        die(f"no project {name!r}")
+    plan = pull_plan(h)
+    started, why_not = [], None
+    on = bool(h.get("auto_pull")) and not h.get("paused") and h.get("phase", "building") == "building"
+    if not dry and on:
+        me = os.path.realpath(__file__)
+        for i in plan["queue"][:plan["room"]["build"]]:
+            r = subprocess.run([me, "kickoff", i, "--title", plan["titles"].get(i) or "", "--url", plan["urls"].get(i) or ""],
+                               capture_output=True, text=True, timeout=120)
+            if r.returncode != 0:
+                why_not = (r.stderr or r.stdout).strip().splitlines()[-1:] or ["kickoff failed"]
+                why_not = why_not[0]
+                break
+            started.append(i)
+            cmd_hive(["log", h["project"], f"Started {i} (a build slot was free)"])
+            q = h.get("lead")
+            if q:
+                hc("send", q, f"Auto-pull started {i}: a build slot was free. (No need to kick it off yourself.)")
+    # The board shows what's up next.
+    with locked():
+        h2 = read_hive(name) or h
+        left = [i for i in plan["queue"] if i not in started]
+        h2["queue"] = left[:8]
+        h2["lanes"] = {k: {"used": len(plan["used"][k]) + (len(started) if k == "build" else 0), "limit": plan["limits"][k]} for k in plan["limits"]}
+        write_hive(h2)
+    return {"project": h["project"], "auto_pull": on, "started": started, "why_not": why_not,
+            "lanes": {k: f"{len(plan['used'][k])}/{plan['limits'][k]}" for k in plan["limits"]}, "queue": plan["queue"][:8]}
+
+
+def pull_all(dry=False):
+    out = []
+    for h in all_hives():
+        if h.get("removed") or h.get("phase", "building") != "building":
+            continue
+        try:
+            out.append(pull_project(h["project"], dry=dry))
+        except SystemExit as e:
+            out.append({"project": h.get("project"), "error": str(e)})
+    return out
+
+
+def pull_soon():
+    """A slot may have freed: run pull for every project in the background (only if one has auto-pull on)."""
+    try:
+        if not any(h.get("auto_pull") for h in all_hives()):
+            return
+        subprocess.Popen([os.path.realpath(__file__), "pull", "--all"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+    except OSError:
+        pass
+
+
+def cmd_pull(args):
+    """pull NAME|--all [--dry] | pull NAME --on|--off | pull NAME --hold ID|--unhold ID
+    the pull queue: start the next tickets while the project's build lane has room (auto-pull on)"""
+    dry = "--dry" in args
+    o, rest = opts([a for a in args if a != "--dry"], ["hold", "unhold"])
+    flags = {a for a in rest if a in ("--on", "--off", "--all")}
+    rest = [a for a in rest if a not in flags]
+    if "--all" in flags:
+        print(json.dumps(pull_all(dry), indent=2))
+        return
+    if not rest:
+        die("usage: pipe pull NAME|--all [--dry] | pipe pull NAME --on|--off | --hold ID | --unhold ID")
+    name = " ".join(rest)
+    if flags & {"--on", "--off"} or o.get("hold") or o.get("unhold"):
+        with locked():
+            h = read_hive(name) or die(f"no project {name!r}")
+            if "--on" in flags: h["auto_pull"] = True
+            if "--off" in flags: h["auto_pull"] = False
+            holds = set(h.get("holds") or [])
+            if o.get("hold"): holds.add(norm_id(o["hold"]))
+            if o.get("unhold"): holds.discard(norm_id(o["unhold"]))
+            h["holds"] = sorted(holds)
+            write_hive(h)
+        if "--on" in flags:
+            cmd_hive(["log", h["project"], "Auto-pull on: tickets start by themselves as slots free up"])
+        elif "--off" in flags:
+            cmd_hive(["log", h["project"], "Auto-pull off"])
+    print(json.dumps(pull_project(name, dry=dry or "--off" in flags), indent=2))
+
+
 def cmd_retire(args):
     """retire ID ROLE [--keep]       end a bot (its session id is kept so it can be resumed)"""
     o, rest = opts(args, [])
@@ -1615,6 +1759,11 @@ def cmd_sweep(args):
         for i in release_gate():
             print(f"{i}: its blockers are released → ready to merge")
         save_priorities()
+        # The pull queue's backstop: any project with room starts its next ticket.
+        try:
+            pull_all()
+        except Exception as e:  # never let the queue stop the sweep
+            print(f"pipe: pull: {e}", file=sys.stderr)
         # A Herdr update can undo the chat pane's fix (patch-chat): re-apply it, quietly.
         subprocess.run([os.path.join(os.path.dirname(os.path.realpath(__file__)), "patch-chat")], capture_output=True, timeout=20)
     live = live_terminals()
@@ -2715,7 +2864,7 @@ def cmd_help(args=None):
 COMMANDS = {
     "stages": cmd_stages, "start": cmd_start, "set": cmd_set, "note": cmd_note, "need": cmd_need,
     "clear": cmd_clear, "field": cmd_field, "pr": cmd_pr, "agent": cmd_agent, "spawn": cmd_spawn,
-    "kickoff": cmd_kickoff, "retire": cmd_retire, "draft": cmd_draft, "copy": cmd_copy, "linear": cmd_linear, "sync": cmd_sync, "sweep": cmd_sweep, "pause": cmd_pause, "revive": cmd_revive, "revive-queen": cmd_revive_queen, "alive": cmd_alive, "agents": cmd_agents, "inbox": cmd_inbox, "approvals": cmd_approvals, "recheck": cmd_recheck, "fix": cmd_fix, "priority": cmd_priority, "merge": cmd_merge, "blockers": cmd_blockers, "block": cmd_block, "explain": cmd_explain, "open": cmd_open, "scout": cmd_scout, "sim": cmd_sim, "mobile-test": cmd_mobile_test, "report": cmd_report, "research": cmd_research, "track": cmd_track, "timeline": cmd_timeline, "answer": cmd_answer, "whoami": cmd_whoami, "session": cmd_session, "resume": cmd_resume, "milestone": cmd_milestone, "release-plan": cmd_release_plan, "captain": cmd_captain, "issue": cmd_issue, "project": cmd_project, "hive": cmd_hive, "config": cmd_config, "memory": cmd_memory, "queen": cmd_queen,
+    "kickoff": cmd_kickoff, "pull": cmd_pull, "retire": cmd_retire, "draft": cmd_draft, "copy": cmd_copy, "linear": cmd_linear, "sync": cmd_sync, "sweep": cmd_sweep, "pause": cmd_pause, "revive": cmd_revive, "revive-queen": cmd_revive_queen, "alive": cmd_alive, "agents": cmd_agents, "inbox": cmd_inbox, "approvals": cmd_approvals, "recheck": cmd_recheck, "fix": cmd_fix, "priority": cmd_priority, "merge": cmd_merge, "blockers": cmd_blockers, "block": cmd_block, "explain": cmd_explain, "open": cmd_open, "scout": cmd_scout, "sim": cmd_sim, "mobile-test": cmd_mobile_test, "report": cmd_report, "research": cmd_research, "track": cmd_track, "timeline": cmd_timeline, "answer": cmd_answer, "whoami": cmd_whoami, "session": cmd_session, "resume": cmd_resume, "milestone": cmd_milestone, "release-plan": cmd_release_plan, "captain": cmd_captain, "issue": cmd_issue, "project": cmd_project, "hive": cmd_hive, "config": cmd_config, "memory": cmd_memory, "queen": cmd_queen,
     "show": cmd_show, "ls": cmd_ls, "archive": cmd_archive, "repo": cmd_repo, "help": cmd_help,
 }
 
