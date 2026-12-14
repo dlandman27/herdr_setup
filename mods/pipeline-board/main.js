@@ -1613,9 +1613,10 @@ export default class PipelineBoard extends View {
     const railIcon = (key, icon, n, alert, onClick) => div().id(`nav-${key}`).size(32).relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
       // On an icon, the hover panel lists that place; on the rail between icons, the place you're on.
       // (Assistants has no list: hovering it shuts the hover panel rather than opening an empty one.)
-      .when(key === "assistants" || key === "system", (el) => el.tooltip(key === "system" ? "System" : "Assistants"))
+      // (System has no list: hovering it shuts the hover panel rather than opening an empty one.)
+      .when(key === "system", (el) => el.tooltip("System"))
       .on_hover((h, cx) => {
-        if (h && (key === "assistants" || key === "system")) { this.iconOver = null; run("layout.peek_close"); return; }
+        if (h && key === "system") { this.iconOver = null; run("layout.peek_close"); return; }
         if (h) { this.iconOver = key; if (shared("pipeline.peekPlace") !== key) setShared("pipeline.peekPlace", key); return; }
         if (this.iconOver === key) this.iconOver = null;
         this.iconT = cx.timer.after(60, () => { if (!this.iconOver && this.railOver && shared("pipeline.peekPlace") != null) setShared("pipeline.peekPlace", null); });
