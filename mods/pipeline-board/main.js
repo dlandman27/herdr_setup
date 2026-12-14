@@ -5226,14 +5226,10 @@ export default class PipelineBoard extends View {
           return [...step(ph, label, cs), ...(ph === "releasing" ? cs.map((c) => this.card(t, c)) : this.byService(t, cs, ph))];
         })
       : key === "ready" || key === "preparing" || key === "ship" ? this.byService(t, ordered, key) : grouped();
-    // A list, as Trello draws them: a rounded panel on the board's backdrop that grows with its cards.
-    // A list is as tall as its cards, up to the board's height; past that its cards scroll. A scroll
-    // area can't size to what it holds, so the cards' height is measured (colH) and the list set to it.
-    const room = Math.max(120, (this.rowH ?? 0) - 16 - 84); // the lists' row, less its padding
-    const fit = this.colH?.[key] != null ? Math.min(room, 40 + this.colH[key] + 8) : null;
+    // A list runs the board's full height (as Linear's do), however few cards it holds; past that its cards scroll.
     // Lanes in black on the board's grey, no edge or shadow; its cards a grey lighter than both.
     return v_flex().w(COLUMN_W + 16).flex_none().min_h(0).rounded(R.lg).bg(O.page)
-      .when(list.length > 0, (el) => (fit != null ? el.h(fit) : el.h_full()))
+      .h_full()
       .child(h_flex().h(40).gap(8).items_center().px(14).flex_none()
         .child(div().size(8).rounded_full().bg(color))
         .child(div().min_w(0).truncate().text_size(T.base).font_medium().text_color(O.fg).child(label))
