@@ -10,7 +10,7 @@ import * as fs from "fs/promises";
 import { threads, historyLine, relationRows, resourceRows } from "./issue-view.js";
 // The board's look (a copy of pipeline-board/look.js; tests/look-sync.test.mjs keeps them the same):
 // the ticket window draws with the board's colours and type scale, not Herdr's theme.
-import { O, T, R, JOB_COLOR, COLUMN_COLOR, N, applyMode, themeIsLight } from "./look.js";
+import { O, T, R, MONO, JOB_COLOR, COLUMN_COLOR, N, applyMode, themeIsLight } from "./look.js";
 // Tailwind's neutrals, as the board's lists and cards use them: the window on 900, chips and buttons 800.
 // A modal's entrance: drawn transparent and a little low, then (once it's on screen) faded in as it
 // rises. GPUI animates the change; shown flips one frame after the modal opens.
@@ -166,7 +166,8 @@ export class Overview {
       .children(items.map((x, i) => h_flex().id(`${title}-${i}`).gap(8).items_start()
         .child(div().flex_none().w(14).text_size(T.sm).text_color(color).child(mark))
         .child(div().flex_1().min_w(0).text_size(T.sm).line_height(1.5).text_color(t.foreground).child(x)))) : div();
-    return v_flex().id("changed").gap(12).p(16).rounded(R.lg).bg("#ffffff08")
+    const page = this.props.page;
+    return v_flex().id("changed").gap(12).p(16).rounded(R.lg).bg(page ? N[900] : "#ffffff08").when(page, (el) => el.border(1).border_color(O.cardEdge))
       .child(h_flex().gap(8).items_center()
         .when(Boolean(e?.risk?.level) && !e?.error, (el) => {
           const rc = { low: O.ready, medium: O.review, high: O.failed }[e.risk.level] ?? t.muted;
@@ -175,14 +176,15 @@ export class Overview {
         })
         .when(Boolean(e?.size) && !e?.error, (el) => el.child(div().px(7).h(18).rounded_full().flex().items_center().bg(t.hover).text_size(T.xs).text_color(t.muted).child(e.size)))
         .when(Boolean(e?.prs) && !e?.error, (el) => el
-          .child(div().font_family("JetBrains Mono").text_size(T.xs).text_color("#3fb950").child(`+${add}`))
-          .child(div().font_family("JetBrains Mono").text_size(T.xs).text_color("#f85149").child(`−${del}`)))
+          .child(div().font_family(MONO).text_size(T.xs).text_color(O.ready).child(`+${add}`))
+          .child(div().font_family(MONO).text_size(T.xs).text_color(O.failed).child(`−${del}`)))
         .child(div().flex_1())
         .when(Boolean(e?.at), (el) => el.child(div().text_size(T.xs).text_color(t.dim).child(`written ${ago(e.at)}`)))
-        .child(h_flex().id("explain-btn").gap(6).items_center().px(10).h(26).rounded_full().bg(PURPLE + "26").cursor_pointer()
-          .hover((st) => st.bg(PURPLE + "40"))
+        .child(h_flex().id("explain-btn").gap(6).items_center().px(10).h(26).rounded_full().cursor_pointer()
+          .when(!page, (el) => el.bg(PURPLE + "26").hover((st) => st.bg(PURPLE + "40")))
+          .when(page, (el) => el.border(1).border_color(O.input).hover((st) => st.bg(O.muted)))
           .on_click((_e, cx) => { cx.stop_propagation(); this.explainNow(cx, Boolean(e)); })
-          .child(div().text_size(T.sm).font_medium().text_color(PURPLE)
+          .child(div().text_size(T.sm).font_medium().text_color(page ? O.fg : PURPLE)
             .child(this.explaining ? "Reading the PRs…" : e ? "Explain again" : "Explain the PRs"))))
       .when(!e && !this.explaining, (el) => el.child(div().text_size(T.sm).text_color(t.dim)
         .child("A plain breakdown of what the PRs change, the risks and how to check it. Takes about 20 seconds.")))
@@ -193,7 +195,7 @@ export class Overview {
         .child(div().flex_1().min_w(0).text_size(T.sm).text_color(t.muted).line_height(1.5).child(e.risk.why))))
       .when((e?.changes ?? []).length > 0, (el) => el.child(v_flex().gap(6).children(e.changes.map((c, i) =>
         h_flex().id(`chg-${i}`).gap(12).items_start()
-          .child(div().w(190).flex_none().text_size(T.sm).font_medium().text_color("#5ab0ff").line_height(1.5).child(c.area))
+          .child(div().w(190).flex_none().text_size(T.sm).font_medium().text_color(page ? O.working : "#5ab0ff").line_height(1.5).child(c.area))
           .child(div().flex_1().min_w(0).text_size(T.sm).line_height(1.5).child(c.what))))))
       .child(list("RISKS", e?.risks, "!", O.review))
       .child(list("TO VERIFY", e?.verify, "✓", O.ready));
@@ -285,7 +287,7 @@ export class Overview {
   // A detail in the sidebar: its label, then the value (an icon and text, or anything), no box.
   detail(t, id, label, value, icon = null, color = null) {
     if (this.props.page) return h_flex().id(`detail-${id}`).min_h(32).gap(10).items_center().text_size(T.base).tooltip(label)
-      .child(icon ? svg(`mods/pr-review/icons/${icon}.svg`).size(15).flex_none().text_color(color ?? t.muted) : div().size(15).flex_none())
+      .child(icon ? svg(icon.includes("/") ? `mods/${icon}.svg` : `mods/pr-review/icons/${icon}.svg`).size(15).flex_none().text_color(color ?? t.muted) : div().size(15).flex_none())
       .child(typeof value === "string" ? div().flex_1().min_w(0).truncate().text_color(t.foreground).child(value) : value);
     return h_flex().id(`detail-${id}`).min_h(30).gap(10).items_center()
       .child(div().w(84).flex_none().text_size(T.sm).text_color(t.dim).child(label))
@@ -386,7 +388,7 @@ export class Overview {
     const deploys = this.repos[k?.repo]?.alpha === "action"; // alpha deploys from the branch: no alpha PR
     const ask = { "review-alpha-pr": deploys ? "Review the changes, then deploy to alpha (or ask for changes)" : "Review the alpha PR, then merge it (or ask for changes)",
       "ready-to-ship": "Final check, then Release" }[k?.stage];
-    if (k?.needs || ask) {
+    if ((k?.needs || ask) && !p.page) {
       const need = k.needs ?? {};
       sections.push(v_flex().gap(8).p(12).rounded(R.md).bg(t.blocked + "14").border(1).border_color(t.blocked + "55")
         .child(div().text_size(T.xs).font_semibold().text_color(t.blocked).child("NEEDS YOU"))
@@ -481,6 +483,57 @@ export class Overview {
     })));
 
     return sections;
+  }
+
+  // The page's top card: what's waiting on Dylan (the bot's question, its answers, a reply box), or,
+  // when nothing is, what's holding the ticket (blocked, paused, stuck). Wraps; never runs sideways.
+  waiting(t, k) {
+    if (!k) return null;
+    const st = this.stages[k.stage] ?? {};
+    const deploys = this.repos[k.repo]?.alpha === "action";
+    const ask = { "review-alpha-pr": deploys ? "Review the changes, then deploy to alpha (or ask for changes)" : "Review the alpha PR, then merge it (or ask for changes)",
+      "ready-to-ship": "Final check, then Release" }[k.stage];
+    const pill = (id, label, onClick, strong) => h_flex().id(id).flex_none().h(28).px(12).items_center().rounded_full().cursor_pointer()
+      .text_size(T.sm).font_medium()
+      .when(strong, (el) => el.bg(O.primary).text_color(O.primaryFg).hover((s) => s.opacity(0.85)))
+      .when(!strong, (el) => el.border(1).border_color(O.input).text_color(O.fg).hover((s) => s.bg(O.muted)))
+      .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); }).child(label);
+    if (!k.needs && !ask) {
+      const phase = st.phase, paused = k.stage === "paused";
+      const waits = ["approval", "beta", "ready", "preparing", "ship"].includes(phase) ? (this.blockers ?? []) : [];
+      const inStage = [...(k.history ?? [])].reverse().find((h) => h.stage === k.stage)?.at;
+      const stuck = !paused && st.stuck_hours && inStage && Date.now() - Date.parse(inStage) > st.stuck_hours * 3600000;
+      const hold = waits.length ? [`Blocked until ${waits.slice(0, 3).map((b) => `${b.id} (${b.label})`).join(", ")} release`, O.needs]
+        : paused ? [`Paused${k.note ? ` · ${k.note}` : ""}`, O.mutedFg]
+        : stuck ? [`Stuck: over ${st.stuck_hours}h in this stage`, O.failed] : null;
+      return hold ? h_flex().id("hold").gap(10).items_start().px(14).py(10).rounded(R.lg).bg(hold[1] + "14").border(1).border_color(hold[1] + "40")
+        .child(div().size(8).mt(6).flex_none().rounded_full().bg(hold[1]))
+        .child(div().flex_1().min_w(0).text_size(T.sm).line_height(1.5).text_color(O.fg).child(hold[0])) : null;
+    }
+    const need = k.needs ?? {};
+    const since = need.at ? ago(need.at) : null;
+    const options = need.options ?? [];
+    return v_flex().id("waiting").w_full().rounded(R.lg).border(1).border_color(O.needs + "66").bg(O.needs + "0d").overflow_hidden()
+      .child(h_flex().h(40).px(14).gap(8).items_center()
+        .child(div().size(8).flex_none().rounded_full().bg(O.needs))
+        .child(div().text_size(T.sm).font_semibold().text_color(O.needs).child("Waiting on you"))
+        .child(div().flex_1())
+        .when(Boolean(since), (el) => el.child(div().text_size(T.xs).text_color(O.passive).child(since))))
+      .child(v_flex().px(14).pb(14).gap(10)
+        .child(div().w_full().min_w(0).text_size(T.base).line_height(1.55).text_color(O.fg).child(ask ?? need.text ?? ""))
+        .when(Boolean(ask) && Boolean(k.note), (el) => el.child(div().text_size(T.sm).line_height(1.5).text_color(O.mutedFg).child(k.note)))
+        .when(Boolean(need.detail), (el) => el.child(div().text_size(T.sm).line_height(1.5).text_color(O.mutedFg).child(need.detail)))
+        .when(options.length > 0 || (Boolean(ask) && this.props.hasDiff) || Boolean(k.draft) || (!ask && !need.auto && !options.length), (el) => el.child(h_flex().gap(8).flex_wrap()
+          .children(options.map((o, i) => pill(`opt-${i}`, o, () => this.answer(k, o), i === 0)))
+          .when(Boolean(ask) && this.props.hasDiff && !this.props.diff, (e2) => e2.child(pill("need-review", "Show changes", () => this.panes(true, true), true)))
+          .when(Boolean(k.draft), (e2) => e2.child(pill("copy-draft", "Copy Slack draft", () => exec(`${ROOT}/bin/pipe`, ["copy", k.id])))
+            .child(pill("edit-draft", "View draft", () => { const id = openOverlay({ mod: "pipeline-board", kind: "dialog", frame: "none", width: 560, height: 420, props: { draft: { id: k.id, ...k.draft } } }); setShared("pipeline.modals", [...(shared("pipeline.modals") ?? []), id]); })))
+          .when(!ask && !need.auto && !options.length, (e2) => e2.child(pill("need-done", "Done", () => this.needDone(k), true)))))
+        .when(!ask, (el) => el.child(h_flex().gap(8).items_center()
+          .child(div().id("reply-box").flex_1().min_w(0).h(34).px(12).rounded_full().border(1).border_color(O.input).bg(N[900]).flex().items_center()
+            .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+            .child(Input.new(this.reply).w_full().text_size(T.sm)))
+          .child(pill("send-reply", "Send", () => this.sendReply(), false)))));
   }
 
   // Where the ticket is in the pipeline: each step done, current or to come, how long it took, if
@@ -652,7 +705,7 @@ export class Overview {
         .tooltip(`${k.robots[role]} · ${ROLES[role] ?? role}${up ? "" : " · not running"}`)
         .when(up, (el) => el.cursor_pointer().hover((s) => s.bg(N[800])).on_click(() => setShared("pipeline.focus", addr)))
         .child(image(mochi(k.robots[role], up ? "working" : "off")).w(22).h(22));
-    }))));
+    })), p.page ? "pipeline-board/icons/bot" : null));
     if (issue?.project) rows.push(this.detail(t, "project", "Project", issue.project.name, "project"));
     if (issue?.projectMilestone) rows.push(this.detail(t, "milestone", "Milestone", issue.projectMilestone.name, "project"));
     if (issue?.cycle) rows.push(this.detail(t, "cycle", "Cycle", `Cycle ${issue.cycle.number}`, "cycle"));
@@ -701,7 +754,12 @@ export class Overview {
     if ((this.tab ?? "overview") === "activity" && !p.page) return [activity];
     if (p.page) {
       // As a page: the description straight under the title (as Linear has it), then each section.
+      const wait = this.waiting(t, k);
+      const head = (title) => div().pt(8).text_size(T.sm).font_semibold().text_color(O.mutedFg).child(title);
       return [
+        ...(wait ? [wait] : []),
+        ...((k?.prs ?? []).length ? [v_flex().id("what-changed").gap(10).child(head("What changed")).child(this.changed(t, k))] : []),
+        ...(wait || (k?.prs ?? []).length ? [div().h(6)] : []),
         issue?.description
           ? TextView.markdown(`desc-${p.ticket}`, issue.description).selectable(true).on_link_click((url) => openLink(url)).text_size(T.base).text_color(t.foreground)
           : div().pb(8).text_color(t.dim).child(this.linearError ? `Linear: ${this.linearError}` : issue ? "No description" : "Loading from Linear…"),
@@ -712,8 +770,6 @@ export class Overview {
               .child(svg(`mods/pr-review/icons/${this.statusIcon(x.state)}.svg`).size(14).flex_none().text_color(x.state?.color ?? t.dim))
               .child(div().flex_none().text_size(T.sm).text_color(t.muted).child(x.identifier))
               .child(div().flex_1().min_w(0).truncate().child(x.title)))))] : []),
-        ...(k ? [this.pipeline(t, k)] : []),
-        ...((k?.prs ?? []).length ? [this.section(t, "what-changed", null, "What changed", null, this.changed(t, k))] : []),
         activity,
       ];
     }
