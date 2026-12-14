@@ -511,7 +511,10 @@ function emptyChats(view, cx, card, folders) {
     .child(svg("mods/pipeline-board/icons/arrow-up.svg").size(15).text_color(busy ? O.mutedFg : O.primaryFg));
   // A press anywhere on the box (not just its text rows) types into it: noted as typing (so the page's
   // own click doesn't take the keyboard back), and focused again once the click lands.
-  const compose = v_flex().id("nc-box").w_full().gap(10).p(12).rounded(R.lg).bg(NEUTRAL[800]).border(1).border_color(view.newChatFocus ? O.fg + "66" : O.cardEdge).shadow_md()
+  const compose = v_flex().id("nc-box").w_full().gap(10).p(12).rounded(R.lg).bg(NEUTRAL[800]).border(1).border_color(O.cardEdge).shadow_md().relative()
+    // The white edge while you type fades in and out (a border colour can't animate; a ring over it can).
+    .child(div().absolute().top(-1).left(-1).right(-1).bottom(-1).rounded(R.lg).border(1).border_color(O.fg + "66")
+      .opacity(view.newChatFocus ? 1 : 0).transition("opacity", { duration: 220, easing: "ease-out" }))
     .cursor_text().on_mouse_down("left", () => markTyping()).on_click(() => { try { box?.focus?.(); } catch {} })
     .child(box ? Textarea.new(box).w_full().text_size(T.base).text_color(O.fg) : div())
     .child(h_flex().gap(8).items_center().child(chip).child(div().flex_1())
