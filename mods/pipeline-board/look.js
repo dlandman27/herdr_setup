@@ -2,7 +2,7 @@
 // board already uses. docs/ui-system.md has the rules (which token for what, and where squiggles go). Surfaces and text come from shadcn; the status colors (one per pipeline
 // state) are the board's own and stay as they were. ui.js builds shadcn's components from these.
 export const O = {
-  // Linear's palette (its dark theme): near-black chrome, grey cards, indigo accent.
+  // Linear's palette (its dark theme): near-black chrome, grey cards, a white accent.
   bg: "#0f1011",          // background
   sidebar: "#08090a",     // background (graph canvas)
   page: "#08090a",        // a page's own background, under its cards (Linear: black, cards a grey above it)
@@ -18,7 +18,7 @@ export const O = {
   fg: "#f7f8f8",          // foreground
   mutedFg: "#8a8f98",     // muted-foreground
   passive: "#62666d",     // ring / disabled text
-  primary: "#5e6ad2", primaryFg: "#ffffff", // Linear's indigo
+  primary: "#f7f8f8", primaryFg: "#08090a", // the accent: white, dark text on it (monochrome, as Linear's quieter screens)
   rail: "#08090a",         // the Hive sidebar's surface
   borderStrong: "#3e3f46", // a hovered control's border
   working: "#4ea7fc", needs: "#fc7840", validating: "#f2c94c", review: "#f2994a", ready: "#4cb782", failed: "#eb5757",
@@ -87,7 +87,7 @@ const LIGHT = {
   ...DARK,
   bg: "#ffffff", sidebar: "#f9f9fa", page: "#f7f7f8", card: "#ffffff", cardHover: "#f4f5f8", cardEdge: "#0000000f", pill: "#f0f0f3",
   muted: "#ececef", popover: "#ffffff", border: "#e6e6e9", input: "#d9d9de", hover: "#00000008",
-  fg: "#1f2023", mutedFg: "#6b6f76", passive: "#9a9ca3", primary: "#5e6ad2", primaryFg: "#ffffff",
+  fg: "#1f2023", mutedFg: "#6b6f76", passive: "#9a9ca3", primary: "#1f2023", primaryFg: "#ffffff",
   rail: "#f9f9fa", borderStrong: "#c9cad0",
   working: "#3b82d6", needs: "#e5622f", validating: "#c99a12", review: "#d9771f", ready: "#2f9e6c", failed: "#d64545", violet: "#5e6ad2",
   gold: "#d99a1e", goldDeep: "#b07812",
