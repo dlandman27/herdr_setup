@@ -4165,7 +4165,8 @@ export default class PipelineBoard extends View {
     const tickets = plan.tickets ?? [];
     const STARTED = new Set(["In Progress", "Code Review", "Ready for QA", "In QA", "Ready for Production", "in Release"]);
     const scope = tickets.length, completed = tickets.filter((x) => x.done).length, started = tickets.filter((x) => !x.done && STARTED.has(x.state)).length;
-    const pct = (m) => Math.round(100 * (lms.get(m.name)?.progress ?? (m.done / Math.max(1, m.total))));
+    // (Linear's milestone progress is a percentage already, 0–100: it read 2604% when multiplied again.)
+    const pct = (m) => { const lp = lms.get(m.name)?.progress; return Math.round(Math.min(100, lp != null ? (lp > 1 ? lp : 100 * lp) : 100 * m.done / Math.max(1, m.total))); };
     const status = lp.status?.name ?? lp.state ?? (plan.phase === "done" ? "Completed" : "In Progress");
     // (Herdr's JS ignores toLocaleDateString's options: "Jan 6" / "Jan 6, 2027" are built here.)
     const fmt = (d, long) => { if (!d) return null; const x = new Date(`${d}T12:00:00`); const m = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ")[x.getMonth()]; return long ? `${m} ${x.getDate()}, ${x.getFullYear()}` : `${m} ${x.getDate()}`; };
@@ -4345,7 +4346,9 @@ export default class PipelineBoard extends View {
         .child(div().text_color(O.passive).child("→"))
         .child(editable("s-target", "target", div().id("ovs-v-target").px(4).rounded(R.sm).hover((st) => st.bg(O.hover)).text_color(lp.targetDate ? O.fg : O.passive).child(fmt(lp.targetDate, true) ?? "Target")))))
       .children((lp.teams?.nodes ?? []).slice(0, 1).map((tm) => prop("Teams", div().child(tm.name))))
-      .child(prop("Queen", queenRow)));
+      .child(prop("Queen", queenRow))
+      // The pull queue's switch (pipe pull): on, the next ticket starts by itself when a build slot frees up.
+      .when(plan.phase === "building", (el) => el.child(prop("Auto-pull", this.autoPullSwitch(name, plan)))));
     const num = (label, n, color) => v_flex().flex_1().gap(2)
       .child(h_flex().gap(6).items_center().child(div().size(8).rounded(2).bg(color)).child(div().text_size(T.sm).text_color(O.mutedFg).child(label)))
       .child(div().text_size(T.lg).font_semibold().text_color(O.fg).child(String(n)));
@@ -5230,15 +5233,22 @@ export default class PipelineBoard extends View {
     const on = Boolean(plan?.auto_pull);
     const lane = (k, l) => { const x = plan?.lanes?.[k]; return x ? `${l} ${x.used}/${x.limit}` : null; };
     return h_flex().id("q-autopull").gap(10).items_center().pt(2)
-      .child(h_flex().id("q-ap-switch").h(24).gap(8).items_center().cursor_pointer()
-        .tooltip(on ? "Tickets start by themselves as build slots free up. Click to stop." : "Start the next ticket by itself whenever a build slot frees up")
-        .on_click((_e, cx) => this.setAutoPull(name, !on, cx))
-        // A small switch: a track and a knob that slides across.
-        .child(div().relative().w(30).h(18).flex_none().rounded_full().bg(on ? O.ready : O.fg + "26")
-          .child(div().absolute().top(2).left(on ? 14 : 2).size(14).rounded_full().bg("#ffffff").shadow_sm().transition("left", { duration: 160, easing: "ease-out" })))
-        .child(div().text_size(T.sm).font_medium().text_color(O.fg).child("Auto-pull")))
+      .child(this.autoPullSwitch(name, plan, "Auto-pull"))
       .child(div().flex_1())
       .child(div().text_size(T.xs).text_color(O.passive).child([lane("build", "Building"), lane("qa", "Review & QA")].filter(Boolean).join(" · ")));
+  }
+
+  // The switch itself: a track and a knob that slides across, then its words (on/off, or `label`) and the lanes.
+  autoPullSwitch(name, plan, label = null) {
+    const on = Boolean(plan?.auto_pull);
+    const b = plan?.lanes?.build;
+    return h_flex().id(`ap-switch-${projectSlug(name)}`).h(24).gap(8).items_center().cursor_pointer()
+      .tooltip(on ? "Tickets start by themselves as build slots free up. Click to stop." : "Start the next ticket by itself whenever a build slot frees up")
+      .on_click((_e, cx) => this.setAutoPull(name, !on, cx))
+      .child(div().relative().w(30).h(18).flex_none().rounded_full().bg(on ? O.ready : O.fg + "26")
+        .child(div().absolute().top(2).left(on ? 14 : 2).size(14).rounded_full().bg("#ffffff").shadow_sm().transition("left", { duration: 160, easing: "ease-out" })))
+      .child(div().text_size(T.sm).font_medium().text_color(O.fg).child(label ?? (on ? "On" : "Off")))
+      .when(!label && Boolean(b), (el) => el.child(div().text_size(T.xs).text_color(O.passive).child(`building ${b.used}/${b.limit}`)));
   }
 
   setAutoPull(name, on, cx) {
