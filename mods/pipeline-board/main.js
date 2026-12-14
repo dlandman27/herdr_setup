@@ -216,7 +216,7 @@ const peekWidth = () => findNode(herdrLayout(), "hive")?.peek?.width ?? null;
 // Dragged narrower, the sidebar card goes to a rail of icons under COMPACT_AT, then shuts under
 // COLLAPSE_AT (the layout lets it be dragged down to 60px). Shut, a squiggle on the board's left edge
 // brings it back: click it, or drag it out to the width you want.
-const COMPACT_AT = 170, COLLAPSE_AT = 70; // the pipeline layout's Hive sidebar (nothing sits above the board now)
+const COMPACT_AT = 170, COLLAPSE_AT = 70, RAIL_MAX = 56; // the pipeline layout's Hive sidebar (nothing sits above the board now)
 export const findNode = (n, id) => (n?.id === id ? n : (n?.children ?? []).map((c) => findNode(c, id)).find(Boolean) ?? null);
 const showBoard = () => run("layout.select", { stack: STACK, child: "board" });
 // ⌘K (keys.json: pipeline-board.palette): the jump-anywhere menu over the whole window. One at a time:
@@ -1092,11 +1092,12 @@ export default class PipelineBoard extends View {
       const navCard = (id) => mouseBack(v_flex().id(id), this).relative().size_full().min_h(0).pt(8).overflow_hidden().font_family(SANS).text_size(T.base).text_color(O.fg);
       return navCard("hive-root")
         .on_size_change((size, cx) => {
-          // Rail or full nav: decided once the width settles (160 ms), so a slide open or shut doesn't
-          // flip between them on the way. (The timer is kept: GPUI cancels a dropped one.)
-          const compact = size.width < COMPACT_AT;
-          if (compact !== this.compact) this.compactT = cx.timer.after(160, (cx) => { if (this.compact !== this.wantCompact) { this.compact = this.wantCompact; cx.notify(); } });
+          // Rail or full nav: the full one as soon as it's wider than the rail, so opening slides the list
+          // out from behind the icons (the full nav keeps its width and is clipped meanwhile); the icons sit in
+          // the same spot in both, so the switch doesn't move them.
+          const compact = size.width < RAIL_MAX;
           this.wantCompact = compact;
+          if (compact !== this.compact) { this.compact = compact; cx.notify(); }
           // Herdr snaps the sidebar (layout snap) and closes it itself; this only catches a layout without snap.
           if (findNode(herdrLayout(), "hive")?.snap || size.width >= COLLAPSE_AT || this.collapsing || hiveHidden()) return;
           this.collapsing = true;
@@ -1572,7 +1573,7 @@ export default class PipelineBoard extends View {
       if (this.railPeek) setShared("pipeline.peekOpenAt", Date.now());
       else if (shared("pipeline.peekPlace") != null) setShared("pipeline.peekPlace", null);
     }
-    if (compact) return v_flex().id("nav").size_full().items_center().gap(4).pt(10)
+    if (compact) return v_flex().id("nav").w(40).flex_none().h_full().items_center().gap(4).pt(10)
       .on_mouse_up("left", (_e, cx) => endDrag(cx)).on_hover((h, cx) => { this.railOver = h; if (!h && this.navDrag) { this.navDrag = null; cx.notify(); } })
       .children(PLACES.flatMap(([key, label, icon, n, alert, onClick]) => [dropLine(key, false), (this.navIcons() && peekWidth()) ? railIcon(key, icon, n, alert, onClick) : HoverCard.new(`navm-${key}`).anchor("left_center").open_delay(120).close_delay(220)
         .trigger(div().id(`nav-${key}`).size(32).relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
@@ -1687,7 +1688,7 @@ export default class PipelineBoard extends View {
         .when(peek, (el) => el.on_mouse_up("left", (_e, cx) => { this.peekT = cx.timer.after(120, () => run("layout.peek_close")); }));
       if (props()?.part === "peek") return v_flex().id("nav").size_full().min_w(220).pt(12).text_color(O.fg).child(pane);
       // The rail (places; the focus timer and Settings at its foot), a hairline, then the list.
-      return h_flex().id("nav").size_full().min_w(220).text_color(O.fg)
+      return h_flex().id("nav").h_full().w_full().min_w(260).flex_none().text_color(O.fg)
         .child(head.child(live ?? div()).child(settingsRow))
         .child(v_flex().flex_none().h_full().py(10).child(div().flex_1().w(1).bg(O.border)))
         // (Reviews, Chats and Tickets bring their own head, whose title lines up with the first icon.)
