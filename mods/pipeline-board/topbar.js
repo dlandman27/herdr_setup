@@ -153,17 +153,18 @@ export const topbarMethods = {
       const tint = this.recentTint(e), sz = this.rcW?.[e.key] ? { w: this.rcW[e.key], h: 28 } : null, hov = !float && !held && this.rcHover === e.key;
       // The one you're on looks like the nav's selected row: its place's colour as a soft box, a still
       // wavy outline (gentler, for the smaller chip) and a coloured icon. The others just hover.
-      let chip = h_flex().id(`rc-${i}${float ? "-float" : ""}`).relative().flex_shrink(1).min_w(0).max_w(200).h(28).pl(10).pr(5).gap(7).items_center().rounded(R.md).cursor_pointer()
-        .text_size(T.sm).text_color(on || float ? O.fg : O.fg + "a6")
-        // The one you're on: a light square with a faint border, as the nav marks its place.
-        .when(on, (el) => el.bg(O.fg + "1a").border(1).border_color(O.fg + "26"))
+      let chip = h_flex().id(`rc-${i}${float ? "-float" : ""}`).relative().flex_shrink(1).min_w(0).max_w(200).h(28).pl(12).pr(5).gap(7).items_center().rounded_full().cursor_pointer()
+        .text_size(T.sm).font_medium().text_color(on || float ? O.fg : O.fg + "a6")
+        // The page's chips (ui.tabs, List / Kanban): the one you're on a lighter pill with a faint outline.
+        .when(on, (el) => el.bg(O.fg + "24").border(1).border_color(O.fg + "33").font_semibold())
+        .when(!on, (el) => el.border(1).border_color("#00000000"))
         .on_size_change((size, cx) => {
           if (float) return;
           let changed = false;
           if (!held && Math.abs(wOf(e.key) - size.width) > 0.5) { (this.rcW ??= {})[e.key] = size.width; changed = true; }
           if (changed) cx.notify();
         })
-        .when(!on && !float, (el) => el.hover((st) => st.bg(O.fg + "12").text_color(O.fg)))
+        .when(!on && !float, (el) => el.hover((st) => st.bg(O.fg + "0f").text_color(O.fg)))
         .tooltip(e.title)
         // × only on the one you point at.
         .on_hover((over, cx) => { if (float) return; if (over) this.rcHover = e.key; else if (this.rcHover === e.key) this.rcHover = null; cx.notify(); })

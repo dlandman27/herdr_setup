@@ -259,11 +259,13 @@ export const rightTabsMethods = {
       const fav = v.kind === "web" ? favicon(on && webNow()?.url ? webNow().url : v.url, this.renderCx) : null;
       // A segment of the pill: the one you're on a raised pill of its own, the rest muted until hovered.
       // (⌃n is in its tooltip.)
-      return slide(h_flex().id(`rt-${t.key}`).relative().h_full().flex_1().min_w(56).max_w(220).px(10).gap(8).items_center().rounded(R.md).cursor_pointer()
+      return slide(h_flex().id(`rt-${t.key}`).relative().h_full().flex_1().min_w(56).max_w(220).px(12).gap(8).items_center().rounded_full().cursor_pointer()
         .tooltip(i < 9 ? `${titleOfTab(v)} · ⌃${i + 1}` : titleOfTab(v))
-        // The one you're on as the nav marks its place: a light square with a faint border.
-        .when(on, (el) => el.bg(O.fg + "1a").border(1).border_color(O.fg + "26"))
-        .when(!on && !float, (el) => el.hover((h) => h.bg(O.hover)))
+        // The page's chips (ui.tabs, List / Kanban): the one you're on a lighter pill with a faint outline,
+        // the rest bare until hovered.
+        .when(on, (el) => el.bg(O.fg + "24").border(1).border_color(O.fg + "33"))
+        .when(!on, (el) => el.border(1).border_color("#00000000"))
+        .when(!on && !float, (el) => el.hover((h) => h.bg(O.fg + "0f")))
         // × on the one you're on, and on any you point at.
         .on_hover((over, cx) => { if (over) this.rtHover = t.key; else if (this.rtHover === t.key) this.rtHover = null; cx.notify(); })
         .on_size_change((size, cx) => { if (!held && Math.abs(wOf(t.key) - size.width) > 0.5) { (this.rtW ??= {})[t.key] = size.width; cx.notify(); } })
@@ -278,7 +280,7 @@ export const rightTabsMethods = {
         .on_click((_e, cx) => { if (this.rtDragJust) return; ask("select", { key: t.key }); cx.notify(); })
         .child(face ? div().size(16).flex_none().rounded_full().overflow_hidden().child(face)
           : fav ? image(fav).size(14).flex_none().rounded(R.sm) : icon(ICON[v.kind] ?? "pipeline-board/icons/chat", on ? O.fg : O.mutedFg))
-        .child(div().flex_1().min_w(0).truncate().text_size(T.sm).when(on, (el) => el.font_medium()).text_color(on ? O.fg : O.mutedFg)
+        .child(div().flex_1().min_w(0).truncate().text_size(T.sm).font_medium().when(on, (el) => el.font_semibold()).text_color(on ? O.fg : O.mutedFg)
           .child(on && v.kind === "web" && webNow()?.title ? webNow().title : titleOfTab(v)))
         .when(Boolean(t.dot), (el) => el.child(div().size(7).flex_none().rounded_full().bg(O.needs)))
         .when(!held && (on || this.rtHover === t.key), (el) => el.child(div().id(`rt-x-${t.key}`).size(18).flex_none().rounded(R.sm).flex().items_center().justify_center()
