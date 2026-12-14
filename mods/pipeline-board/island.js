@@ -103,9 +103,11 @@ export const islandMethods = {
     };
     // No box: a status line in the bar (its mark and words), a soft box only under the pointer.
     // Waiting on you reads in amber; idle, just the time, faint.
+    // Hidden while its drawer is open (the drawer beats while it's up); back once the beat goes stale or it's closing.
+    const drawerUp = this.islandDrawerUp();
     const pill = h_flex().id("isl-main").h(28).w(w).flex_none().overflow_hidden().rounded(R.md).justify_center()
       .when(Boolean(main), (el) => el.hover((st) => st.bg(O.fg + "12")))
-      .opacity(main ? 1 : 0)
+      .opacity(main && !drawerUp ? 1 : 0)
       .transition("width", { duration: 320, easing: "ease-out" }).transition("opacity", { duration: 220, easing: "ease-out" })
       .when(Boolean(main), (el) => el.cursor_pointer().px(14).gap(8).items_center()
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -170,7 +172,18 @@ export const islandMethods = {
   // The island's drawer: hangs from the header's bottom edge, the same colour as the window behind the
   // header, its top flat and its top corners curling up into the header (concave fillets), its bottom
   // round. It grows down (and out from the pill's width) when it opens and slides back up when it shuts.
+  // Whether the island's drawer is open (its copy beats while it's up), and a redraw for when it's gone.
+  islandDrawerUp() {
+    const beat = shared("pipeline.islandBeat");
+    const up = Boolean(beat) && Date.now() - beat.at < 1000 && shared("herdr.closing") !== beat.id;
+    if (up && this.renderCx) this.islHideT = this.renderCx.timer.after(1100, (cx) => cx.notify());
+    return up;
+  },
+
   islandDrawer(id, { W, fromW, h, on, content }) {
+    // While it's open the pill above hides: this copy says it's still here a few times a second (Herdr
+    // doesn't tell the top bar when a popup closes, so a stale beat means it's gone).
+    this.islBeatT ??= this.renderCx?.timer.every(400, () => setShared("pipeline.islandBeat", { at: Date.now(), id: props()?.overlay }));
     const R0 = 14, bg = SOLIDS[this.appBackdrop?.()] ?? O.page;
     const w = on ? W : fromW;
     const ease = (el, props) => props.reduce((e, p) => e.transition(p, { duration: p === "height" ? 280 : 260, easing: "ease-out" }), el);
