@@ -10,7 +10,11 @@ import * as ui from "./ui.js";
 import { DESK, HSEND } from "./home.js";
 import { markdown } from "./md.js";
 import { openLink } from "./links.js";
-import { wavyOutline, squiggled, railed, squiggleDots } from "./squiggle.js";
+import { wavyOutline, squiggled as _squiggled, railed as _railed, squiggleDots } from "./squiggle.js";
+// Linear's look: where the chats had squiggles, a plain hairline (still measured: the box's height places ↓ Latest).
+const squiggled = (el, key, sizes, _color, _opts) => el.relative().border(1).border_color(O.border)
+  .on_size_change((size, cx) => { const o = sizes[key]; if (!o || Math.abs(o.w - size.width) > 0.5 || Math.abs(o.h - size.height) > 0.5) { sizes[key] = { w: size.width, h: size.height }; cx.notify(); } });
+const railed = (el) => el.pl(10).border_l(1).border_color(O.border);
 import { navSearch, navTabs, navTop, navList, navHeading, navRow, navTitle, navMeta, navNote } from "./navlist.js";
 import { activityOf, activityRow, questionCard } from "./activity.js";
 import { blob, libFace, LIBRARY_IDS } from "./blob.js";
@@ -445,7 +449,7 @@ export function sessionsPage(view, cx, { mode = "both" } = {}) {
   const shown = all.filter((x) => !arch.has(x.id));
   const counts = { all: shown.length, bots: shown.filter((x) => botOf(x)).length, sessions: shown.filter((x) => !botOf(x)).length,
     archived: all.filter((x) => arch.has(x.id)).length };
-  const card = () => v_flex().rounded(R.box).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).shadow_sm().overflow_hidden();
+  const card = () => v_flex().rounded(R.box).bg(O.page).border(1).border_color(O.cardEdge).shadow_sm().overflow_hidden();
   const narrow = view.narrow?.();
 
   const inbox = (mode === "list" ? v_flex().id("ss-nav-list").w_full() : card().id("ss-inbox").when(!narrow, (el) => el.w(360).flex_none()).when(narrow, (el) => el.flex_1())).h_full().min_h(0)
@@ -493,7 +497,7 @@ function emptyChats(view, cx, card, folders) {
     newChat(view, cx, cwd, text);
   };
   view.newChatGo = go;
-  const accent = SQ.you;
+  const accent = O.primary;
   const picks = [...new Set([cwd, ...folders, home()])].slice(0, 9);
   const chip = h_flex().id("nc-cwd").h(28).pl(8).pr(6).gap(6).items_center().rounded_full().cursor_pointer()
     .bg(view.cwdMenu ? O.fg + "1a" : O.fg + "0d").hover((st) => st.bg(O.fg + "1a")).tooltip("Where new chats start")
@@ -504,7 +508,7 @@ function emptyChats(view, cx, card, folders) {
   const send = h_flex().id("nc-send").size(32).flex_none().rounded_full().items_center().justify_center()
     .when(!busy, (el) => el.bg(accent).cursor_pointer().hover((st) => st.opacity(0.85)).on_click((_e, cx) => go(cx)))
     .when(busy, (el) => el.bg(O.muted))
-    .child(svg("mods/pipeline-board/icons/arrow-up.svg").size(15).text_color(busy ? O.mutedFg : "#1c1917"));
+    .child(svg("mods/pipeline-board/icons/arrow-up.svg").size(15).text_color(busy ? O.mutedFg : O.primaryFg));
   // A press anywhere on the box (not just its text rows) types into it: noted as typing (so the page's
   // own click doesn't take the keyboard back), and focused again once the click lands.
   const compose = v_flex().id("nc-box").w_full().gap(10).p(12).rounded(R.lg).bg(NEUTRAL[800]).border(1).border_color(O.cardEdge).shadow_md()
@@ -773,8 +777,8 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
         .on_click(() => { const p = (view.sessions ?? []).find((x) => x.id === id.split("/")[0]); openSession(p ?? { id: id.split("/")[0], title: "Parent session" }); })
         .child("↑ Parent session"))
     : subs.some((x) => x.active) ? v_flex().id("ss-subs").flex_none().px(8).py(6).gap(4).border_b(1).border_color(O.border)
-      .child(h_flex().child(squiggled(h_flex().id("ss-subs-h").h(26).px(12).gap(8).items_center().rounded_full().cursor_pointer().bg(NAV + "14")
-        .text_size(T.sm).text_color(NAV).hover((st) => st.bg(NAV + "2b"))
+      .child(h_flex().child(squiggled(h_flex().id("ss-subs-h").h(26).px(12).gap(8).items_center().rounded_full().cursor_pointer().bg(O.hover)
+        .text_size(T.sm).text_color(O.mutedFg).hover((st) => st.bg(O.muted).text_color(O.fg))
         .on_click((_e, cx) => { view.subsOpen = !subOpen; cx.notify(); })
         .child(div().child(`🤖 ${subs.length} subagent${subs.length === 1 ? "" : "s"}`))
         .child(div().child(subOpen ? "▾" : "▸"))
@@ -793,7 +797,7 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
   const links = !isSub && view.tr?.id === id ? view.tr?.data?.links ?? [] : [];
   const linkStrip = links.length ? h_flex().id("ss-links").flex_none().px(8).py(6).border_b(1).border_color(O.border)
     .child(Popup.new("ss-links-pop", squiggled(h_flex().id("ss-links-h").h(26).px(12).gap(8).items_center().rounded_full().cursor_pointer()
-      .bg(NAV + "14").text_size(T.sm).text_color(NAV).hover((st) => st.bg(NAV + "2b"))
+      .bg(O.hover).text_size(T.sm).text_color(O.mutedFg).hover((st) => st.bg(O.muted).text_color(O.fg))
       .on_click((_e, cx) => { view.linksOpen = !view.linksOpen; cx.notify(); })
       .child(div().child(`🔗 ${links.length} link${links.length === 1 ? "" : "s"}`))
       .child(div().child(view.linksOpen ? "▾" : "▸")), "links", view.bubSz, NAV + "b3", { r: 13, amp: 1, period: 10 })).anchor("top_left")
@@ -932,14 +936,14 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
   };
   // The playful bits around the messages: squiggle chips in their own colours.
   const chip = (id, label, color, onClick, key = id) => squiggled(h_flex().id(id).h(26).px(12).gap(6).items_center().rounded_full().cursor_pointer()
-    .bg(color + "14").text_size(T.sm).text_color(color).hover((st) => st.bg(color + "2b"))
+    .bg(O.hover).text_size(T.sm).text_color(O.mutedFg).hover((st) => st.bg(O.muted).text_color(O.fg))
     .on_click((_e, cx) => { onClick(cx); cx.notify(); }).child(label), `chip-${key}`, view.bubSz, color + "b3", { r: 13, amp: 1, period: 10 });
   // (In a row, so the chip is as wide as its words rather than the message.)
   const moreBtn = (key) => h_flex().pt(6).child(chip(`tmm-${key}`, "Show more ↓", MORE, () => view.trOpen.add(key), `more-${key}`));
   view.bubSz ??= {};
   // Your messages are always ember (the live chat's squiggle too), whatever backdrop Agents wears: a
   // pale backdrop like slate made them read as white.
-  const tint = EMBER;
+  const tint = O.fg;
   const bubble = (m, i) => {
     const key = `${id}-${i}`;
     // Squiggles only on the last few (a drawn path each, every redraw: a long chat's dozens of them ran
@@ -956,8 +960,8 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
       const main = kindColor(Object.entries(tally).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "other");
       const kinds = [...new Map(calls.map((t) => [t.icon, t])).values()].slice(0, 5);
       return v_flex().id(`tm-${i}`).gap(6).items_start()
-        .child(sqz(h_flex().id(`tmt-${i}`).h(26).px(12).gap(6).items_center().rounded_full().cursor_pointer().bg(main + "0d")
-          .text_size(T.xs).font_family(MONO).text_color(main).hover((st) => st.bg(main + "2b"))
+        .child(sqz(h_flex().id(`tmt-${i}`).h(26).px(12).gap(6).items_center().rounded_full().cursor_pointer().bg(O.hover)
+          .text_size(T.xs).font_family(MONO).text_color(O.mutedFg).hover((st) => st.bg(O.muted).text_color(O.fg))
           .on_click((_e, cx) => { if (open) view.trOpen.delete(key); else view.trOpen.add(key); cx.notify(); })
           .children(kinds.map((t) => svg(`mods/${t.icon}.svg`).size(12).flex_none().text_color(t.color)))
           .child(`${calls.length} tool call${calls.length === 1 ? "" : "s"}${m.think ? ` · thought ${dur(m.think)}` : ""}`).child(open ? "▾" : "▸"),
@@ -984,7 +988,7 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
       .child(div().flex_1().h(1).bg(O.border)).child(div().flex_none().child("✻ Conversation compacted")).child(div().flex_1().h(1).bg(O.border));
     // A slash command you ran, and what it printed (they don't go to Claude, so no bubble of their own).
     if (m.kind === "command") return h_flex().id(`tm-${i}`).w_full().justify_end()
-      .child(div().id(`tmc-${i}`).px(10).py(5).rounded_full().bg(tint + "1f").border(1).border_color(tint + "8c")
+      .child(div().id(`tmc-${i}`).px(10).py(5).rounded_full().bg(isLight() ? O.cardHover : NEUTRAL[800]).border(1).border_color(O.cardEdge)
         .font_family(MONO).text_size(T.sm).text_color(O.fg).tooltip(when(m.at) ? `You · ${when(m.at)}` : "You").child(m.text));
     if (m.kind === "output") {
       const o = clip(m.text, key);
@@ -1008,7 +1012,7 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
     const msg = m.role === "user"
       // (min_w 0: a bubble narrower than its text wraps it instead of running off the panel.)
       // Yours in the app's squiggle: a soft fill in the Agents colour with a wavy outline, sized to the bubble.
-      ? h_flex().id(`tm-${i}`).w_full().min_w(0).justify_end().child(v_flex().id(`tmb-${i}`).relative().min_w(0).max_w(bubCap).flex_shrink(1).px(14).py(10).rounded(R.lg).bg(tint + "1f")
+      ? h_flex().id(`tm-${i}`).w_full().min_w(0).justify_end().child(v_flex().id(`tmb-${i}`).relative().min_w(0).max_w(bubCap).flex_shrink(1).px(14).py(10).rounded(R.lg).bg(isLight() ? O.cardHover : NEUTRAL[800]).border(1).border_color(O.cardEdge)
         // Text too long for one line gets the bubble's full width to wrap in (left to shrink on a narrow
         // window, it shrank to a letter wide and the message ran down the screen one letter a line).
         .when(longest(c.text) * 7.5 + 28 >= bubCap, (el) => el.w(bubCap))
@@ -1016,8 +1020,6 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
           const o = view.bubSz[key];
           if (!o || Math.abs(o.w - size.width) > 0.5 || Math.abs(o.h - size.height) > 0.5) { view.bubSz[key] = { w: size.width, h: size.height }; cx.notify(); }
         })
-        .when(!recent, (el) => el.border(1).border_color(tint + "59"))
-        .when(recent && Boolean(view.bubSz[key]), (el) => el.child(wavyOutline(view.bubSz[key].w, view.bubSz[key].h, tint + "d9", { r: 12, inset: 1.5, amp: 1.2, period: 12 })))
         .when(Boolean(tip), (el) => el.tooltip(`You · ${tip}`)).child(markdown(c.text, `tm-${i}-md`)).when(c.more, (el) => el.child(moreBtn(key))))
       : v_flex().id(`tm-${i}`).w_full().min_w(0).max_w(760).when(Boolean(tip), (el) => el.tooltip(`Claude · ${tip}`)).child(markdown(c.text, `tm-${i}-md`)).when(c.more, (el) => el.child(moreBtn(key)));
     if (!pics) return m.pending ? div().w_full().opacity(0.6).child(msg) : msg;
@@ -1089,10 +1091,10 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
   const canSend = !busy && !elsewhere && (typed.trim().length > 0 || pending.length > 0);
   // A plain solid button (the box around it is the squiggle): ember when there's something to send,
   // a quiet grey pill when not.
-  const sendInk = canSend ? "#1c1917" : O.mutedFg;
+  const sendInk = canSend ? O.primaryFg : O.mutedFg;
   const sendBtn = h_flex().id("ss-send").h(32).px(14).gap(6).items_center().rounded_full().flex_none()
     .text_size(T.sm).font_semibold().text_color(sendInk)
-    .when(canSend, (el) => el.bg(EMBER).cursor_pointer().hover((st) => st.bg("#fbbf24")).on_click((_e, cx) => send(cx)))
+    .when(canSend, (el) => el.bg(O.primary).cursor_pointer().hover((st) => st.opacity(0.85)).on_click((_e, cx) => send(cx)))
     .when(!canSend, (el) => el.bg(O.muted).cursor_default())
     .child(div().child(busy ? "Starting…" : "Send"))
     .child(svg("mods/pipeline-board/icons/arrow-up.svg").size(13).text_color(sendInk));
@@ -1123,7 +1125,7 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
       .when(Boolean(termBtn), (el) => el.child(termBtn))
       .when(!elsewhere, (el) => el.child(sendBtn));
   const card = v_flex().id("ss-compose-card").flex_none().rounded(R.lg)
-    .bg(NEUTRAL[900] + "f2")
+    .bg(isLight() ? NEUTRAL[900] : NEUTRAL[800]).shadow_sm()
     .key_context(matches?.length ? "HiveCmdList" : "HiveCompose")
     // Ctrl pressed and let go on its own: out of the box, back to moving around (the keys walk the
     // area it's in, which lights up). Ctrl with a key (Ctrl+A…) doesn't count.
@@ -1155,8 +1157,7 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
     cx.notify();
   };
   const composer = isSub ? null : ["up", "down", "tab", "escape"].reduce((el, k) => el.on_action(`hive_cmd_${k}`, (_e, cx) => cmdKey(k, cx)),
-    squiggled(card, "compose", view.bubSz, focused ? O.fg + "b3" : TOOLS + "66",
-      { r: 14, amp: 1, period: 16, width: 1.5 })).on_action("hive_interrupt", (_e, cx) => (runningBox ? background(cx) : interrupt(cx)));
+    squiggled(card, "compose", view.bubSz).when(Boolean(focused), (el) => el.border_color(O.primary + "99"))).on_action("hive_interrupt", (_e, cx) => (runningBox ? background(cx) : interrupt(cx)));
   // What's running (the whole command or task): Esc sends it to the background (or the button); Stop stops the turn.
   const keyBtn = (bid, keys, word, onClick) => h_flex().id(bid).h(22).px(8).gap(5).items_center().rounded(R.md).cursor_pointer()
     .bg(O.muted).text_size(T.xs).text_color(O.mutedFg).hover((st) => st.bg(O.hover).text_color(O.fg))
@@ -1173,7 +1174,7 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
     .when(!pane && !inbox, (el) => el.child(tabs(view, id)))
     // The rounded frame keeps a 6px inset the scrolling content never enters (Herdr clips to
     // rectangles, so content scrolled into the corners would square them off).
-    .child(v_flex().id("ss-tr-frame").flex_1().min_h(0).p(6).rounded(R.box).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge)
+    .child(v_flex().id("ss-tr-frame").flex_1().min_h(0).p(6).rounded(R.box).bg(O.page).border(1).border_color(O.cardEdge)
       // (In the side panel its own header names the session: no second one here.)
       .when(!pane, (el) => el.child(header))
       .when(Boolean(subStrip), (el) => el.child(subStrip))
@@ -1217,8 +1218,8 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
       // (↓ Latest floats just above the box.)
       .when((view.trUp ?? 0) > 400 && Boolean(view.trScroll), (el) => el.child(div().absolute().left(0).right(0)
         .bottom(composer ? (view.bubSz.compose?.h ?? 64) + 24 : 14).flex().justify_center()
-        .child(squiggled(h_flex().id("tr-latest").h(30).px(14).gap(6).items_center().rounded_full().cursor_pointer().bg(NEUTRAL[900])
-          .shadow_lg().text_size(T.sm).text_color(MORE).hover((st) => st.bg(NEUTRAL[800]))
+        .child(squiggled(h_flex().id("tr-latest").h(30).px(14).gap(6).items_center().rounded_full().cursor_pointer().bg(NEUTRAL[800])
+          .shadow_lg().text_size(T.sm).text_color(O.fg).hover((st) => st.bg(O.muted))
           .on_click((_e, cx) => {
             // The last direct child of the list: its messages plus the notes and button above them.
             const extra = (view.tr?.loading ? 1 : 0) + (view.tr?.error ? 1 : 0) + (all.length > shown ? 1 : 0);
