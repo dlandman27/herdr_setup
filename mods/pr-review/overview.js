@@ -222,10 +222,11 @@ export class Overview {
     const label = (text) => div().text_size(T.xs).font_semibold().text_color(O.mutedFg).child(text.toUpperCase());
     const chip = (id, kids, tip = null) => h_flex().id(id).h(22).px(8).gap(5).items_center().rounded(R.sm).border(1).border_color(O.border)
       .text_size(T.xs).text_color(O.mutedFg).when(Boolean(tip), (el) => el.tooltip(tip)).children(kids);
+    // (mark makes each row's own mark: an element can only be placed once.)
     const items = (title, list, mark) => v_flex().flex_1().min_w(0).gap(8)
       .child(label(title))
       .children((list ?? []).map((x, i) => h_flex().id(`${title}-${i}`).gap(10).items_start()
-        .child(div().pt(6).flex_none().child(mark))
+        .child(div().pt(6).flex_none().child(mark()))
         .child(div().flex_1().min_w(0).text_size(T.sm).line_height(1.55).text_color(O.fg).child(x))));
     const head = h_flex().gap(6).items_center().flex_wrap()
       .when(ok && Boolean(e.risk?.level), (el) => el.child(chip("risk-pill", [div().size(6).rounded_full().bg(riskColor),
@@ -262,8 +263,8 @@ export class Overview {
             .child(div().w(170).flex_none().text_size(T.sm).font_medium().line_height(1.5).text_color(O.fg).child(c.area))
             .child(div().flex_1().min_w(0).text_size(T.sm).line_height(1.5).text_color(O.mutedFg).child(c.what)))))))
       .when(ok && ((e.risks ?? []).length > 0 || (e.verify ?? []).length > 0), (el) => el.child(h_flex().gap(20).items_start()
-        .when((e.risks ?? []).length > 0, (r) => r.child(items("Risks", e.risks, div().size(6).rounded_full().bg(O.review))))
-        .when((e.verify ?? []).length > 0, (r) => r.child(items("To verify", e.verify, div().size(10).rounded(R.xs).border(1).border_color(O.mutedFg).mt(-2))))));
+        .when((e.risks ?? []).length > 0, (r) => r.child(items("Risks", e.risks, () => div().size(6).rounded_full().bg(O.review))))
+        .when((e.verify ?? []).length > 0, (r) => r.child(items("To verify", e.verify, () => div().size(10).rounded(R.xs).border(1).border_color(O.mutedFg).mt(-2))))));
   }
 
   fetchPrs(cx) {
