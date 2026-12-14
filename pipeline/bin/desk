@@ -435,7 +435,7 @@ def bot_sessions():
 def session_info(path):
     import time
     sid = os.path.basename(path)[:-6]
-    info = {"id": sid, "path": path, "title": None, "cwd": None, "branch": None, "first": None, "last": None, "at": None,
+    info = {"id": sid, "path": path, "title": None, "cwd": None, "branch": None, "first": None, "last": None, "said": None, "at": None,
             "active": sid in running_sessions() or time.time() - os.path.getmtime(path) < 30, "size": os.path.getsize(path),
             "addr": term_of(sid)}
     custom = None
@@ -453,8 +453,13 @@ def session_info(path):
         if not custom and d.get("type") == "custom-title": custom = d.get("customTitle")
         if not info["title"] and d.get("type") == "ai-title": info["title"] = d.get("aiTitle")
         if not info["last"] and d.get("type") == "last-prompt": info["last"] = str(d.get("lastPrompt") or "")[:200]
+        # What Claude said last (its words, not a tool call): the list's second line.
+        if not info["said"] and d.get("type") == "assistant":
+            words = [b.get("text", "") for b in ((d.get("message") or {}).get("content") or []) if isinstance(b, dict) and b.get("type") == "text"]
+            words = " ".join(" ".join(words).split())
+            if words: info["said"] = words[:200]
         if not info["at"] and d.get("timestamp"): info["at"] = d["timestamp"][:19] + "Z"
-        if (custom or info["title"]) and info["last"] and info["at"]: break
+        if (custom or info["title"]) and info["last"] and info["said"] and info["at"]: break
     info["title"] = custom or session_titles().get(sid) or info["title"]
     if sid in bot_sessions(): info["bot"] = bot_sessions()[sid]
     # Before your first message, the last "prompt" is a command a mod ran at start (/links): not yours.

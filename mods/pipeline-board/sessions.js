@@ -405,21 +405,24 @@ export function sessionsPage(view, cx, { mode = "both" } = {}) {
     // Every chat has a face (one you picked, its bot's, else a steel robot), a green dot while live;
     // clicking the face picks another.
     // The face sits in a round avatar (a soft disc behind it), the live dot on its edge.
-    const face = facePicker(view, s.id, view.sessionFace?.(s.id, 20, live) ?? blob(s.id, "working", 20));
-    return navRow(`ss-${s.id}`, { on, two: true, go: () => openSession({ ...s, title: titleFor(s) }), lead: div().relative().size(30).flex_none()
-          .child(div().size(30).rounded_full().bg(O.fg + "14").border(1).border_color(O.cardEdge).flex().items_center().justify_center().child(face))
-          .when(live, (el) => el.child(div().absolute().bottom(-1).right(-1).size(10).rounded_full().border(2).border_color(NEUTRAL[900]).bg(O.ready))) })
+    // (Sized like the other side lists' row icons, so the titles line up with Reviews' and Tickets'.)
+    const face = facePicker(view, s.id, view.sessionFace?.(s.id, 16, live) ?? blob(s.id, "working", 16));
+    return navRow(`ss-${s.id}`, { on, two: true, go: () => openSession({ ...s, title: titleFor(s) }), lead: div().relative().size(24).flex_none()
+          .child(div().size(24).rounded_full().bg(O.fg + "14").border(1).border_color(O.cardEdge).flex().items_center().justify_center().child(face))
+          .when(live, (el) => el.child(div().absolute().bottom(-1).right(-1).size(9).rounded_full().border(2).border_color(NEUTRAL[950]).bg(O.ready))) })
       .on_hover((h, cx) => { if (h ? view.chatHover !== s.id : view.chatHover === s.id) { view.chatHover = h ? s.id : null; cx.notify(); } })
       .on_click(() => openSession({ ...s, title: titleFor(s) }))
       .child(v_flex().flex_1().min_w(0).gap(1)
         .child(h_flex().gap(6).items_center().min_w(0)
           .child(navTitle(titleFor(s), { on, bright: live }))
-          .when(needIds.has(s.id), (el) => el.child(div().flex_none().px(6).h(16).rounded_full().bg(O.needs + "26").flex().items_center()
-            .text_size(10.5).font_semibold().text_color(O.needs).child("Needs you")))
-          .when(!live && !hov && !needIds.has(s.id), (el) => el.child(navMeta(ago(s.at)))))
-        .child(h_flex().gap(6).items_center().min_w(0).text_size(T.xs)
-          .child(div().flex_none().font_medium().text_color(rc).child(repo))
-          .when(Boolean(s.last), (el) => el.child(div().flex_1().min_w(0).truncate().text_color(O.mutedFg).child(oneLine(s.last))))))
+          // Waiting on you: a dot, as Reviews marks a PR that needs you.
+          .when(needIds.has(s.id), (el) => el.child(ui.dot(O.needs, 7)))
+          .when(!hov, (el) => el.child(navMeta(live ? "now" : ago(s.at)))))
+        // Under it: where it was (its repo) and what it said last (Claude's words, else your last message).
+        .child(h_flex().gap(5).items_center().min_w(0).text_size(T.xs).text_color(O.mutedFg)
+          .child(div().flex_none().font_medium().text_color(O.fg + "b3").child(repo))
+          .when(Boolean(s.said || s.last), (el) => el.child(div().flex_none().text_color(O.passive).child("·"))
+            .child(div().flex_1().min_w(0).truncate().child(oneLine(s.said || s.last))))))
       // End a chat that's open in Herdr (not a pipeline bot's): it stays in the list; Continue reopens it.
       .when(hov && !bot && inHerdr(s.id), (el) => el.child(div().id(`ssk-${s.id}`).size(26).flex_none().rounded(R.md).flex().items_center().justify_center()
         .text_color(O.mutedFg).hover((st) => st.bg(O.failed + "26").text_color(O.failed)).tooltip("End chat (Continue reopens it)")
@@ -432,10 +435,11 @@ export function sessionsPage(view, cx, { mode = "both" } = {}) {
   };
 
   // New chat: pick where it runs (your recent sessions' folders), in a Popup.
-  const newBtn = Popup.new("ss-new-pop", div().id("ss-new").size(28).flex_none().rounded_full().bg(O.fg).flex().items_center().justify_center().cursor_pointer()
-    .tooltip(view.sessBusy === "new" ? "Starting…" : "New chat").hover((st) => st.opacity(0.9))
+  // (As the other side lists' head button: borderless, lit on hover.)
+  const newBtn = Popup.new("ss-new-pop", div().id("ss-new").size(28).flex_none().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
+    .tooltip(view.sessBusy === "new" ? "Starting…" : "New chat").text_color(O.mutedFg).hover((st) => st.bg(O.hover).text_color(O.fg))
     .on_click((_e, cx) => { if (view.sessBusy !== "new") { view.newMenu = !view.newMenu; cx.notify(); } })
-    .child(div().text_size(T.lg).text_color(NEUTRAL[950]).child(view.sessBusy === "new" ? "…" : "+"))).anchor("top_right")
+    .child(div().text_size(T.lg).child(view.sessBusy === "new" ? "…" : "+"))).anchor("top_right")
     .when(Boolean(view.newMenu), (el) => el.content(v_flex().id("ss-new-menu").mt(6).w(320).p(6).gap(2)
       .rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg()
       .on_mouse_down_out((_e, cx) => { view.newMenu = false; cx.notify(); })
