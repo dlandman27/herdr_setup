@@ -1260,6 +1260,7 @@ export default class PipelineBoard extends View {
     // The bottom bar on its own (under an agent's session in the centre).
     if (props()?.part === "island") return div().id("island-root").size_full().relative().font_family(SANS).text_size(T.base).text_color(O.fg)
       .child(this.island(cards, mine.length + hiveNeeds.length, side));
+    if (props()?.islandInfo) return this.islandInfo();
     if (props()?.needsMenu) return this.walkNeedsMenu(t, mine, hiveNeeds.length ? hiveNeeds : (shared("pipeline.side")?.hiveNeeds ?? []));
     // A side panel's page: just that page, on the panel's card.
     if (props()?.part === "pane" && (this.paneW ?? 999) < 170) return v_flex().id("pane-root").relative().size_full().min_h(0).rounded(18).bg(NEUTRAL[900])

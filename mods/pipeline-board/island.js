@@ -5,9 +5,10 @@
 // "Just happened" moments from elsewhere arrive in shared "pipeline.islandEvent" = { kind, text, at }.
 
 import { div, svg } from "gpui-kit";
-import { h_flex } from "gpui-base";
-import { agents, shared, setShared } from "herdr";
-import { O, T, R, MONO, SANS } from "./look.js";
+import { h_flex, v_flex } from "gpui-base";
+import { agents, shared, setShared, openOverlay, closeOverlay, props } from "herdr";
+import { describe, category } from "./weather-sky.js";
+import { O, T, R, MONO, SANS, N } from "./look.js";
 import { activityMark } from "./activity.js";
 import { sessionNeeds, openIt } from "./needs.js";
 
@@ -96,14 +97,16 @@ export const islandMethods = {
         return sess.length === 1 && !board ? openIt(this, sess[0]) : this.openNeedsMenu();
       }
       if (kind === "working" || kind === "done") return setShared("pipeline.goScope", { scope: "agents", page: "running", at: Date.now() });
+      // Nothing going on: the pill grows into a little card with the time, the date and the weather.
+      if (kind === "idle") return this.openIslandInfo();
     };
     // No box: a status line in the bar (its mark and words), a soft box only under the pointer.
     // Waiting on you reads in amber; idle, just the time, faint.
     const pill = h_flex().id("isl-main").h(28).w(w).flex_none().overflow_hidden().rounded(R.md).justify_center()
-      .when(Boolean(main) && main.kind !== "idle", (el) => el.hover((st) => st.bg(O.fg + "12")))
+      .when(Boolean(main), (el) => el.hover((st) => st.bg(O.fg + "12")))
       .opacity(main ? 1 : 0)
       .transition("width", { duration: 320, easing: "ease-out" }).transition("opacity", { duration: 220, easing: "ease-out" })
-      .when(Boolean(main), (el) => el.when(main.kind !== "idle", (c) => c.cursor_pointer()).px(14).gap(8).items_center()
+      .when(Boolean(main), (el) => el.cursor_pointer().px(14).gap(8).items_center()
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .on_click((_e, cx) => { cx.stop_propagation(); go(main.kind); cx.notify(); })
         .when(main.kind === "idle", (c) => c.child(clockFace()))
@@ -117,5 +120,52 @@ export const islandMethods = {
       .on_click((_e, cx) => { cx.stop_propagation(); go("working"); cx.notify(); })
       .child(div().w(20).h(16).overflow_hidden().child(activityMark("delegating", O.mutedFg))) : null;
     return h_flex().id("isl").gap(6).items_center().child(pill).when(Boolean(bubble), (el) => el.child(bubble));
+  },
+
+  // The idle pill's card: opened over the island, starting at the pill's size and growing to its own (as
+  // the Needs you menu does).
+  openIslandInfo() {
+    if (this.islInfoId != null) { try { closeOverlay(this.islInfoId); } catch {} }
+    const W = 300, at = this.topW ? { x: Math.round(this.topW / 2 - W / 2), y: 9 } : undefined;
+    this.islInfoId = openOverlay({ mod: "pipeline-board", kind: "popup", frame: "none", width: W, height: 220,
+      ...(at ? { at } : {}), props: { part: "pane", islandInfo: true, fromW: Math.round((this.islW ?? 140) + 20) } });
+  },
+
+  // The card: the time big, the date under it, then the weather where you are (Settings → Weather).
+  islandInfo() {
+    const W = 300, fromW = Math.min(W, props()?.fromW ?? 160), on = Boolean(this.iiShown);
+    if (!this.iiShown && !this.iiT) this.iiT = this.renderCx?.timer.after(16, (cx) => { this.iiShown = true; cx.notify(); });
+    this.iiTick ??= this.renderCx?.timer.every(15000, (cx) => cx.notify());
+    const d = new Date(), h24 = clock24(), hr = d.getHours(), mm = String(d.getMinutes()).padStart(2, "0");
+    const time = h24 ? `${String(hr).padStart(2, "0")}:${mm}` : `${((hr + 11) % 12) + 1}:${mm}`;
+    const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+    const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    const p = shared("pipeline.weatherPlace"), w = shared("pipeline.weatherNow");
+    const fresh = p && w && w.place === p.name;
+    const now = Date.now(), day = fresh && (w.sunrise ?? []).some((r, i) => r <= now && now < (w.sunset ?? [])[i]);
+    const cat = fresh ? category(w.code) : null;
+    const icon = !day && (cat === "clear" || cat === "partly") ? "moon" : { clear: "sun", partly: "cloud", cloudy: "cloud", fog: "fog", rain: "rain", snow: "snow", storm: "storm" }[cat] ?? "cloud";
+    const content = v_flex().id("isl-info").w(W).flex_none().px(20).pt(16).pb(18).gap(14)
+      .on_size_change((size, cx) => { if (Math.abs((this.iiH ?? 0) - size.height) > 0.5) { this.iiH = size.height; cx.notify(); } })
+      .child(v_flex().gap(2).items_center()
+        .child(h_flex().items_end().gap(6)
+          .child(div().text_size(40).font_semibold().font_family(MONO).text_color(O.fg).child(time))
+          .when(!h24, (el) => el.child(div().pb(8).text_size(T.sm).text_color(O.mutedFg).child(hr < 12 ? "AM" : "PM"))))
+        .child(div().text_size(T.sm).text_color(O.mutedFg).child(`${DAYS[d.getDay()]}, ${MONTHS[d.getMonth()]} ${d.getDate()}`)))
+      .child(fresh
+        ? h_flex().gap(12).items_center().px(12).py(10).rounded(R.lg).bg(O.fg + "08")
+          .child(svg(`mods/pipeline-board/icons/${icon}.svg`).size(26).flex_none().text_color(O.fg + "cc"))
+          .child(v_flex().flex_1().min_w(0)
+            .child(div().text_size(T.md).font_medium().text_color(O.fg).child(describe(w.code)))
+            .child(div().truncate().text_size(T.xs).text_color(O.mutedFg).child(p.name)))
+          .when(w.temp != null, (el) => el.child(div().text_size(22).font_semibold().text_color(O.fg).child(`${Math.round(w.temp)}°`)))
+        : div().text_size(T.sm).text_color(O.mutedFg).child("Set your city in Settings to see the weather here."));
+    const h = on && this.iiH ? this.iiH : 30;
+    return div().id("isl-info-frame").size_full().flex().justify_center().items_start().font_family(SANS)
+      .child(div().id("isl-morph").relative().flex_none().w(on ? W : fromW).h(h).rounded(on ? 22 : 15)
+        .bg(N[900] + "f7").border(1).border_color(O.cardEdge).shadow_lg().overflow_hidden()
+        .transition("width", { duration: 260, easing: "ease-out" }).transition("height", { duration: 280, easing: "ease-out" })
+        .child(div().absolute().top(0).left(on ? 0 : Math.round((fromW - W) / 2)).transition("left", { duration: 260, easing: "ease-out" })
+          .opacity(on ? 1 : 0).transition("opacity", { duration: 200, easing: "ease-out" }).child(content)));
   },
 };
