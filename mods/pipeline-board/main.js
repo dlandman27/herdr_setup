@@ -315,6 +315,12 @@ export const LINEAR_KEYCHAIN = "herdr-linear";
 const COLUMNS = ["todo", "build", "review", "beta", "release", "shipped"];
 const COLUMN_OF = { todo: "todo", build: "build", alpha: "review", approval: "review", beta: "beta",
   ready: "release", preparing: "release", ship: "release", releasing: "release", shipped: "shipped" };
+// Each stage as Linear draws a status: a ring filling up like a pie as the ticket moves along (empty at
+// Todo, a quarter Building, half in Review & QA, three-quarters on beta, nearly full releasing, a check shipped).
+const PIE = { todo: "0", build: "25", alpha: "50", approval: "50", review: "50", beta: "75",
+  ready: "88", preparing: "88", ship: "88", releasing: "88", release: "88", shipped: "done" };
+const statusPie = (stage, size = 14, color = null) => svg(`mods/pipeline-board/icons/pie-${PIE[stage] ?? "0"}.svg`).size(size).flex_none()
+  .text_color(color ?? COLUMN_COLOR[stage] ?? O.passive);
 const COLUMN_LABEL = { todo: "Todo", build: "Building", review: "Review & QA", beta: "On beta", release: "Releasing", shipped: "Shipped" };
 // Where a Linear status puts a ticket no agent has reported on.
 const BY_LINEAR = { Done: "shipped", Backlog: "todo", "Ready for QA": "beta", "in Release": "releasing", Todo: "todo", "In Progress": "build", "Code Review": "alpha", "In QA": "beta", "Ready for Production": "ready" };
@@ -3323,7 +3329,7 @@ export default class PipelineBoard extends View {
         .children(past.map((b, i) => crewRow(b, crew.length + i, true))))))
       // How it got here.
       .when(history.length > 0, (el) => el.child(sec("ap-hist", "HISTORY", v_flex().gap(6).children(history.map((h, i) => h_flex().id(`ap-h-${i}`).gap(8).items_start()
-        .child(ui.dot(COLUMN_COLOR[st[h.stage]?.phase] ?? O.passive, 7).mt(5))
+        .child(statusPie(st[h.stage]?.phase, 12).mt(3))
         .child(v_flex().flex_1().min_w(0)
           .child(div().text_size(T.sm).font_medium().child(st[h.stage]?.label ?? h.stage))
           .when(Boolean(h.note), (b) => b.child(div().text_size(T.xs).text_color(O.mutedFg).line_height(1.4).child(h.note))))
@@ -3688,7 +3694,7 @@ export default class PipelineBoard extends View {
         .bg(color + "14").hover((st) => st.bg(color + "24"))
         .on_click((_e, cx) => { if (shut) this.listShut.delete(col); else this.listShut.add(col); cx.notify(); })
         .child(div().text_size(T.xs).text_color(O.mutedFg).w(10).child(shut ? "▸" : "▾"))
-        .child(ui.dot(color, 9))
+        .child(statusPie(col, 14, color))
         .child(div().text_size(T.base).font_semibold().child(COLUMN_LABEL[col] ?? col))
         .child(div().font_family(MONO).text_size(T.sm).text_color(O.passive).child(String(n)));
     };
@@ -3700,7 +3706,7 @@ export default class PipelineBoard extends View {
       .child(div().w(10).flex_none().child(c.you ? ui.dot(O.needs, 7) : div()))
       .child(div().w(76).flex_none().font_family(MONO).text_size(T.sm).text_color(O.mutedFg).child(c.id))
       .when(!narrow, (el) => el.child(h_flex().w(170).flex_none().gap(6).items_center().min_w(0)
-        .child(ui.dot(COLUMN_COLOR[c.phase] ?? O.passive, 7))
+        .child(statusPie(c.phase, 12))
         .child(div().min_w(0).truncate().text_size(T.sm).text_color(O.mutedFg).child(c.label ?? c.linearStatus ?? ""))
         .when(Boolean(c.since), (e2) => e2.child(div().flex_none().text_size(T.xs).text_color(O.passive).child(ago(c.since))))))
       .child(div().flex_1().min_w(0).truncate().text_size(T.base).child(c.title))
@@ -4468,7 +4474,7 @@ export default class PipelineBoard extends View {
           return h_flex().id(`rp-t-${i}-${k}`).gap(10).items_center().h(32).px(6).rounded(R.sm).cursor_pointer().hover((h) => h.bg(O.hover))
             .when(k > 0, (el) => el.border_t(1).border_color(O.border))
             .on_click(() => this.openTicket(c ?? { id: x.ticket, title: titleOf(x.ticket), phase: ph, prs: [], tracked: false }))
-            .child(ui.dot(COLUMN_COLOR[ph] ?? O.passive, 7))
+            .child(statusPie(ph, 12))
             .child(div().w(80).flex_none().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(x.ticket))
             .child(div().flex_1().min_w(0).truncate().text_size(T.base).child(titleOf(x.ticket)))
             .when(Boolean(x.service) && !this.narrow(), (el) => el.child(div().flex_none().font_family(MONO).text_size(T.xs).text_color(O.passive).child(x.service)))
@@ -5239,7 +5245,7 @@ export default class PipelineBoard extends View {
     return v_flex().w(COLUMN_W + 16).flex_none().min_h(0).rounded(R.lg).bg(O.page)
       .h_full()
       .child(h_flex().h(40).gap(8).items_center().px(14).flex_none()
-        .child(div().size(8).rounded_full().bg(color))
+        .child(statusPie(key, 14, color))
         .child(div().min_w(0).truncate().text_size(T.base).font_medium().text_color(O.fg).child(label))
         .child(div().flex_1().text_size(T.base).text_color(O.mutedFg).child(String(list.length))))
       // The cards scroll with their bar in its own strip beside them (not laid over the cards), always shown.
@@ -5352,7 +5358,7 @@ export default class PipelineBoard extends View {
       now = h_flex().gap(8).items_center().min_w(0).min_h(24).text_size(T.xs)
         .child(c.stage === "shipping" ? svg("mods/pipeline-board/siren.svg").size(14).flex_none().text_color(O.failed).spin(700)
           : who ? blob(who, blobStatus({ running: !c.botDown, waiting: false, status: c.stuck?.status, stage: c.stage }), 22)
-          : svg(`mods/pr-review/icons/${c.phase === "todo" ? "status-unstarted" : "status-started"}.svg`).size(14).flex_none().text_color(O.passive))
+          : statusPie(c.phase, 14))
         .when(Boolean(who), (el) => el.child(div().flex_none().font_semibold().text_color(O.fg).child(who)))
         .child(div().min_w(0).truncate().font_medium().text_color(doing[1]).child(`${who ? "· " : ""}${doing[0]}`))
         .when(working, (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(10).flex_none().text_color(color).spin(900)))
