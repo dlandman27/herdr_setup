@@ -557,7 +557,7 @@ export default class PipelineBoard extends View {
     this.projQ = InputState.new({ placeholder: "Search projects" });
     this.projQ.on("change", (_e, cx) => cx.notify());
     // Chats with none open: the box that starts a new chat (sessions.js).
-    this.newChatBox = wrapBox("Ask Ram anything… (Enter to start)", 2, 10, (cx) => this.newChatGo?.(cx));
+    this.newChatBox = wrapBox("Ask Ram anything… (Enter to start)", 2, 10, (cx) => this.newChatGo?.(cx), null, (on, cx) => { this.newChatFocus = on; cx.notify(); });
     cx.bind_keys(CMD_KEYS);
     this.trScroll ??= ScrollHandle.new();
     // The PRs for Reviews: the main board syncs them every couple of minutes (desk sync), then reads the list.
