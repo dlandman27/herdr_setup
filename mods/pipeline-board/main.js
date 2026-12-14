@@ -195,7 +195,12 @@ export const linkify = (text) => {
 const SIDEBAR_W = 248;
 // The Hive sidebar collapses all the way (the layout hides its block); ⌘\ or the bottom bar brings it back.
 export const hiveHidden = () => Boolean(findNode(herdrLayout(), "hive")?.hidden);
-export const toggleHive = () => run("layout.toggle", { id: "hive" });
+// The sidebar is never shut, only collapsed to its rail (48) or open (268): ⌘\ and the top bar's button switch
+// between the two (a hidden one, from before, comes back open).
+export const toggleHive = () => {
+  if (hiveHidden()) { run("layout.show", { id: "hive" }); run("layout.resize", { id: "hive", px: 268 }); return; }
+  run("layout.resize", { id: "hive", px: shared("pipeline.navWide") === false ? 268 : 48 });
+};
 // Herdr hands a key command to one copy of the board (not always the same one); a copy that hears it
 // marks it, so if a second copy hears the same press it leaves it.
 const firstToHear = (c) => {
@@ -966,7 +971,7 @@ export default class PipelineBoard extends View {
       .when(Boolean(extra), (el) => el.child(extra)));
     const h = navHist();
     const left = pill("top-left").flex_none().w(side).pl(88).pr(6)
-      .child(tool("top-nav-toggle", "panel-left", this.navShut ? "Show the sidebar (⌘\\)" : "Hide the sidebar (⌘\\)", true, () => { toggleHive(); this.navShut = !this.navShut; }))
+      .child(tool("top-nav-toggle", "panel-left", shared("pipeline.navWide") === false ? "Expand the sidebar (⌘\\)" : "Collapse the sidebar (⌘\\)", true, () => toggleHive()))
       .children([[-1, "chevron-left", "Back (⌘[)"], [1, "chevron-right", "Forward (⌘])"]].map(([step, ic, tip]) => {
         const can = Boolean(h.list[h.i + step]);
         return tool(`top-nav-${step < 0 ? "back" : "fwd"}`, ic, can ? `${tip}: ${h.list[h.i + step].title}` : tip, can, () => navGo(step));

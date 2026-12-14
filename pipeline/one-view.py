@@ -203,23 +203,22 @@ if stack is not None and not find(d, "agent"):
     print("  pipeline layout: agent view in the centre")
 
 # The Hive sidebar can be dragged nearly shut: under 140px the board collapses it (⌘\ brings it back).
-# Three states, never in between (snap: a Herdr built with the divider-hover branch): open (268px
-# and up, drag wider freely), collapsed to a rail of icons (48px, as Linear's), or closed (let go under 36px).
-SNAP = {"stops": [48, 268], "close_below": 36}
+# Two states, never in between and never shut (snap: a Herdr built with the divider-hover branch): open
+# (268px and up, drag wider freely) or collapsed to a rail of icons (48px, as Linear's).
+SNAP = {"stops": [48, 268]}
 hive = find(d, "hive")
-if hive and (hive.get("snap") != SNAP or hive.get("min") != 30):
+if hive and (hive.get("snap") != SNAP or hive.get("min") != 48 or hive.get("hidden")):
     hive["snap"] = SNAP
-    hive["min"] = 30
+    hive["min"] = 48
+    hive.pop("hidden", None)
     json.dump(d, open(p, "w"), indent=2)
-    print("  pipeline layout: sidebar snaps open / rail / closed")
-if hive and (hive.get("min") != 30 or hive.get("max") != 600):
+    print("  pipeline layout: sidebar snaps open / rail")
+if hive and hive.get("max") != 600:
     hive["max"] = 600
-    hive["min"] = 30
     json.dump(d, open(p, "w"), indent=2)
-    print("  pipeline layout: sidebar drags shut")
 
 # The left panel is the app's navigation: flat on the backdrop (no card), always the nav (never a page
-# or a chat), with its three stops: closed, the icon rail (48) and open (268).
+# or a chat), with its two stops: the icon rail (48) and open (268).
 card = find(d, "hive-card")
 if card and any(k in card for k in ("background", "border", "shadow")):
     for k in ("background", "border", "shadow"):
@@ -231,7 +230,7 @@ if card and any(k in card for k in ("background", "border", "shadow")):
         body["content"] = {"mod": "pipeline-board", "props": {"part": "sidebar"}}
     hive = find(d, "hive")
     hive["size"] = {"px": 268}
-    hive["snap"] = {"stops": [48, 268], "close_below": 36}
+    hive["snap"] = {"stops": [48, 268]}
     json.dump(d, open(p, "w"), indent=2)
     print("  pipeline layout: left panel is the nav")
 # The nav runs the full height of the window, up beside the window buttons: the title strip spans only
