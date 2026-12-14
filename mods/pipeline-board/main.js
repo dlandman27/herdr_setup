@@ -940,7 +940,7 @@ export default class PipelineBoard extends View {
     return this.zoneFocus && clicked?.track_focus ? clicked.track_focus(this.zoneFocus).on_key_down((e, cx) => this.zoneKeyDown(e, cx, area)) : clicked;
   }
 
-  // The top bar: three pills over the window's backdrop. Left: the window buttons, the nav toggle,
+  // The top bar: over the window's backdrop, the island in a pill between two unboxed sides. Left: the window buttons, the nav toggle,
   // back/forward and the tabs that fit. Middle: the dynamic island. Right: any tabs that didn't fit,
   // the weather and the right panel's button. The sides fill the width; the middle is its own
   // container, centred, as wide as the island.
@@ -956,7 +956,9 @@ export default class PipelineBoard extends View {
     const tabs = recentList(), n = tabs.length;
     let room = side - 88 - 3 * 32 - 14, half = 0;
     for (const e of tabs) { const w = this.rcWidth(e.key) + 4; if (w > room) break; room -= w; half++; }
-    const pill = (id) => h_flex().id(id).h_full().min_w(0).items_center().gap(4).transition("width", { duration: 320, easing: "ease-out" }).rounded(18).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_hidden();
+    // The sides sit straight on the window's background (as the nav does); only the island keeps a box.
+    const pill = (id, boxed = false) => h_flex().id(id).h_full().min_w(0).items_center().gap(4).transition("width", { duration: 320, easing: "ease-out" }).overflow_hidden()
+      .when(boxed, (el) => el.rounded(18).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge));
     const tool = (id, icon, tip, on, act, extra = null) => this.topItem(id, act, div().id(id).relative().size(28).flex_none().rounded(R.md).flex().items_center().justify_center()
       .when(on, (el) => el.cursor_pointer().hover((st) => st.bg(O.fg + "12")).tooltip(tip))
       .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); if (on) { act(); cx.notify(); } })
@@ -972,7 +974,7 @@ export default class PipelineBoard extends View {
       // (No "← Back" pill when a ticket or chat fills the page: ‹ beside it, ⌘[ and the page's own ‹ go back.)
       .when(half > 0, (el) => el.child(div().w(1).h(16).mx(4).flex_none().bg(O.fg + "1f"))
         .child(h_flex().id("top-tabs").flex_shrink(1).min_w(0).overflow_hidden().child(this.recentChips(0, half))));
-    const middle = pill("top-mid").flex_none().px(10).justify_center().child(this.dynIsland());
+    const middle = pill("top-mid", true).flex_none().px(10).justify_center().child(this.dynIsland());
     const docked = dockOpen(), unseen = shared("pipeline.showsUnseen") ?? 0, wx = this.weatherChip();
     const right = pill("top-right").flex_none().w(side).pl(6).pr(6)
       .when(n > half, (el) => el.child(h_flex().id("top-tabs-r").flex_shrink(1).min_w(0).overflow_hidden().child(this.recentChips(half))))
