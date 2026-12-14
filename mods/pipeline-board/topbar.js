@@ -155,14 +155,14 @@ export const topbarMethods = {
       // wavy outline (gentler, for the smaller chip) and a coloured icon. The others just hover.
       let chip = h_flex().id(`rc-${i}${float ? "-float" : ""}`).relative().flex_shrink(1).min_w(0).max_w(200).h(28).pl(10).pr(5).gap(7).items_center().rounded(R.md).cursor_pointer()
         .text_size(T.sm).text_color(on || float ? O.fg : O.fg + "a6")
-        .when(on, (el) => el.bg(tint + "1f"))
+        // The one you're on: a light square with a faint border, as the nav marks its place.
+        .when(on, (el) => el.bg(O.fg + "1a").border(1).border_color(O.fg + "26"))
         .on_size_change((size, cx) => {
           if (float) return;
           let changed = false;
           if (!held && Math.abs(wOf(e.key) - size.width) > 0.5) { (this.rcW ??= {})[e.key] = size.width; changed = true; }
           if (changed) cx.notify();
         })
-        .when(on && Boolean(sz) && !float, (el) => el.child(wavyOutline(sz.w, sz.h, tint + "d9", { r: 7, inset: 1.5, amp: 0.8, period: 8 })))
         .when(!on && !float, (el) => el.hover((st) => st.bg(O.fg + "12").text_color(O.fg)))
         .tooltip(e.title)
         // × only on the one you point at.
@@ -171,7 +171,7 @@ export const topbarMethods = {
         .on_mouse_down("left", (ev, cx) => { cx.stop_propagation(); this.rcDrag = { from, key: e.key, x0: ev.position.x, left: xs(list)[e.key] ?? 0, moving: false }; })
         .on_mouse_up("left", (_e, cx) => this.endChipDrag(cx))
         .on_click((_e, cx) => { if (this.rcDragJust || this.rcDrag?.moving) return; if (!on) reopen(e); cx.notify(); })
-        .child(this.recentFace(e) ?? svg(`mods/${e.icon}.svg`).size(14).flex_none().text_color(on ? tint : O.fg + "99"))
+        .child(this.recentFace(e) ?? svg(`mods/${e.icon}.svg`).size(14).flex_none().text_color(on ? O.fg : O.fg + "99"))
         .child(div().flex_1().min_w(0).truncate().child(e.title))
         // The tab you're on closes too (as ctrl-W: you land on the one to its left).
         .when(on && hov, (el) => el.child(div().id("rc-close").size(18).flex_none().rounded(R.sm).flex().items_center().justify_center()
