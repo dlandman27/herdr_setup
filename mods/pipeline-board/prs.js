@@ -518,10 +518,10 @@ function listPane(view, lists, tab, sel) {
     if (shut) continue;
     for (const r of list) {
       const on = r.id === sel;
-      // In a side panel (the list alone): the PR opens in the right panel, beside you, not on the page.
       const pick = () => {
-        if (view.prListFull) return setShared("pipeline.sideOp", { op: "open", side: "right", view: { kind: "pr", url: r.url, repo: r.repo, number: r.number, title: r.title }, at: Date.now() });
+        // From the sidebar's list too: the PR opens on the main page (Reviews), not in a side panel.
         setShared("pipeline.prSel", r.id); view.prTab = "overview";
+        if (view.prListFull) setShared("pipeline.goScope", { scope: "prs", at: Date.now() });
       };
       kids.push(navRow(`prr-${r.id}`, { on, lead: prIcon(r.group), go: pick })
         .on_hover((h) => { if (h) prefetchPr(view, r); })
