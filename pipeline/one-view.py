@@ -167,11 +167,13 @@ if not find(d, "titlebar"):
 # The right panel: open (380px and up) or shut (let go under 300px), no rail of faces; it slides open
 # and shut (snap: the divider-hover Herdr build).
 # Open or shut, no rail: one stop (380px and up); let go under 300px and it shuts.
+# At most 720px wide: past that a side chat's lines get too long to read.
 DOCK_SNAP = {"stops": [380], "close_below": 300}
 dock = find(d, "dock")
-if dock is not None and (dock.get("snap") != DOCK_SNAP or dock.get("min") != 30 or dock.get("slide")):
+if dock is not None and (dock.get("snap") != DOCK_SNAP or dock.get("min") != 30 or dock.get("max") != 720 or dock.get("slide")):
     dock["snap"] = DOCK_SNAP
     dock["min"] = 30
+    dock["max"] = 720
     dock.pop("slide", None)
     json.dump(d, open(p, "w"), indent=2)
     print("  pipeline layout: right panel open or shut")
