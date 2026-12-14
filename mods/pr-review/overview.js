@@ -651,7 +651,7 @@ export class Overview {
         .child(svg(`mods/pr-review/icons/${this.statusIcon(issue?.state)}.svg`).size(20).text_color(issue?.state?.color ?? t.muted));
     const tab = this.tab ?? "overview";
     const meta = [issue?.project?.name?.split(":")[0], issue?.projectMilestone?.name?.split(":")[0], where].filter(Boolean);
-    if (p.page) return [v_flex().id("head").flex_none().pt(28).pb(14)
+    if (p.page) return [v_flex().id("head").flex_none().pt(56).pb(14)
       .child(div().max_w(860).text_size(26).font_semibold().line_height(1.25).text_color(O.fg).child(issue?.title ?? k?.title ?? p.title ?? ""))];
     return [
       v_flex().id("head").flex_none().px(24).pt(20).pb(12).gap(14)
