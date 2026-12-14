@@ -175,11 +175,15 @@ export class Overview {
   explainNow(cx, fresh) {
     if (this.explaining) return;
     this.explaining = true;
+    // A clock while it reads: how long it's been at it, ticking each second (kept, or it's cancelled).
+    this.explainAt = Date.now();
+    this.explainTick = cx.timer.every(1000, (cx) => { if (this.explaining) cx.notify(); });
     cx.notify();
     cx.spawn(async (cx) => {
       const r = await exec(`${ROOT}/bin/pipe`, ["explain", this.id, ...(fresh ? ["--fresh"] : [])], { timeout: 300000 }).catch((e) => ({ code: 1, stderr: String(e) }));
       try { this.explain = JSON.parse(r.stdout); } catch { this.explain = { error: (r.stderr || "pipe explain failed").trim().split("\n")[0] }; }
       this.explaining = false;
+      this.explainTick = null;
       cx.notify();
     });
   }
@@ -194,7 +198,11 @@ export class Overview {
       .child(h_flex().gap(8).items_center()
         .child(svg("mods/workspace-chrome/spinner.svg").size(13).flex_none().text_color(O.mutedFg).spin(900))
         .child(div().text_size(T.sm).font_medium().text_color(O.mutedFg).child("Reading the PRs…"))
-        .child(div().text_size(T.sm).text_color(O.passive).child("about 20 seconds")))
+        .child(div().flex_1())
+        .child(div().font_family(MONO).text_size(T.sm).text_color(O.passive).child((() => {
+          const s = Math.max(0, Math.floor((Date.now() - (this.explainAt ?? Date.now())) / 1000));
+          return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+        })())))
       .child(v_flex().gap(9).child(bone(0, "92%")).child(bone(1, "84%")).child(bone(2, "58%")))
       .child(h_flex().gap(12)
         .child(v_flex().flex_1().gap(9).p(12).rounded(R.md).border(1).border_color(O.cardEdge).child(bone(3, "40%", 12)).child(bone(4, "86%")).child(bone(5, "70%")))
