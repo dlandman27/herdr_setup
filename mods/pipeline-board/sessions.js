@@ -471,8 +471,8 @@ export function sessionsPage(view, cx, { mode = "both" } = {}) {
 
   const convo = sel ? transcriptPage(view, cx, sel, { inbox: true })
     // No chat open: a message box in the middle that starts a new chat (in the default folder, which
-    // the chip under it changes and remembers), and the recent chats under it.
-    : emptyChats(view, cx, card, folders, shown.slice(0, 6).map(row));
+    // the chip under it changes and remembers).
+    : emptyChats(view, cx, card, folders);
 
   if (mode === "list") return inbox;
   return h_flex().flex_1().min_h(0).items_start().gap(8).px(12).py(4)
@@ -480,8 +480,8 @@ export function sessionsPage(view, cx, { mode = "both" } = {}) {
     .when(mode === "detail" || !narrow || Boolean(sel), (el) => el.child(v_flex().flex_1().min_w(0).h_full().child(convo)));
 }
 
-// Chats with none open: a greeting, the new-chat box and the recent chats, centred.
-function emptyChats(view, cx, card, folders, recent) {
+// Chats with none open: a greeting and the new-chat box, centred.
+function emptyChats(view, cx, card, folders) {
   const box = view.newChatBox;
   const cwd = shared("pipeline.chatCwd") ?? folders[0] ?? home();
   const busy = view.sessBusy === "new";
@@ -522,12 +522,9 @@ function emptyChats(view, cx, card, folders, recent) {
         .child(v_flex().gap(4).items_center().pb(8)
           .child(svg("mods/pipeline-board/icons/chat.svg").size(26).text_color(accent))
           .child(div().pt(6).text_size(T.xl + 4).font_semibold().text_color(O.fg).child("What are we working on?"))
-          .child(div().text_size(T.sm).text_color(O.mutedFg).child(view.sessError ? `Couldn't start it: ${view.sessError}` : "Start a chat, or pick up one below.")))
+          .child(div().text_size(T.sm).text_color(O.mutedFg).child(view.sessError ? `Couldn't start it: ${view.sessError}` : "Start a chat.")))
         .child(compose)
-        .when(Boolean(menu), (el) => el.child(menu))
-        .when(recent.length > 0, (el) => el.child(v_flex().gap(2).pt(18)
-          .child(div().pb(6).px(8).child(ui.label("RECENT")))
-          .children(recent))))));
+        .when(Boolean(menu), (el) => el.child(menu)))));
 }
 
 // The open sessions as tabs: All, then each open one (× closes it). The open ones can be dragged into
