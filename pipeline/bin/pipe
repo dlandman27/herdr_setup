@@ -1653,7 +1653,15 @@ def _pull_project(name, dry=False):
     on = bool(h.get("auto_pull")) and not h.get("paused") and h.get("phase", "building") == "building"
     if not dry and on:
         me = os.path.realpath(__file__)
+        # A ticket needs two bots straight away (its shepherd, then a builder): only start one when there's
+        # room for both under max_bots, or its builder hits the cap and it stalls (the queen had to park them).
+        live = set(live_terminals())
+        running = sum(1 for a in {a for t in all_tickets() for a in (t.get("agents") or {}).values()} if bot_running(a, live))
+        cap = config().get("max_bots", 12)
         for i in plan["queue"][:plan["room"]["build"]]:
+            if running + 2 > cap and not os.environ.get("PIPE_FORCE"):
+                why_not = f"waiting for bot room: {running} of {cap} bots running, a ticket needs 2"
+                break
             r = subprocess.run([me, "kickoff", i, "--title", plan["titles"].get(i) or "", "--url", plan["urls"].get(i) or ""],
                                capture_output=True, text=True, timeout=120)
             if r.returncode != 0:
@@ -1661,6 +1669,7 @@ def _pull_project(name, dry=False):
                 why_not = why_not[0]
                 break
             started.append(i)
+            running += 2
             cmd_hive(["log", h["project"], f"Started {i} (a build slot was free)"])
             q = h.get("lead")
             if q:
