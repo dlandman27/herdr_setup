@@ -373,6 +373,14 @@ const prLabel = (url) => `#${url.split("/").pop()}`;
 const CMD_KEYS = [...["up", "down", "tab", "escape"].map((k) => ({ keystroke: k, action: `hive_cmd_${k}`, context: "HiveCmdList > Input" })),
   { keystroke: "escape", action: "hive_interrupt", context: "HiveCompose > Input" }];
 
+// What's typed in a chat box outlives a reload (an update to the board): saved as you type, put back when
+// the box is made again. A sent message clears the box, and so its draft.
+function keepDraft(box, key) {
+  try { const saved = localStorage.getItem(`draft:${key}`); if (saved) box.set_value(saved); } catch {}
+  box.on("change", () => { try { const v = box.value(); if (v) localStorage.setItem(`draft:${key}`, v); else localStorage.removeItem(`draft:${key}`); } catch {} });
+  return box;
+}
+
 function wrapBox(placeholder, min = 1, max = 8, onSend = null, onPasteImage = null, onFocus = null) {
   const box = TextareaState.new({ placeholder, rows: min });
   // Focus in and out (the composer shows it's selected).
@@ -404,7 +412,7 @@ export default class PipelineBoard extends View {
     if ((props()?.part === "newtab" || props()?.part === "calendar" || props()?.part === "pr") && props()?.side === "right") this.zoneFocus = cx.focus_handle();
     // The Needs you dropdown: its own handle, taken as it opens, so ↑/↓ walk it straight away.
     if (props()?.needsMenu) this.zoneFocus = cx.focus_handle();
-    if (props()?.part === "session") { this.sessReply = wrapBox("Message this session (Enter to send)…", 1, 8, (cx) => this.sessSend?.(cx), (cx) => this.sessPaste?.(cx), (on, cx) => { this.sessFocus = on; if (on) this.zoneHere(); cx.notify(); }); this.trScroll = ScrollHandle.new(); cx.bind_keys(CMD_KEYS); }
+    if (props()?.part === "session") { this.sessReply = keepDraft(wrapBox("Message this session (Enter to send)…", 1, 8, (cx) => this.sessSend?.(cx), (cx) => this.sessPaste?.(cx), (on, cx) => { this.sessFocus = on; if (on) this.zoneHere(); cx.notify(); }), `sess:${props().session}`); this.trScroll = ScrollHandle.new(); cx.bind_keys(CMD_KEYS); }
     // A bot's side panel (beside its chat tab): its ticket, crew and history, from the ledger.
     if (props()?.agentPanel) {
       this.ap = props().agentPanel;
@@ -556,11 +564,15 @@ export default class PipelineBoard extends View {
     this.ovSearch = Object.fromEntries([["status", "Change status…"], ["priority", "Set priority…"], ["lead", "Set lead…"], ["members", "Add members…"]]
       .map(([k, ph]) => { const st = InputState.new({ placeholder: ph }); st.on("change", (_e, cx) => cx.notify()); return [k, st]; }));
     this.sessReply = wrapBox("Message this session (Enter to send)…", 1, 8, (cx) => this.sessSend?.(cx), (cx) => this.sessPaste?.(cx), (on, cx) => { this.sessFocus = on; if (on) this.zoneHere(); cx.notify(); });
+    // (The centre's chat box keeps its draft; the side panel's chats keep theirs, per chat, above.)
+    if (props()?.part === "main") keepDraft(this.sessReply, "main");
+    else if (props()?.part === "session") keepDraft(this.sessReply, `sess:${props().session}`);
     // The nav's Projects list: its search (the head's search icon opens it).
     this.projQ = InputState.new({ placeholder: "Search projects" });
     this.projQ.on("change", (_e, cx) => cx.notify());
     // Chats with none open: the box that starts a new chat (sessions.js).
     this.newChatBox = wrapBox("Ask Ram anything… (Enter to start)", 2, 10, (cx) => this.newChatGo?.(cx), null, (on, cx) => { this.newChatFocus = on; cx.notify(); });
+    if (props()?.part === "main") keepDraft(this.newChatBox, "newchat");
     cx.bind_keys(CMD_KEYS);
     this.trScroll ??= ScrollHandle.new();
     // The PRs for Reviews: the main board syncs them every couple of minutes (desk sync), then reads the list.
