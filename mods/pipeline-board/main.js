@@ -380,9 +380,18 @@ const CMD_KEYS = [...["up", "down", "tab", "escape"].map((k) => ({ keystroke: k,
 
 // What's typed in a chat box outlives a reload (an update to the board): saved as you type, put back when
 // the box is made again. A sent message clears the box, and so its draft.
+// A box's saved draft, gone: a send that clears the box by hand (the Send button) calls this.
+const DRAFT_KEY = new WeakMap();
+export function dropDraft(box) { const k = box && DRAFT_KEY.get(box); if (k) { try { localStorage.removeItem(`draft:${k}`); } catch {} } }
 function keepDraft(box, key) {
-  try { const saved = localStorage.getItem(`draft:${key}`); if (saved) box.set_value(saved); } catch {}
-  box.on("change", () => { try { const v = box.value(); if (v) localStorage.setItem(`draft:${key}`, v); else localStorage.removeItem(`draft:${key}`); } catch {} });
+  DRAFT_KEY.set(box, key);
+  const save = () => { try { const v = String(box.value() ?? "").trimEnd(); if (v.trim()) localStorage.setItem(`draft:${key}`, v); else localStorage.removeItem(`draft:${key}`); } catch {} };
+  try { const saved = String(localStorage.getItem(`draft:${key}`) ?? "").trimEnd(); if (saved.trim()) box.set_value(saved); else localStorage.removeItem(`draft:${key}`); } catch {}
+  // (Saved trimmed: Enter's line break was kept and came back as a blank line.)
+  box.on("change", save);
+  // Sent: the box was cleared by set_value, which fires no change, so the sent text stayed saved and came
+  // back after a reload. (This runs after the box's own submit, which sends and clears it.)
+  box.on("submit", () => { try { if (!String(box.value() ?? "").trim()) localStorage.removeItem(`draft:${key}`); else save(); } catch {} });
   return box;
 }
 

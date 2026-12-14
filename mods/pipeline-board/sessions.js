@@ -19,7 +19,8 @@ import { navSearch, navTabs, navTop, navList, navHeading, navRow, navTitle, navM
 import { activityOf, activityRow, questionCard } from "./activity.js";
 import { blob, libFace, LIBRARY_IDS } from "./blob.js";
 import { markTyping } from "./remote.js";
-import { favicon } from "./righttabs.js"; // (a cycle, but only used while drawing)
+import { favicon } from "./righttabs.js";
+import { dropDraft } from "./main.js"; // (a cycle, but only used on a send) // (a cycle, but only used while drawing)
 // hc by its full path: Herdr can start without the shell's PATH (~/.local/bin isn't on it).
 const HC = `${home()}/.local/bin/hc`;
 
@@ -495,6 +496,7 @@ function emptyChats(view, cx, card, folders) {
     if (busy) return;
     const text = (box?.value() ?? "").trim();
     box?.set_value("");
+    dropDraft(box);
     newChat(view, cx, cwd, text);
   };
   view.newChatGo = go;
@@ -1047,7 +1049,7 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
     const m = view.cmdHide ? null : commandMatches(view, s.cwd, text);
     if (m?.length && !m.some((c) => c.name === text)) { complete(m[Math.min(view.cmdSel ?? 0, m.length - 1)]); cx.notify(); return; }
     if ((!text && !pending.length) || elsewhere) return;
-    view.sessReply.set_value?.("");
+    view.sessReply.set_value?.(""); dropDraft(view.sessReply);
     view.sessImages = [];
     (view.sentPending[id] ??= []).push({ text, images: pending.map((p) => p.rel), sentAt: Date.now() });
     view.trUp = 0;
