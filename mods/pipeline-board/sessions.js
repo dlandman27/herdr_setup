@@ -1168,8 +1168,9 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
       .child(h_flex().gap(6).child(keyBtn("ss-bg", "Esc", "Background", background)).child(keyBtn("ss-stop", "■", "Stop", interrupt)))
     : null;
   // A wide window keeps the conversation (and its box) in a centred column at most CHAT_W wide.
-  const CHAT_W = 960;
-  const side = pane ? 10 : Math.max(10, Math.floor(((view.trW ?? 0) - CHAT_W) / 2));
+  // In a side panel it's at most 720 wide, centred, however wide the panel is dragged.
+  const CHAT_W = pane ? 720 : 960;
+  const side = Math.max(10, Math.floor(((view.trW ?? 0) - CHAT_W) / 2));
   return v_flex().flex_1().min_h(0).when(!pane && !inbox, (el) => el.px(view.narrow?.() ? 12 : 20).pt(8).pb(16)).when(pane, (el) => el.p(8)).gap(12)
     .when(!pane && !inbox, (el) => el.child(tabs(view, id)))
     // The rounded frame keeps a 6px inset the scrolling content never enters (Herdr clips to
