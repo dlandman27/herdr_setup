@@ -2,25 +2,27 @@
 // board already uses. docs/ui-system.md has the rules (which token for what, and where squiggles go). Surfaces and text come from shadcn; the status colors (one per pipeline
 // state) are the board's own and stay as they were. ui.js builds shadcn's components from these.
 export const O = {
-  bg: "#0a0a0a",          // background
-  sidebar: "#0a0a0a",     // background (graph canvas)
-  card: "#141518",        // card (Coucou's)
-  cardHover: "#1a1c20",   // card, hovered
-  cardEdge: "#ffffff0a",  // a card's hairline edge (Coucou: white 3.5%)
-  pill: "#1d1f23",        // a selected tab / chip capsule (Coucou's)
-  muted: "#262626",       // muted / secondary / accent
-  popover: "#171717",     // popover
-  border: "#ffffff1a",    // border (white 10%)
-  input: "#ffffff26",     // input (white 15%)
-  hover: "#ffffff0f",     // accent wash for hovered rows
-  fg: "#f5f6f8",          // foreground (Coucou's)
-  mutedFg: "#8e939c",     // muted-foreground (Coucou's)
-  passive: "#737373",     // ring / disabled text
-  primary: "#e5e5e5", primaryFg: "#171717",
-  rail: "#0f0f0f",         // the Hive sidebar's surface
-  borderStrong: "#ffffff40", // a hovered control's border
-  working: "#60a5fa", needs: "#f06445", validating: "#facc15", review: "#f59e0b", ready: "#4ade80", failed: "#ff6467",
-  violet: "#a78bfa",
+  // Linear's palette (its dark theme): near-black chrome, grey cards, indigo accent.
+  bg: "#0f1011",          // background
+  sidebar: "#08090a",     // background (graph canvas)
+  page: "#08090a",        // a page's own background, under its cards (Linear: black, cards a grey above it)
+  card: "#141516",        // card
+  cardHover: "#1c1d1f",   // card, hovered
+  cardEdge: "#ffffff0d",  // a card's hairline edge
+  pill: "#1c1d1f",        // a selected tab / chip capsule
+  muted: "#23252a",       // muted / secondary / accent
+  popover: "#1c1d1f",     // popover
+  border: "#23252a",      // border
+  input: "#34343a",       // input
+  hover: "#ffffff0a",     // accent wash for hovered rows
+  fg: "#f7f8f8",          // foreground
+  mutedFg: "#8a8f98",     // muted-foreground
+  passive: "#62666d",     // ring / disabled text
+  primary: "#5e6ad2", primaryFg: "#ffffff", // Linear's indigo
+  rail: "#08090a",         // the Hive sidebar's surface
+  borderStrong: "#3e3f46", // a hovered control's border
+  working: "#4ea7fc", needs: "#fc7840", validating: "#f2c94c", review: "#f2994a", ready: "#4cb782", failed: "#eb5757",
+  violet: "#5e6ad2",
   // The hive's gold: queens, the queen button, project progress.
   gold: "#f2b33d", goldHover: "#f7c562", goldFg: "#1a1206", goldMutedFg: "#4a3510", goldSoft: "#fff3d6", goldDeep: "#c98a1b",
 };
@@ -68,7 +70,7 @@ export function statusColor(c) {
 // O, N and COLUMN_COLOR are filled in place, so everything that reads them at draw time follows.
 // `ink` is text drawn straight on a page's backdrop: white in both modes (the backdrops don't change). Herdr's theme says which: its background is light or dark (it follows macOS when the
 // appearance setting is System).
-export const N = { 950: "#0a0a0a", 900: "#171717", 800: "#262626", 700: "#404040" };
+export const N = { 950: "#08090a", 900: "#141516", 800: "#23252a", 700: "#34343a" };
 
 // The squiggle palette (docs/ui-system.md, Squiggles): what each wavy colour means. Brighter on dark,
 // deeper on light so they read on white cards. applyMode swaps them with the rest.
@@ -83,17 +85,17 @@ const DARK = { ...O, ink: "#ffffff" };
 const DARK_N = { ...N };
 const LIGHT = {
   ...DARK,
-  bg: "#ffffff", sidebar: "#fafafa", card: "#ffffff", cardHover: "#f4f4f5", cardEdge: "#00000012", pill: "#f4f4f5",
-  muted: "#ececee", popover: "#ffffff", border: "#0000001a", input: "#00000026", hover: "#0000000a",
-  fg: "#18181b", mutedFg: "#52525b", passive: "#8a8a92", primary: "#18181b", primaryFg: "#fafafa",
-  rail: "#f7f7f8", borderStrong: "#00000040",
-  working: "#2563eb", needs: "#e5533c", validating: "#b98a00", review: "#d97706", ready: "#16a34a", failed: "#dc2626", violet: "#7c3aed",
+  bg: "#ffffff", sidebar: "#f9f9fa", page: "#f7f7f8", card: "#ffffff", cardHover: "#f4f5f8", cardEdge: "#0000000f", pill: "#f0f0f3",
+  muted: "#ececef", popover: "#ffffff", border: "#e6e6e9", input: "#d9d9de", hover: "#00000008",
+  fg: "#1f2023", mutedFg: "#6b6f76", passive: "#9a9ca3", primary: "#5e6ad2", primaryFg: "#ffffff",
+  rail: "#f9f9fa", borderStrong: "#c9cad0",
+  working: "#3b82d6", needs: "#e5622f", validating: "#c99a12", review: "#d9771f", ready: "#2f9e6c", failed: "#d64545", violet: "#5e6ad2",
   gold: "#d99a1e", goldDeep: "#b07812",
   // Backdrops keep their colours in light mode (only cards and panels go light), so text straight on
   // the backdrop stays white.
   ink: "#ffffff",
 };
-const LIGHT_N = { 950: "#ffffff", 900: "#ffffff", 800: "#f1f1f3", 700: "#e2e2e6" };
+const LIGHT_N = { 950: "#ffffff", 900: "#ffffff", 800: "#f0f0f3", 700: "#e4e4e8" };
 let lightNow = null;
 
 const hexLum = (hex) => {

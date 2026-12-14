@@ -2663,7 +2663,7 @@ export default class PipelineBoard extends View {
     }
     const ready = this.ticketEntFor === to.at && this.ticketEnt;
     return v_flex().flex_1().min_h(0).px(12).pt(4).pb(12)
-      .child(v_flex().id("ticket-page").flex_1().min_h(0).rounded(R.box).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_hidden()
+      .child(v_flex().id("ticket-page").flex_1().min_h(0).rounded(R.box).bg(O.page).border(1).border_color(O.cardEdge).overflow_hidden()
         .child(div().flex_none().h(44).border_b(1).border_color(O.border)
           .child(this.ticketBar({ ...to.ticket, hasSession: to.overview?.hasSession, hasDiff: to.overview?.hasDiff }, true)))
         .child(ready ? div().flex_1().min_h(0).child(this.ticketEnt.render(theme()))
