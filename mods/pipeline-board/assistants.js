@@ -3,7 +3,8 @@
 import { div, image, svg } from "gpui-kit";
 import { JOB_COLOR, MONO, N as NEUTRAL, O, R, T } from "./look.js";
 import { h_flex, v_flex } from "gpui-base";
-import { exec, home, notify, setShared, terminals } from "herdr";
+import { exec, home, notify, setShared, shared, terminals } from "herdr";
+import { navRow, navTitle, navMeta, navList, navNote } from "./navlist.js";
 import * as fs from "fs/promises";
 import * as ui from "./ui.js";
 import { blob } from "./blob.js";
@@ -162,7 +163,34 @@ export const assistantsMethods = {
   },
 
   // The Assistants page: each work bot as its character; a click opens its page.
+  // The Assistants side list (the nav beside the icons): its title, then each assistant with its face; a
+  // pick opens it on the page (pipeline.asPick, which the page's copy takes up).
+  assistantsNav() {
+    if (!this.asList && !this.asListT && this.renderCx) this.asListT = this.renderCx.timer.after(0, (cx) => cx.spawn(async (cx) => {
+      try { this.asList = JSON.parse(await fs.readFile(`${ROOT}/assistants.json`, "utf8")).assistants ?? []; } catch { this.asList = []; }
+      cx.notify();
+    }));
+    const list = this.asList ?? [];
+    const cur = shared("pipeline.asPick")?.name ?? null;
+    const when = (a) => { const s = a.schedule ?? {}; return s.after ? `Weekdays ${s.after}` : ""; };
+    return v_flex().id("as-nav").size_full().min_h(0)
+      .child(h_flex().flex_none().h(32).mx(10).mt(10).mb(4).pl(4).items_center().text_size(T.lg).font_semibold().text_color(O.fg).child("Assistants"))
+      .child(navList("as-list")
+        .when(!this.asList, (el) => el.child(navNote("Reading your assistants…")))
+        .when(Boolean(this.asList) && !list.length, (el) => el.child(navNote("No assistants yet.")))
+        .children(list.map((a) => {
+          const on = cur === a.name;
+          const pick = () => setShared("pipeline.asPick", { name: a.name, at: Date.now() });
+          return navRow(`asn-${a.name}`, { on, lead: this.asFace(a, 18), go: pick })
+            .on_click((_e, cx) => { pick(); setShared("pipeline.goScope", { scope: "all", page: "assistants", at: Date.now() }); cx.notify(); })
+            .child(navTitle(asName(a), { on })).child(navMeta(when(a)));
+        })));
+  },
+
   assistantsView() {
+    // Picked in the side list: open it here.
+    const pick = shared("pipeline.asPick");
+    if (pick && pick.at !== this.asPickAt) { this.asPickAt = pick.at; this.asOpen = pick.name; }
     const list = this.assistants ?? [];
     const open = list.find((a) => a.name === this.asOpen) ?? null;
     const tint = JOB_COLOR.assistant;
