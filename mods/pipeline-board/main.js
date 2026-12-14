@@ -5238,7 +5238,7 @@ export default class PipelineBoard extends View {
       .when(list.length > 0, (el) => el.child(h_flex().flex_1().min_h(0).w_full().pb(8)
         .child(v_flex().id(`col-${key}`).flex_1().min_w(0).h_full().pl(8).overflow_y_scroll()
           .child(v_flex().id(`colc-${key}`).w_full().flex_none().gap(8).children(body)))
-        .child(div().relative().w(10).h_full().flex_none().child(Scrollbar.vertical(`col-${key}`).mode("always").absolute().inset_0()))))
+        .child(div().relative().w(10).h_full().flex_none().child(Scrollbar.vertical(`col-${key}`).mode("always").viewport_from_layout().absolute().inset_0()))))
       .when(!list.length, (el) => el.child(div().px(8).pb(8).child(this.wavyEmpty(`col-${key}`, div().text_size(T.sm).text_color(O.passive).child("Nothing here"), COLUMN_W, 56))));
   }
 
