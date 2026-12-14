@@ -5460,20 +5460,28 @@ export default class PipelineBoard extends View {
     const linearOff = c.tracked && c.linearStatus && BY_LINEAR[c.linearStatus] && BY_LINEAR[c.linearStatus] !== c.phase ? c.linearStatus : null;
     const sz = c.you ? this.cardSz?.[c.id] : null;
 
-    // Top: ID · milestone, then a badge only when it matters.
-    const top = h_flex().gap(6).items_center().min_w(0).h(18).text_size(T.sm).text_color(O.mutedFg)
-      .child(div().flex_none().child(c.id))
-      .when(Boolean(c.milestone), (el) => el.child(div().min_w(0).truncate().child(`· ${milestoneShort(c.milestone)}`)))
-      .child(div().flex_1())
-      .when(c.phase === "todo" && this.queuePos(c.id) > 0, (el) => el.child(h_flex().id(`qp-${c.id}`).flex_none().px(6).h(18).items_center().rounded_full()
-        .border(1).border_color(O.border).font_family(SANS).font_medium().text_color(O.mutedFg)
-        .tooltip("Auto-pull starts this when a build slot frees up").child(`Next ${this.queuePos(c.id)}`)))
-      .when(c.stage === "paused", (el) => el.child(h_flex().flex_none().px(6).h(18).items_center().rounded_full().bg(O.validating + "24")
-        .font_family(SANS).font_semibold().text_color(O.validating).child("Paused")))
-      .when(unblocks > 0, (el) => el.child(h_flex().id(`unb-${c.id}`).flex_none().px(6).h(18).gap(3).items_center().rounded_full()
-        .bg(O.review + "24").font_family(SANS).font_semibold().text_color(O.review)
-        .tooltip(`On the critical path: ${this.prio[c.id].unblocks_ids.join(", ")} wait${unblocks === 1 ? "s" : ""} on it. Release it first.`)
-        .child("⚡").child(`Unblocks ${unblocks}`)));
+    // Linear's card: the ID on top, the title, then a row of small outlined chips (milestone, what it
+    // unblocks, its place in the pull queue, paused, its PRs), then what's happening now.
+    const top = h_flex().gap(6).items_center().min_w(0).h(18).text_size(T.sm).text_color(O.mutedFg).child(div().flex_none().child(c.id));
+    const chip = (id, kids, tip = null) => h_flex().id(id).flex_none().h(22).px(8).gap(5).items_center().rounded_full()
+      .border(1).border_color(O.border).font_family(SANS).text_size(T.xs).text_color(O.mutedFg)
+      .when(Boolean(tip), (el) => el.tooltip(tip)).children(kids);
+    const prs = (c.prs ?? []).slice(0, 3);
+    const chips = [
+      c.milestone ? chip(`cms-${c.id}`, [svg("mods/pipeline-board/icons/milestone.svg").size(11).flex_none().text_color(O.mutedFg), div().child(milestoneShort(c.milestone))], c.milestone) : null,
+      unblocks > 0 ? chip(`unb-${c.id}`, [svg("mods/pipeline-board/icons/zap.svg").size(11).flex_none().text_color(O.review), div().child(`Unblocks ${unblocks}`)],
+        `On the critical path: ${this.prio[c.id].unblocks_ids.join(", ")} wait${unblocks === 1 ? "s" : ""} on it. Release it first.`) : null,
+      c.phase === "todo" && this.queuePos(c.id) > 0 ? chip(`qp-${c.id}`, [div().child(`Next ${this.queuePos(c.id)}`)], "Auto-pull starts this when a build slot frees up") : null,
+      c.stage === "paused" ? chip(`pz-${c.id}`, [div().size(6).rounded_full().bg(O.validating), div().text_color(O.fg).child("Paused")]) : null,
+      ...prs.map((p) => {
+        const ck = this.prCheck(p.url);
+        return chip(`cpr-${c.id}-${p.url}`, [svg("mods/pr-review/icons/pr.svg").size(11).flex_none(), div().child(prLabel(p.url)),
+          ...(ck ? [div().font_bold().text_color(ck[1]).child(ck[0])] : [])], ck ? `${prLabel(p.url)} · ${ck[2]}` : prLabel(p.url))
+          .cursor_pointer().hover((s) => s.text_color(O.fg).bg(O.hover))
+          .on_click((_e, cx) => { cx.stop_propagation(); open(p.url); });
+      }),
+      (c.prs ?? []).length > 3 ? chip(`cprm-${c.id}`, [div().child(`+${c.prs.length - 3}`)]) : null,
+    ].filter(Boolean);
 
     // What's happening now: one line, or (needing you) the question and its answers.
     let now;
@@ -5509,20 +5517,8 @@ export default class PipelineBoard extends View {
         .when(!action && Boolean(c.since) && c.tracked, (el) => el.child(div().flex_none().font_family(MONO).text_color(O.passive).child(ago(c.since))));
     }
 
-    // PRs with their checks, and the service, quietly at the right.
-    const prs = (c.prs ?? []).slice(0, 3);
-    const foot = (prs.length || c.service || linearOff) ? h_flex().gap(6).items_center().min_w(0).h(20)
-      .children(prs.map((p) => {
-        const ck = this.prCheck(p.url);
-        return h_flex().id(`cpr-${c.id}-${p.url}`).flex_none().h(20).px(7).gap(4).items_center().rounded_full().border(1).border_color(O.border)
-          .font_family(MONO).text_size(T.xs).text_color(O.mutedFg).cursor_pointer().hover((s) => s.text_color(O.fg).bg(O.hover))
-          .tooltip(ck ? `${prLabel(p.url)} · ${ck[2]}` : prLabel(p.url))
-          .on_click((_e, cx) => { cx.stop_propagation(); open(p.url); })
-          .child(svg("mods/pr-review/icons/pr.svg").size(10).flex_none())
-          .child(prLabel(p.url))
-          .when(Boolean(ck), (el) => el.child(div().font_family(SANS).font_bold().text_color(ck[1]).child(ck[0])));
-      }))
-      .when((c.prs ?? []).length > 3, (el) => el.child(div().flex_none().text_size(T.xs).text_color(O.passive).child(`+${c.prs.length - 3}`)))
+    // The service and a Linear mismatch, quietly at the end.
+    const foot = (c.service || linearOff) ? h_flex().gap(6).items_center().min_w(0).h(18)
       .child(div().flex_1())
       .when(Boolean(linearOff), (el) => el.child(div().id(`lin-${c.id}`).flex_none().text_size(T.xs).text_color(O.validating)
         .tooltip("Linear's status doesn't match this column").child(`Linear: ${linearOff}`)))
@@ -5558,6 +5554,7 @@ export default class PipelineBoard extends View {
       .when(Boolean(sz), (el) => el.child(wavyOutline(sz.w, sz.h, O.needs + "cc", { r: R.md, inset: 2, amp: 1.5, period: 12 })))
       .child(top)
       .child(div().text_size(T.base).font_medium().line_height(1.35).max_h(54).overflow_hidden().text_color(O.fg).child(twoLines(c.title, 120)))
+      .when(chips.length > 0, (el) => el.child(h_flex().gap(6).flex_wrap().children(chips)))
       .child(now)
       .when(Boolean(foot), (el) => el.child(foot))
       .when(hover, (el) => el.child(tools));
