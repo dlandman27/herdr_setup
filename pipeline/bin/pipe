@@ -1629,8 +1629,13 @@ def pull_plan(h, ledger=None, pr=None):
              if x.get("mine") and not x.get("done") and x["id"] not in led and x["id"] not in holds
              and (not only or x.get("milestone") in only)
              and x.get("type") in ("backlog", "unstarted", "triage") and not x.get("blockedBy")]
-    cands.sort(key=lambda x: (ms.index(x["milestone"]) if x.get("milestone") in ms else len(ms), milestone_rank(x.get("milestone")),
-                              -score.get(x["id"], 0), (x.get("priority") or 5), int(x["id"].split("-")[1])))
+    # Bumped first (Dylan's or the queen's picks, in the order bumped), then the critical path (what each
+    # unblocks, all the way down: priorities()), the milestone only breaking ties. (Milestone first filled
+    # the slots with low-value M0 work while the deadline's path waited.)
+    first = [i for i in (h.get("first") or [])]
+    cands.sort(key=lambda x: (first.index(x["id"]) if x["id"] in first else len(first), -score.get(x["id"], 0),
+                              ms.index(x["milestone"]) if x.get("milestone") in ms else len(ms), milestone_rank(x.get("milestone")),
+                              (x.get("priority") or 5), int(x["id"].split("-")[1])))
     return {"used": used, "limits": limits, "room": {k: max(0, limits[k] - len(v)) for k, v in used.items()},
             "queue": [x["id"] for x in cands], "titles": {x["id"]: x.get("title") for x in cands}, "urls": {x["id"]: x.get("url") for x in cands}}
 
@@ -1709,10 +1714,10 @@ def pull_soon():
 
 
 def cmd_pull(args):
-    """pull NAME|--all [--dry] | pull NAME --on|--off | pull NAME --hold ID|--unhold ID | pull NAME --only M0 [--only M1] | --all-milestones
+    """pull NAME|--all [--dry] | pull NAME --on|--off | pull NAME --hold ID|--unhold ID | --first ID|--unfirst ID | pull NAME --only M0 [--only M1] | --all-milestones
     the pull queue: start the next tickets while the project's build lane has room (auto-pull on)"""
     dry = "--dry" in args
-    o, rest = opts([a for a in args if a != "--dry"], ["hold", "unhold"], multi=["only"])
+    o, rest = opts([a for a in args if a != "--dry"], ["hold", "unhold", "first", "unfirst"], multi=["only"])
     flags = {a for a in rest if a in ("--on", "--off", "--all", "--all-milestones")}
     rest = [a for a in rest if a not in flags]
     if "--all" in flags:
@@ -1721,7 +1726,7 @@ def cmd_pull(args):
     if not rest:
         die("usage: pipe pull NAME|--all [--dry] | pipe pull NAME --on|--off | --hold ID | --unhold ID")
     name = " ".join(rest)
-    if flags & {"--on", "--off", "--all-milestones"} or o.get("hold") or o.get("unhold") or o.get("only"):
+    if flags & {"--on", "--off", "--all-milestones"} or any(o.get(k) for k in ("hold", "unhold", "first", "unfirst", "only")):
         with locked():
             h = read_hive(name) or die(f"no project {name!r}")
             if "--on" in flags: h["auto_pull"] = True
@@ -1730,6 +1735,13 @@ def cmd_pull(args):
             if o.get("hold"): holds.add(norm_id(o["hold"]))
             if o.get("unhold"): holds.discard(norm_id(o["unhold"]))
             h["holds"] = sorted(holds)
+            # --first ID: to the front of the queue (after earlier bumps); --unfirst ID: back in its place.
+            first = [i for i in (h.get("first") or [])]
+            if o.get("first"):
+                i = norm_id(o["first"]); first = [x for x in first if x != i] + [i]; h["holds"] = [x for x in h["holds"] if x != i]
+            if o.get("unfirst"):
+                first = [x for x in first if x != norm_id(o["unfirst"])]
+            h["first"] = first
             # --only "M0" (or its full name): only those milestones; --all-milestones: any.
             if o.get("only"):
                 names = [m["name"] for m in h.get("milestones") or []]

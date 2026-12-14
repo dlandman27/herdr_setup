@@ -4979,6 +4979,7 @@ export default class PipelineBoard extends View {
           .child(div().w(18).flex_none().font_family(MONO).text_size(T.xs).text_color(O.passive).child(`${i + 1}`))
           .child(div().w(76).flex_none().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(id))
           .child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(O.fg).child(x?.title ?? ""))
+          .when(i > 0, (el) => el.child(ui.button(`qq-first-${id}`, "Move to front", { variant: "ghost", size: "xs", onClick: (cx) => this.pullFirst(name, id, cx) })))
           .child(ui.button(`qq-hold-${id}`, "Not yet", { variant: "ghost", size: "xs", onClick: (cx) => this.holdTicket(name, id, true, cx) }));
       }))
       .children((plan.holds ?? []).map((id) => h_flex().id(`qh-${id}`).h(30).gap(8).items_center()
@@ -5295,6 +5296,13 @@ export default class PipelineBoard extends View {
       await exec(PIPE, ["pull", name, on ? "--on" : "--off"]).catch(() => null);
       this.refreshPlan(name, cx);
     });
+  }
+
+  pullFirst(name, id, cx) {
+    const p = this.plans[name];
+    if (p) this.plans[name] = { ...p, queue: [id, ...(p.queue ?? []).filter((x) => x !== id)] };
+    cx.notify();
+    cx.spawn(async (cx) => { await exec(PIPE, ["pull", name, "--first", id, "--dry"]).catch(() => null); this.refreshPlan(name, cx); });
   }
 
   holdTicket(name, id, hold, cx) {
