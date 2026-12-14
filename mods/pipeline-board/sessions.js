@@ -522,8 +522,8 @@ function emptyChats(view, cx, card, folders) {
         .child(v_flex().gap(4).items_center().pb(8)
           // Herdr's ram, grainy and fading out toward its chin (icons/ram-grain*.png, made from apps/herdr-icon).
           // The heading sits up over its faded chin.
-          .child(image(`mods/pipeline-board/icons/ram-grain${isLight() ? "-light" : ""}.png`).w(320).h(298))
-          .child(div().mt(-120).text_size(T.xl + 4).font_semibold().text_color(O.fg).child("What are we working on?"))
+          .child(image(`mods/pipeline-board/icons/ram-grain${isLight() ? "-light" : ""}.png`).w(320).h(298).mt(-30).opacity(0.75))
+          .child(div().mt(-90).text_size(T.xl + 4).font_semibold().text_color(O.fg).child("What are we working on?"))
           .when(Boolean(view.sessError), (el) => el.child(div().text_size(T.sm).text_color(O.failed).child(`Couldn't start it: ${view.sessError}`))))
         .child(compose)
         .when(Boolean(menu), (el) => el.child(menu)))));
