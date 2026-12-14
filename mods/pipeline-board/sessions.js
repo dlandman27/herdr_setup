@@ -511,7 +511,7 @@ function emptyChats(view, cx, card, folders) {
     .child(svg("mods/pipeline-board/icons/arrow-up.svg").size(15).text_color(busy ? O.mutedFg : O.primaryFg));
   // A press anywhere on the box (not just its text rows) types into it: noted as typing (so the page's
   // own click doesn't take the keyboard back), and focused again once the click lands.
-  const compose = v_flex().id("nc-box").w_full().gap(10).p(12).rounded(R.lg).bg(NEUTRAL[800]).border(1).border_color(O.cardEdge).shadow_md()
+  const compose = v_flex().id("nc-box").w_full().gap(10).p(12).rounded(R.lg).bg(NEUTRAL[800]).border(1).border_color(O.fg + "4d").shadow_md()
     .cursor_text().on_mouse_down("left", () => markTyping()).on_click(() => { try { box?.focus?.(); } catch {} })
     .child(box ? Textarea.new(box).w_full().text_size(T.base).text_color(O.fg) : div())
     .child(h_flex().gap(8).items_center().child(chip).child(div().flex_1())
