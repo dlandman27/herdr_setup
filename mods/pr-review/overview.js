@@ -50,7 +50,7 @@ const ISSUE_QUERY = `query($id: String!) { issue(id: $id) { identifier title des
 // (Its focus is noted where the box is made: Hive's patch does it for every box, into this shared map.)
 const RING_ON = (globalThis.__hiveRing ??= new WeakMap());
 function focusRing(state, r = R.md) {
-  return div().absolute().top(-1).left(-1).right(-1).bottom(-1).rounded(r).border(1).border_color(O.fg + "66")
+  return div().absolute().top(0).left(0).right(0).bottom(0).rounded(r).border(1).border_color(O.fg + "66")
     .opacity(RING_ON.get(state) ? 1 : 0).transition("opacity", { duration: 220, easing: "ease-out" });
 }
 

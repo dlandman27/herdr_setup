@@ -119,7 +119,7 @@ export const row = (id, i = 0, h = 36) => h_flex().id(id).w_full().h(h).px(6).ga
 export const avatar = (face, size = 28) => div().size(size).flex_none().flex().items_center().justify_center().child(face);
 
 // A text box's focus ring: a white edge that fades in while you type in it and out when you leave (a border
-// colour can't animate; a ring laid over the box's edge can). Put it in the box (made relative), with the
+// colour can't animate; a ring drawn on the box's own edge can: inside it, as boxes clip what spills out). Put it in the box (made relative), with the
 // box's corner radius. It listens to the box's own focus and blur (once per box; listeners add up, so the
 // box's other ones keep working).
 // (Listening has to start when the box is made, not while drawing: remote.js's patch calls trackFocus on
@@ -136,7 +136,7 @@ export function trackFocus(state) {
   return state;
 }
 export function focusRing(state, r = R.md) {
-  return div().absolute().top(-1).left(-1).right(-1).bottom(-1).rounded(r).border(1).border_color(O.fg + "66")
+  return div().absolute().top(0).left(0).right(0).bottom(0).rounded(r).border(1).border_color(O.fg + "66")
     .opacity(RING_ON.get(state) ? 1 : 0).transition("opacity", { duration: 220, easing: "ease-out" });
 }
 
