@@ -715,6 +715,8 @@ export default class PipelineBoard extends View {
       this.repos = JSON.parse(await fs.readFile(`${ROOT}/repos.json`, "utf8"));
       // Each open ticket's priority (pipe priority, refreshed by sweep): what it unblocks first.
       try { this.prio = JSON.parse(await fs.readFile(`${ROOT}/priority.json`, "utf8")).tickets ?? {}; } catch { this.prio = {}; }
+      // Standalone or contingent (pipe merge-kind, refreshed by sweep): the merge rule, on each card.
+      try { this.mergeKinds = JSON.parse(await fs.readFile(`${ROOT}/merge.json`, "utf8")).tickets ?? {}; } catch { this.mergeKinds = {}; }
       const names = (await fs.readdir(TICKETS)).filter((n) => n.endsWith(".json"));
       const out = [];
       for (const n of names) {
@@ -5596,6 +5598,16 @@ export default class PipelineBoard extends View {
         `On the critical path: ${this.prio[c.id].unblocks_ids.join(", ")} wait${unblocks === 1 ? "s" : ""} on it. Release it first.`) : null,
       c.phase === "todo" && this.queuePos(c.id) > 0 ? chip(`qp-${c.id}`, [div().child(`Next ${this.queuePos(c.id)}`)], "Auto-pull starts this when a build slot frees up") : null,
       c.stage === "paused" ? chip(`pz-${c.id}`, [div().size(6).rounded_full().bg(O.validating), div().text_color(O.fg).child("Paused")]) : null,
+      // The merge rule: standalone (merges itself when approved and green) or contingent (waits on something
+      // not in prod; Dylan decides), and what it waits on.
+      (() => {
+        const mk = c.tracked && c.phase !== "shipped" ? this.mergeKinds?.[c.id] : null;
+        if (!mk) return null;
+        if (mk.kind === "standalone") return chip(`mk-${c.id}`, [div().child("Standalone")], "Merges itself once it's approved at its head commit and green");
+        const on = (mk.on ?? []).map((b) => `${b.id} (${b.where})`).join(", ");
+        return chip(`mk-${c.id}`, [div().size(6).rounded_full().bg(O.review), div().text_color(O.fg).child(on ? `Waits on ${(mk.on ?? []).map((b) => b.id).join(", ")}` : "Release hold")],
+          `Contingent: ${on || mk.hold}. Never auto-merged; by default it waits until that's in prod.`);
+      })(),
       ...prs.map((p) => {
         const ck = this.prCheck(p.url);
         return chip(`cpr-${c.id}-${p.url}`, [svg("mods/pr-review/icons/pr.svg").size(11).flex_none(), div().child(prLabel(p.url)),
@@ -5731,6 +5743,10 @@ export default class PipelineBoard extends View {
       // which held the ask on the board for a minute.
       await exec(PIPE, ["clear", c.id]);
       cx.notify();
+      // A contingent ticket merged early: its release hold first (release captains check it).
+      if (/^merge early/i.test(text) && (c.raw?.needs?.deps ?? []).length) {
+        await exec(PIPE, ["hold", c.id, ...c.raw.needs.deps.flatMap((d) => ["--after", d])]).catch(() => null);
+      }
       // Parked (its bots put away while it waited on you): wake its shepherd with the answer.
       if (c.raw?.parked) await exec(PIPE, ["wake", c.id, `Dylan's answer to "${need}": ${text}`]).catch(() => null);
       else if (to) await sendBot(to, `Dylan's answer to "${need}": ${text}`);

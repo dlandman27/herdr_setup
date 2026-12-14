@@ -18,6 +18,13 @@ branch and the release PR; don't redo finished steps.
 
 ## 2. What else is waiting to ship
 
+**Contingent check first (Dylan's merge rule):** releases are cut from main, so a ticket on main whose
+prod release depends on another that isn't in prod yet must not ship. Run `pipe release-check <service>`.
+If it exits 1 (it lists contingent tickets, what each waits on and where that is), **don't cut**:
+`pipe need <first ID> "<service>: can't cut yet: <ID> waits on <dep> (<where>). Wait, or ship without it?"
+--option Wait --option "Ship without it"` and stop until Dylan answers. Every commit you find below that
+belongs to a ticket with a release hold (`pipe merge-kind <ID>`) counts too.
+
 Your tickets are rarely the only ones on main. Before cutting anything, list everything merged since
 the last prod release, so nothing ships by surprise and nothing ready is left behind:
 

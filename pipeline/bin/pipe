@@ -379,7 +379,7 @@ def set_stage(t, stage, note=None, sync=True):
         pull_soon()
     info = st[stage]
     # A ✋ stage is itself the ask: it shows in Needs you until the stage moves on.
-    if info.get("you"):
+    if info.get("you") and not (stage == "ready-to-merge" and t.get("auto_merge")):
         t["needs"] = {"text": info.get("ask", info.get("label", stage)), "at": now(), "auto": True}
     elif (t.get("needs") or {}).get("auto"):
         t.pop("needs", None)
@@ -918,15 +918,31 @@ def cmd_recheck(args):
             to = "shipping"
         elif verdict == "merged" and rules.get("beta") is False:
             to = "ready-for-prod"
-        if verdict == "approved" and waiting:
-            verdict, to = "blocked", "blocked-by-release"   # approved, but what it depends on isn't out
+        kind = merge_kind(t) if verdict == "approved" else None
+        if verdict == "approved" and kind["kind"] == "contingent":
+            # Contingent: never auto-merged; held until what it depends on is in prod, and Dylan is asked.
+            verdict, to = "blocked", "blocked-by-release"
+            waiting = kind["on"] or waiting
+        elif verdict == "approved" and any(p["checks"] in ("running", "failing") for p in prs):
+            verdict, to = "waiting", None   # approved, but CI isn't green yet
         moved = bool(to and to != stage)
         paused = t.get("stage") == "paused"
         if moved and not dry:
-            note = {"merged": "PRs to main merged (recheck)", "approved": "PRs to main approved (recheck)",
+            dep = ", ".join(f"{b['id']} ({b.get('where') or b.get('label')})" for b in waiting) or (kind or {}).get("hold") or "a hold"
+            note = {"merged": "PRs to main merged (recheck)", "approved": "PRs to main approved at head, green: standalone, the shepherd merges (recheck)",
                     "changes": "a reviewer asked for changes (recheck)",
-                    "blocked": "approved, but waiting for " + ", ".join(b["id"] for b in waiting) + " to release"}[verdict]
+                    "blocked": f"approved, contingent on {dep}: held until it's in prod"}[verdict]
             with ticket(t["id"]) as k:
+                # Standalone: the shepherd merges it itself (no ask); contingent: Dylan decides, told where its dependency is.
+                if verdict == "approved":
+                    k["auto_merge"] = True
+                else:
+                    k.pop("auto_merge", None)   # (a later ready-to-merge asks again unless it's standalone then)
+                if verdict == "blocked" and not k.get("needs"):
+                    deps = [b["id"] for b in waiting if b.get("id")]
+                    k["needs"] = {"text": f"{t['id']} is approved but contingent: {dep}. Releases are cut from main, so by default it waits "
+                                          f"until that's in prod. Merge to main early (beta only; it gets a release hold)?",
+                                  "options": ["Hold until it's in prod", "Merge early (release hold)"], "auto": True, "deps": deps, "at": now()}
                 if paused:
                     k["paused_from"] = to   # it resumes where it really is
                     k.setdefault("history", []).append({"stage": "paused", "at": now(), "note": f"{note}; resumes at {to}"})
@@ -940,16 +956,17 @@ def cmd_recheck(args):
                 except SystemExit as e:
                     print(f"pipe: wake {t['id']}: {e}", file=sys.stderr)
             elif not paused and t.get("parked") and verdict == "approved":
-                with ticket(t["id"]) as k:
-                    if k.get("parked"):
-                        k["parked"]["waiting"] = "Dylan"
+                try:
+                    wake_ticket(t["id"], f"{t['id']} is standalone and approved at head, green: merge its PRs to main yourself now (gh pr merge … --squash --delete-branch), log it, carry on.")
+                except SystemExit as e:
+                    print(f"pipe: wake {t['id']}: {e}", file=sys.stderr)
             elif not paused and shep and bot_running(shep, live):
                 send(shep, {"merged": f"Board recheck: {t['id']}'s PRs to main are merged (by hand, on GitHub). It's at {st.get(to, {}).get('label', to)} now; carry on from there"
                                       + (" (a library: publish the release, then mark it released)." if to == "shipping" else "."),
-                                  "approved": f"Board recheck: {t['id']}'s PRs to main are approved. It's at ready to merge (Dylan merges).",
+                                  "approved": f"Board recheck: {t['id']} is standalone and its PRs to main are approved at their head commit and green. Merge them to main yourself now (`gh pr merge <url> --squash --delete-branch` for each), log it (`pipe hive log` on its project, or a note), and carry on.",
                                   "changes": f"Board recheck: a reviewer asked for changes on {t['id']}'s PR to main. It's at changes requested; address them.",
-                                  "blocked": f"Board recheck: {t['id']} is approved but must not merge until " + ", ".join(f"{b['id']} ({b['label']})" for b in waiting)
-                                             + " are released. It's at blocked until others release; it moves on by itself when they are."}[verdict])
+                                  "blocked": f"Board recheck: {t['id']} is approved but contingent on {dep}: don't merge it. It's at blocked until others release, "
+                                             "and Dylan is asked whether to merge early (then: `pipe hold <ID> --after <dep>` before merging). It moves on by itself when they're in prod."}[verdict])
         # Parked, and CI went red or the PR conflicts: wake it to fix that (it doesn't change stage).
         if not dry and t.get("parked") and t.get("stage") != "paused" and verdict in ("failing", "conflict"):
             try:
@@ -1238,6 +1255,87 @@ def blockers_of(t, hives=None, ledger=None):
             continue
         out.append({"id": b, "title": k.get("title") or "", "stage": stage, "label": st.get(stage, {}).get("label", stage or "not started")})
     return out
+
+
+# ── standalone vs contingent (merge rule, Dylan 2026-12-14) ──────────────────
+# Releases are cut from main, so a ticket whose prod release depends on another must not reach main
+# before that one is in prod. Contingent: a blocker not released yet (Linear's or pipe block), or a hold
+# (pipe hold, or a note like "PROD HOLD" / "ships with" / "after X in prod"). Standalone: neither; the
+# shepherd merges it itself once it's approved at its head commit and green. Contingent never auto-merges:
+# Dylan is asked, told what it waits on and where that is.
+
+HOLD_RE = re.compile(r"PROD HOLD|ships? with|after \S+ (?:is )?in prod", re.I)
+WHERE = {"todo": "not started", "build": "in build", "alpha": "on alpha", "approval": "in review", "beta": "on beta, not in prod",
+         "ready": "ready for prod, not out", "preparing": "being released", "ship": "being released", "releasing": "releasing", "shipped": "in prod"}
+
+
+def merge_kind(t, hives=None, ledger=None):
+    """{"kind": standalone|contingent, "on": [{id, where}], "hold": text|None}."""
+    st = stages()
+    led = {x["id"]: x for x in (all_tickets() if ledger is None else ledger)}
+    on = [{"id": b["id"], "where": WHERE.get(st.get(b.get("stage") or "", {}).get("phase") or "todo", b.get("label") or "not started")}
+          for b in blockers_of(t, hives, ledger)]
+    hold = None
+    rh = t.get("release_hold") or {}
+    if rh:
+        left = [a for a in rh.get("after") or [] if (led.get(a) or {}).get("stage") not in RELEASED]
+        if left or not rh.get("after"):
+            hold = rh.get("note") or ("after " + ", ".join(left) + " in prod")
+            for a in left:
+                if a not in {x["id"] for x in on}:
+                    k = led.get(a) or {}
+                    on.append({"id": a, "where": WHERE.get(st.get(k.get("stage") or "", {}).get("phase") or "todo", "not started")})
+    if not hold and HOLD_RE.search(t.get("note") or ""):
+        hold = t["note"]
+    return {"kind": "contingent" if on or hold else "standalone", "on": on, "hold": hold}
+
+
+def save_merge_kinds():
+    hives, ledger = all_hives(), all_tickets()
+    out = {x["id"]: merge_kind(x, hives, ledger) for x in ledger if x.get("stage") not in RELEASED}
+    path = os.path.join(ROOT, "merge.json")
+    with open(path + ".tmp", "w") as f:
+        json.dump({"at": now(), "tickets": out}, f, indent=1)
+    os.replace(path + ".tmp", path)
+    return out
+
+
+def cmd_merge_kind(args):
+    """merge-kind ID                standalone (the shepherd merges it when approved and green) or contingent (Dylan decides), and why"""
+    if not args:
+        die("usage: pipe merge-kind PLAT-123")
+    print(json.dumps(merge_kind(read(norm_id(args[0]))), indent=1))
+
+
+def cmd_hold(args):
+    """hold ID --after OTHER… [--note TEXT] | --clear   a release hold: don't release it to prod before OTHER is in prod
+    (set when Dylan merges a contingent ticket to main early; release leads check it)"""
+    o, rest = opts(args, ["note"], multi=["after"])
+    if not rest:
+        die("usage: pipe hold PLAT-1 --after PLAT-2 [--note TEXT] | --clear")
+    i = norm_id(rest[0])
+    with ticket(i) as k:
+        if "--clear" in rest:
+            k.pop("release_hold", None)
+        else:
+            k["release_hold"] = {"after": sorted({norm_id(a) for a in o["after"]}), "note": o.get("note"), "at": now()}
+    print(json.dumps({"id": i, "release_hold": read(i).get("release_hold"), **merge_kind(read(i))}, indent=1))
+
+
+def cmd_release_check(args):
+    """release-check SERVICE         before cutting SERVICE's release from main: every ticket merged since the last release
+    that's contingent on something not in prod yet (exit 1 when there is one: don't cut, ask Dylan)"""
+    if not args:
+        die("usage: pipe release-check SERVICE")
+    svc = args[0]
+    st, hives, ledger = stages(), all_hives(), all_tickets()
+    on_main = [x for x in ledger if (x.get("service") == svc or x.get("repo") == svc)
+               and st.get(x.get("stage") or "", {}).get("phase") in ("beta", "ready", "preparing", "ship")]
+    bad = [{"id": x["id"], "title": x.get("title"), **merge_kind(x, hives, ledger)} for x in on_main]
+    bad = [b for b in bad if b["kind"] == "contingent"]
+    print(json.dumps({"service": svc, "merged_since_release": [x["id"] for x in on_main], "contingent": bad}, indent=1))
+    if bad:
+        sys.exit(1)
 
 
 def cmd_blockers(args):
@@ -1647,13 +1745,19 @@ def pull_plan(h, ledger=None, pr=None):
     # (Only tickets with a bot actually running hold a slot: one left at "starting" with no bot since
     # last month isn't using the machine. The stalled ones show on the board as before.)
     live = set(live_terminals())
+    fresh = datetime.now(timezone.utc) - timedelta(minutes=20)
     for i in ids:
         k = led.get(i) or {}
         lane = LANE_OF.get(k.get("stage"))
-        if lane and any(bot_running(a, live) for a in (k.get("agents") or {}).values()):
+        # (Just started counts too: its shepherd hasn't registered a bot yet, and a second pull a moment later
+        # saw the lane empty and overran it, 6 of 3.)
+        since = next((h["at"] for h in reversed(k.get("history") or []) if h.get("stage") == k.get("stage")), None)
+        just = k.get("stage") in ("starting", "scoping") and bool(since) and parse_time(since) > fresh
+        if lane and (just or any(bot_running(a, live) for a in (k.get("agents") or {}).values())):
             used[lane].append(i)
     limits = lane_limits()
-    score = {x["id"]: x["score"] for x in (priorities() if pr is None else pr)}
+    pr = priorities() if pr is None else pr
+    score = {x["id"]: x["score"] for x in pr}
     holds = set(h.get("holds") or [])
     ms = [m["name"] for m in h.get("milestones") or []]
     # "Only do milestone 0": pull_only lists the milestones it may start from (empty: any).
@@ -1666,7 +1770,12 @@ def pull_plan(h, ledger=None, pr=None):
     # unblocks, all the way down: priorities()), the milestone only breaking ties. (Milestone first filled
     # the slots with low-value M0 work while the deadline's path waited.)
     first = [i for i in (h.get("first") or [])]
-    cands.sort(key=lambda x: (first.index(x["id"]) if x["id"] in first else len(first), -score.get(x["id"], 0),
+    # Contingent ones (something they wait on isn't released, or is in this same queue) go after every
+    # standalone one: a ticket's builder doesn't start ahead of its blocker unless there are slots to spare.
+    waits = {x["id"]: x.get("waits_on") or [] for x in pr}
+    queued = {x["id"] for x in cands}
+    contingent = lambda x: any(w in queued or (led.get(w) or {}).get("stage") not in RELEASED for w in (waits.get(x["id"]) or x.get("blockedBy") or []))
+    cands.sort(key=lambda x: (first.index(x["id"]) if x["id"] in first else len(first), contingent(x), -score.get(x["id"], 0),
                               ms.index(x["milestone"]) if x.get("milestone") in ms else len(ms), milestone_rank(x.get("milestone")),
                               (x.get("priority") or 5), int(x["id"].split("-")[1])))
     return {"used": used, "limits": limits, "room": {k: max(0, limits[k] - len(v)) for k, v in used.items()},
@@ -1935,6 +2044,10 @@ def cmd_sweep(args):
         for i in release_gate():
             print(f"{i}: its blockers are released → ready to merge")
         save_priorities()
+        try:
+            save_merge_kinds()
+        except Exception as e:
+            print(f"pipe: merge kinds: {e}", file=sys.stderr)
         # Tickets only waiting on a person give up their bots (parked), then the pull queue fills the slots.
         try:
             for x in park_idle():
@@ -3061,7 +3174,7 @@ def cmd_help(args=None):
 COMMANDS = {
     "stages": cmd_stages, "start": cmd_start, "set": cmd_set, "note": cmd_note, "need": cmd_need,
     "clear": cmd_clear, "field": cmd_field, "pr": cmd_pr, "agent": cmd_agent, "spawn": cmd_spawn,
-    "kickoff": cmd_kickoff, "pull": cmd_pull, "park": cmd_park, "wake": cmd_wake, "retire": cmd_retire, "draft": cmd_draft, "copy": cmd_copy, "linear": cmd_linear, "sync": cmd_sync, "sweep": cmd_sweep, "pause": cmd_pause, "revive": cmd_revive, "revive-queen": cmd_revive_queen, "alive": cmd_alive, "agents": cmd_agents, "inbox": cmd_inbox, "approvals": cmd_approvals, "recheck": cmd_recheck, "fix": cmd_fix, "priority": cmd_priority, "merge": cmd_merge, "blockers": cmd_blockers, "block": cmd_block, "explain": cmd_explain, "open": cmd_open, "scout": cmd_scout, "sim": cmd_sim, "mobile-test": cmd_mobile_test, "report": cmd_report, "research": cmd_research, "track": cmd_track, "timeline": cmd_timeline, "answer": cmd_answer, "whoami": cmd_whoami, "session": cmd_session, "resume": cmd_resume, "milestone": cmd_milestone, "release-plan": cmd_release_plan, "captain": cmd_captain, "issue": cmd_issue, "project": cmd_project, "hive": cmd_hive, "config": cmd_config, "memory": cmd_memory, "queen": cmd_queen,
+    "kickoff": cmd_kickoff, "pull": cmd_pull, "park": cmd_park, "wake": cmd_wake, "retire": cmd_retire, "draft": cmd_draft, "copy": cmd_copy, "linear": cmd_linear, "sync": cmd_sync, "sweep": cmd_sweep, "pause": cmd_pause, "revive": cmd_revive, "revive-queen": cmd_revive_queen, "alive": cmd_alive, "agents": cmd_agents, "inbox": cmd_inbox, "approvals": cmd_approvals, "recheck": cmd_recheck, "fix": cmd_fix, "priority": cmd_priority, "merge": cmd_merge, "blockers": cmd_blockers, "merge-kind": cmd_merge_kind, "hold": cmd_hold, "release-check": cmd_release_check, "block": cmd_block, "explain": cmd_explain, "open": cmd_open, "scout": cmd_scout, "sim": cmd_sim, "mobile-test": cmd_mobile_test, "report": cmd_report, "research": cmd_research, "track": cmd_track, "timeline": cmd_timeline, "answer": cmd_answer, "whoami": cmd_whoami, "session": cmd_session, "resume": cmd_resume, "milestone": cmd_milestone, "release-plan": cmd_release_plan, "captain": cmd_captain, "issue": cmd_issue, "project": cmd_project, "hive": cmd_hive, "config": cmd_config, "memory": cmd_memory, "queen": cmd_queen,
     "show": cmd_show, "ls": cmd_ls, "archive": cmd_archive, "repo": cmd_repo, "help": cmd_help,
 }
 
