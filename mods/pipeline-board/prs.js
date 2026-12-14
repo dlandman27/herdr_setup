@@ -12,6 +12,8 @@ import { navSearch, navAction, navTabs, navTop, navList, navHeading, navRow, nav
 import { DESK, loadDesk } from "./home.js";
 import { markdown } from "./md.js";
 import { openLink } from "./links.js";
+// gh by its full path: Herdr can start without the shell's PATH (Homebrew isn't on it).
+const GH = "/opt/homebrew/bin/gh";
 
 const ADD = "#16a34a", DEL = "#dc2626";
 const MAX_LINES = 1200;
@@ -86,7 +88,7 @@ export function loadPr(view, item, cx, drawing = false) {
   if (!drawing) cx.notify();
   const cur = () => view.pr?.id === key;
   cx.spawn(async (cx) => {
-    const v = await exec("gh", ["pr", "view", item.url, "--json", FIELDS], { timeout: 60000 });
+    const v = await exec(GH, ["pr", "view", item.url, "--json", FIELDS], { timeout: 60000 });
     if (v.code !== 0) { if (cur() && !have) { view.pr = { id: key, item, error: (v.stderr || "gh pr view failed").trim() }; cx.notify(); } return; }
     let data;
     try { data = JSON.parse(v.stdout); } catch { return; }
@@ -94,7 +96,7 @@ export function loadPr(view, item, cx, drawing = false) {
     if (cur()) { view.pr = { ...view.prCache[key], refreshing: view.prCache[key].files == null }; cx.notify(); }
   });
   cx.spawn(async (cx) => {
-    const d = await exec("gh", ["pr", "diff", item.url], { timeout: 60000 });
+    const d = await exec(GH, ["pr", "diff", item.url], { timeout: 60000 });
     const files = d.code === 0 ? parseDiff(d.stdout) : [];
     view.prCache[key] = { ...(view.prCache[key] ?? {}), id: key, item, files };
     if (cur() && view.pr.data) { view.pr = { ...view.prCache[key], refreshing: false }; cx.notify(); }
@@ -108,10 +110,10 @@ export function prefetchPr(view, item) {
   view.prCache ??= {}; view.prAhead ??= new Set();
   if (!item?.url || view.prCache[key] || view.prAhead.has(key)) return;
   view.prAhead.add(key);
-  exec("gh", ["pr", "view", item.url, "--json", FIELDS], { timeout: 60000 }).then((v) => {
+  exec(GH, ["pr", "view", item.url, "--json", FIELDS], { timeout: 60000 }).then((v) => {
     if (v.code === 0 && !view.prCache[key]?.data) { try { view.prCache[key] = { ...(view.prCache[key] ?? {}), id: key, item, data: JSON.parse(v.stdout), at: Date.now() }; } catch {} }
   }).catch(() => {}).finally(() => view.prAhead.delete(key));
-  exec("gh", ["pr", "diff", item.url], { timeout: 60000 }).then((d) => {
+  exec(GH, ["pr", "diff", item.url], { timeout: 60000 }).then((d) => {
     if (d.code === 0 && view.prCache[key]?.files == null) view.prCache[key] = { ...(view.prCache[key] ?? {}), id: key, item, files: parseDiff(d.stdout) };
   }).catch(() => {});
 }
@@ -185,12 +187,12 @@ function prAct(view, cx, kind, extra = {}) {
     let r;
     // Approve through desk when the PR came from it (it also reacts ✅ in the Slack thread), else gh.
     if (kind === "approve" && prItems(view).some((i) => i.id === it.id)) r = await exec(DESK, ["act", "approve", it.id, ...(body ? [body] : [])], { timeout: 180000 });
-    else if (kind === "approve") r = await exec("gh", ["pr", "review", it.url, "--approve", ...(body ? ["--body", body] : [])]);
-    else if (kind === "changes") r = await exec("gh", ["pr", "review", it.url, "--request-changes", "--body", body || "Changes requested."]);
-    else if (kind === "comment") r = await exec("gh", ["pr", "review", it.url, "--comment", "--body", body]);
+    else if (kind === "approve") r = await exec(GH, ["pr", "review", it.url, "--approve", ...(body ? ["--body", body] : [])]);
+    else if (kind === "changes") r = await exec(GH, ["pr", "review", it.url, "--request-changes", "--body", body || "Changes requested."]);
+    else if (kind === "comment") r = await exec(GH, ["pr", "review", it.url, "--comment", "--body", body]);
     else if (kind === "line") {
       const [, repo, num] = /github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/.exec(it.url) ?? [];
-      r = await exec("gh", ["api", `repos/${repo}/pulls/${num}/comments`, "-f", `body=${extra.body}`, "-f", `commit_id=${p.data.headRefOid}`,
+      r = await exec(GH, ["api", `repos/${repo}/pulls/${num}/comments`, "-f", `body=${extra.body}`, "-f", `commit_id=${p.data.headRefOid}`,
         "-f", `path=${extra.path}`, "-F", `line=${extra.line}`, "-f", `side=${extra.side}`]);
     }
     view.prBusy = null;
@@ -541,7 +543,7 @@ function mergePr(view, cx, pr) {
   view.prError = null;
   cx.notify();
   cx.spawn(async (cx) => {
-    const r = await exec("gh", ["pr", "merge", pr.url, "--squash"], { timeout: 120000 });
+    const r = await exec(GH, ["pr", "merge", pr.url, "--squash"], { timeout: 120000 });
     view.prBusy = null;
     if (r.code !== 0) view.prError = (r.stderr || r.stdout || "merge failed").trim().split("\n").pop();
     else { loadBoard(view, cx, true); loadPr(view, { ...pr, id: pr.id }, cx); }
@@ -575,7 +577,7 @@ function prDo(view, cx, pr, kind, args) {
   cx.spawn(async (cx) => {
     let bad = null;
     for (const a of args) {
-      const r = await exec("gh", a, { timeout: 120000 }).catch((e) => ({ code: 1, stderr: String(e) }));
+      const r = await exec(GH, a, { timeout: 120000 }).catch((e) => ({ code: 1, stderr: String(e) }));
       if (r.code !== 0) { bad = (r.stderr || r.stdout || `${kind} failed`).trim().split("\n").pop(); break; }
     }
     view.prBusy = null;
@@ -792,7 +794,7 @@ function loadCheckLog(view, cx, pr, x) {
   if (!job) { view.prLogs[key] = { error: "Not a GitHub Actions job: open it to see its log." }; return; }
   view.prLogs[key] = { busy: true };
   cx.spawn(async (cx) => {
-    const r = await exec("gh", ["run", "view", "--job", job, "--log-failed", "-R", repoOf(pr.url)], { timeout: 60000 }).catch((e) => ({ code: 1, stderr: String(e) }));
+    const r = await exec(GH, ["run", "view", "--job", job, "--log-failed", "-R", repoOf(pr.url)], { timeout: 60000 }).catch((e) => ({ code: 1, stderr: String(e) }));
     // Lines are "job<TAB>step<TAB>time text": keep the step's name once, then the text.
     const lines = (r.stdout ?? "").split("\n").map((l) => l.split("\t")).filter((c) => c.length >= 3)
       .map((c) => [c[1], c.slice(2).join("\t").replace(/^\S+Z\s?/, "").replace(/\x1b\[[0-9;]*m/g, "")]);

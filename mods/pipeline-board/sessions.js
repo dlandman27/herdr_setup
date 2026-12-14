@@ -15,6 +15,8 @@ import { navSearch, navTabs, navTop, navList, navHeading, navRow, navTitle, navM
 import { activityOf, activityRow, questionCard } from "./activity.js";
 import { blob, libFace, LIBRARY_IDS } from "./blob.js";
 import { favicon } from "./righttabs.js"; // (a cycle, but only used while drawing)
+// hc by its full path: Herdr can start without the shell's PATH (~/.local/bin isn't on it).
+const HC = `${home()}/.local/bin/hc`;
 
 function ago(iso) {
   if (!iso) return "";
@@ -175,8 +177,8 @@ export async function killChat(id, addr = herdrTerm(id)?.address) {
   setShared("pipeline.sessEnded", { ...(shared("pipeline.sessEnded") ?? {}), [id]: Date.now() });
   closeSession(id);
   if (addr) {
-    await exec("hc", ["kill", addr]).catch(() => null);
-    await exec("hc", ["rm", addr]).catch(() => null);
+    await exec(HC, ["kill", addr]).catch(() => null);
+    await exec(HC, ["rm", addr]).catch(() => null);
   }
 }
 
@@ -238,7 +240,7 @@ function continueSession(view, s, cx, prompt = null) {
   cx.notify();
   cx.spawn(async (cx) => {
     const shell = ["zsh", "-lic", 'exec "$@"', "zsh"];
-    const r = await exec("hc", ["run", "--bg", "--json", "--outlive-parent", "--name", `claude-${s.id.slice(0, 8)}`, "--cwd", s.cwd ?? "~", ...shell, "claude", ...chatRules(view), "--resume", s.id, ...(prompt ? [prompt] : [])]).catch((e) => ({ code: 1, stderr: String(e) }));
+    const r = await exec(HC, ["run", "--bg", "--json", "--outlive-parent", "--name", `claude-${s.id.slice(0, 8)}`, "--cwd", s.cwd ?? "~", ...shell, "claude", ...chatRules(view), "--resume", s.id, ...(prompt ? [prompt] : [])]).catch((e) => ({ code: 1, stderr: String(e) }));
     view.sessBusy = null;
     let addr = null;
     try { addr = JSON.parse(r.stdout).address; } catch {}
@@ -260,7 +262,7 @@ function newChat(view, cx, cwd, prompt = "") {
     const id = ((await exec("uuidgen", []).catch(() => null))?.stdout ?? "").trim().toLowerCase();
     if (!id) { view.sessBusy = null; view.sessError = "couldn't make a session id"; cx.notify(); return; }
     const shell = ["zsh", "-lic", 'exec "$@"', "zsh"];
-    const r = await exec("hc", ["run", "--bg", "--json", "--outlive-parent", "--name", `claude-${id.slice(0, 8)}`, "--cwd", cwd, ...shell, "claude", ...chatRules(view), "--session-id", id, ...(prompt ? [prompt] : [])]).catch((e) => ({ code: 1, stderr: String(e) }));
+    const r = await exec(HC, ["run", "--bg", "--json", "--outlive-parent", "--name", `claude-${id.slice(0, 8)}`, "--cwd", cwd, ...shell, "claude", ...chatRules(view), "--session-id", id, ...(prompt ? [prompt] : [])]).catch((e) => ({ code: 1, stderr: String(e) }));
     view.sessBusy = null;
     let addr = null;
     try { addr = JSON.parse(r.stdout).address; } catch {}
@@ -871,7 +873,7 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
     setShared("pipeline.sessNeeds", (shared("pipeline.sessNeeds") ?? []).filter((n) => n.id !== id));
     view.trFast = Date.now();
     cx.spawn(async () => {
-      for (const group of Array.isArray(keys[0]) ? keys : [keys]) await exec("hc", ["keys", needAddr, ...group]).catch(() => null);
+      for (const group of Array.isArray(keys[0]) ? keys : [keys]) await exec(HC, ["keys", needAddr, ...group]).catch(() => null);
       await exec(DESK, ["needs", "--drop", id]).catch(() => null);
     });
     cx.notify();
@@ -1138,13 +1140,13 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
   // Escape (no / menu open): stop the session mid-turn, as Esc does in its terminal; the box keeps focus for the next message.
   const interrupt = (cx) => {
     if (!term) return;
-    exec("hc", ["keys", term.address, "esc"]).then(() => { view.trFast = Date.now(); }).catch(() => null);
+    exec(HC, ["keys", term.address, "esc"]).then(() => { view.trFast = Date.now(); }).catch(() => null);
     cx.notify();
   };
   // A command or agent running: it goes to the background (Ctrl+B in its terminal; ⌘B is taken here).
   const background = (cx) => {
     if (!term) return;
-    exec("hc", ["keys", term.address, "ctrl+b"]).then(() => { view.trFast = Date.now(); }).catch(() => null);
+    exec(HC, ["keys", term.address, "ctrl+b"]).then(() => { view.trFast = Date.now(); }).catch(() => null);
     cx.notify();
   };
   const composer = isSub ? null : ["up", "down", "tab", "escape"].reduce((el, k) => el.on_action(`hive_cmd_${k}`, (_e, cx) => cmdKey(k, cx)),

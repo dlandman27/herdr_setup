@@ -3,11 +3,13 @@
 import { div, image, svg } from "gpui-kit";
 import { MONO, N as NEUTRAL, O, R, T } from "./look.js";
 import { Input, h_flex, v_flex } from "gpui-base";
-import { exec, notify, setShared, shared } from "herdr";
+import { exec, notify, setShared, shared, home } from "herdr";
 import { projectSlug } from "./hive.js";
 import * as ui from "./ui.js";
 import { linearEmoji } from "./linear-icons.js";
 import { BACKDROP_TINT, HIVE, LINEAR_KEYCHAIN, PIPE, openModal } from "./main.js";
+// hc by its full path: Herdr can start without the shell's PATH (~/.local/bin isn't on it).
+const HC = `${home()}/.local/bin/hc`;
 
 export const projectsMethods = {
   // Projects: a card per project (its backdrop, progress, queen, what's waiting); a click opens it.
@@ -50,7 +52,7 @@ export const projectsMethods = {
     if (h) h.removed = removed ? "now" : null;
     else if (removed) this.hives = [...(this.hives ?? []), { project: name, removed: "now" }];
     const lead = this.plans[name]?.lead;
-    if (removed && lead) exec("hc", ["kill", lead]).catch(() => null); // her work is done; the plan keeps her log
+    if (removed && lead) exec(HC, ["kill", lead]).catch(() => null); // her work is done; the plan keeps her log
     cx.notify();
     cx.spawn(async (cx) => {
       const r = await exec(PIPE, ["hive", removed ? "remove" : "restore", h?.project ?? name]).catch((e) => ({ code: 1, stderr: String(e) }));

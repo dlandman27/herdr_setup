@@ -15,6 +15,10 @@ simulator and Metro while a mobile tester holds them.
   cleanup dismiss                clear the last audit (the notch stops asking)
 """
 import importlib.machinery, importlib.util, json, os, re, signal, subprocess, sys, time
+import glob as _glob, os as _os
+# Herdr may start without the login shell's PATH (gh is in Homebrew, claude and node in nvm): add them.
+_os.environ["PATH"] = ":".join(dict.fromkeys([*_os.environ.get("PATH", "/usr/bin:/bin").split(":"), "/opt/homebrew/bin", "/usr/local/bin",
+    _os.path.expanduser("~/.local/bin"), *sorted(_glob.glob(_os.path.expanduser("~/.nvm/versions/node/*/bin")), reverse=True)]))
 
 HOME = os.path.expanduser("~")
 ROOT = os.path.join(HOME, ".claude", "pipeline")

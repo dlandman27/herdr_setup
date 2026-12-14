@@ -22,6 +22,8 @@ const canWeb = () => {
 };
 import { MONO, N as NEUTRAL, O, R, SANS, T, isLight } from "./look.js";
 import { loadSessions, openSession, titleOf } from "./sessions.js";
+// hc by its full path: Herdr can start without the shell's PATH (~/.local/bin isn't on it).
+const HC = `${home()}/.local/bin/hc`;
 
 const KEY = "pipeline.rightTabs";
 // The panel header's colour: lighter than the page under it.
@@ -395,7 +397,7 @@ export const rightTabsMethods = {
     // (By full path: a terminal started from the board doesn't always have /bin on its PATH.)
     const shell = ["/bin/zsh", "-lic", 'exec "$@"', "zsh"];
     const cwd = shared("pipeline.sideChatCwd") ?? `${home()}/Documents/projects/herdr_setup`; // (hc doesn't expand ~)
-    const r = id ? await exec("hc", ["run", "--bg", "--json", "--outlive-parent", "--name", `claude-${id.slice(0, 8)}`, "--cwd", cwd, ...shell, "claude", "--session-id", id])
+    const r = id ? await exec(HC, ["run", "--bg", "--json", "--outlive-parent", "--name", `claude-${id.slice(0, 8)}`, "--cwd", cwd, ...shell, "claude", "--session-id", id])
       .catch((e) => ({ code: 1, stderr: String(e) })) : { code: 1 };
     this.ntBusy = null;
     if (r.code !== 0) { this.ntError = (r.stderr || "couldn't start it").trim().split("\n").pop(); cx.notify(); return; }
@@ -406,7 +408,7 @@ export const rightTabsMethods = {
   async sideTerminal(cx) {
     this.ntBusy = "term";
     cx.notify();
-    const r = await exec("hc", ["run", "--bg", "--json", "--outlive-parent", "--name", `term-${Date.now() % 100000}`, "--cwd", home(), "/bin/zsh", "-l"])
+    const r = await exec(HC, ["run", "--bg", "--json", "--outlive-parent", "--name", `term-${Date.now() % 100000}`, "--cwd", home(), "/bin/zsh", "-l"])
       .catch((e) => ({ code: 1, stderr: String(e) }));
     this.ntBusy = null;
     let addr = null;

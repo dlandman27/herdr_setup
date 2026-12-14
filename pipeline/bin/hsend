@@ -4,6 +4,10 @@ presses right after its paste can get lost: the text sits in the input box and n
 sending, look at the input box; if the text is still there, press Enter (an empty box ignores Enter, so
 this never sends twice). Exits with hc send's code."""
 import subprocess, sys, time
+import glob as _glob, os as _os
+# Herdr may start without the login shell's PATH (gh is in Homebrew, claude and node in nvm): add them.
+_os.environ["PATH"] = ":".join(dict.fromkeys([*_os.environ.get("PATH", "/usr/bin:/bin").split(":"), "/opt/homebrew/bin", "/usr/local/bin",
+    _os.path.expanduser("~/.local/bin"), *sorted(_glob.glob(_os.path.expanduser("~/.nvm/versions/node/*/bin")), reverse=True)]))
 
 def box_holds(addr, text):
     """The input box's line (❯ …) starts with the text's first line."""

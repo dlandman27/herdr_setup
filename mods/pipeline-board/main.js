@@ -47,6 +47,10 @@ import { Overview as TicketOverview, prefetchIssue } from "./ticket/overview.js"
 import { islandMethods, clock24 } from "./island.js";
 import { weatherMethods, weatherHex, weatherTint, weatherIsLight } from "./weather.js";
 import { openLink } from "./links.js";
+// hc by its full path: Herdr can start without the shell's PATH (~/.local/bin isn't on it).
+const HC = `${home()}/.local/bin/hc`;
+// gh by its full path: Herdr can start without the shell's PATH (Homebrew isn't on it).
+const GH = "/opt/homebrew/bin/gh";
 // (Text boxes note a press in them, so an area's click doesn't take the keys back: remote.js.)
 patchTextBoxes(gpuiBase);
 
@@ -679,7 +683,7 @@ export default class PipelineBoard extends View {
       if (seen >= QUIET || (attend > seen)) continue;
       if (this.quieted.get(k.address) === seen) continue; // asked already for this state
       this.quieted.set(k.address, seen);
-      exec("hc", ["label", k.address, `herdr.seen=${QUIET}`]);
+      exec(HC, ["label", k.address, `herdr.seen=${QUIET}`]);
     }
   }
 
@@ -3188,7 +3192,7 @@ export default class PipelineBoard extends View {
       const plan = a.project ? JSON.parse(await fs.readFile(`${ROOT}/projects/${projectSlug(a.project)}.json`, "utf8")) : null;
       this.apPlan = plan;
     } catch { this.apPlan = null; }
-    const r = await exec("hc", ["ls"]).catch(() => null);
+    const r = await exec(HC, ["ls"]).catch(() => null);
     try { this.apTerms = JSON.parse(r?.stdout ?? "{}").terminals ?? []; } catch { this.apTerms = []; }
     cx.notify();
   }
@@ -4495,7 +4499,7 @@ export default class PipelineBoard extends View {
     this.prFinding = true;
     cx.spawn(async (cx) => {
       for (const id of want) {
-        const r = await exec("gh", ["search", "prs", id, "--match", "title", "--owner", "ChalkboardHQ", "--owner", "cb-libs", "--json", "url,title", "--limit", "20"], { timeout: 30000 });
+        const r = await exec(GH, ["search", "prs", id, "--match", "title", "--owner", "ChalkboardHQ", "--owner", "cb-libs", "--json", "url,title", "--limit", "20"], { timeout: 30000 });
         let urls = [];
         try { urls = JSON.parse(r.stdout).filter((x) => new RegExp(`\\b${id}\\b`).test(x.title)).map((x) => x.url); } catch {}
         this.prFound[id] = { urls, at: Date.now() };
@@ -4578,7 +4582,7 @@ export default class PipelineBoard extends View {
     cx.spawn(async (cx) => {
       for (let i = 0; i < urls.length; i += 4) {
         await Promise.all(urls.slice(i, i + 4).map(async (url) => {
-          const r = await exec("gh", ["pr", "view", url, "--json", fields], { timeout: 30000 });
+          const r = await exec(GH, ["pr", "view", url, "--json", fields], { timeout: 30000 });
           try { this.prState[url] = { ...JSON.parse(r.stdout), at: Date.now() }; }
           catch { this.prState[url] = { state: null, title: null, at: Date.now(), error: (r.stderr || "").trim() }; }
         }));
@@ -4771,7 +4775,7 @@ export default class PipelineBoard extends View {
       return;
     }
     const shell = ["zsh", "-lic", 'exec "$@"', "zsh"];
-    exec("hc", ["run", "--bg", "--json", "--outlive-parent", "--name", `queen-${projectSlug(name)}`.slice(0, 32).replace(/-+$/, ""), "--cwd", WORK, ...shell, ...BOT, `/project-lead "${name}"`])
+    exec(HC, ["run", "--bg", "--json", "--outlive-parent", "--name", `queen-${projectSlug(name)}`.slice(0, 32).replace(/-+$/, ""), "--cwd", WORK, ...shell, ...BOT, `/project-lead "${name}"`])
       .then((r) => { if (r.code !== 0) { this.queenStarted.delete(name); this.planErrors[name] = `Queen didn't start: ${(r.stderr || r.stdout || "hc run failed").trim().split("\n")[0]}`; } });
   }
 

@@ -11,6 +11,10 @@ import { threads, historyLine, relationRows, resourceRows } from "./issue-view.j
 // The board's look (a copy of pipeline-board/look.js; tests/look-sync.test.mjs keeps them the same):
 // the ticket window draws with the board's colours and type scale, not Herdr's theme.
 import { O, T, R, MONO, JOB_COLOR, COLUMN_COLOR, N, applyMode, themeIsLight } from "./look.js";
+// hc by its full path: Herdr can start without the shell's PATH (~/.local/bin isn't on it).
+const HC = `${home()}/.local/bin/hc`;
+// gh by its full path: Herdr can start without the shell's PATH (Homebrew isn't on it).
+const GH = "/opt/homebrew/bin/gh";
 // Tailwind's neutrals, as the board's lists and cards use them: the window on 900, chips and buttons 800.
 // A modal's entrance: drawn transparent and a little low, then (once it's on screen) faded in as it
 // rises. GPUI animates the change; shown flips one frame after the modal opens.
@@ -204,7 +208,7 @@ export class Overview {
   fetchPrs(cx) {
     cx.spawn(async (cx) => {
       for (const x of this.ticket?.prs ?? []) {
-        const r = await exec("gh", ["pr", "view", x.url, "--json", "headRefName,state,isDraft"]).catch(() => null);
+        const r = await exec(GH, ["pr", "view", x.url, "--json", "headRefName,state,isDraft"]).catch(() => null);
         if (r?.code === 0) this.prInfo[x.url] = JSON.parse(r.stdout);
       }
       cx.notify();
@@ -231,13 +235,13 @@ export class Overview {
   needDone(k) {
     const bot = this.asker(k);
     exec(`${ROOT}/bin/pipe`, ["clear", k.id]);
-    if (bot) exec("hc", ["send", bot, `Dylan marked this done on the board: "${k.needs.text}". Carry on from there (check it yourself if you need to).`]);
+    if (bot) exec(HC, ["send", bot, `Dylan marked this done on the board: "${k.needs.text}". Carry on from there (check it yourself if you need to).`]);
   }
 
   // An answer (an option button, or the reply box) goes to the asking bot; the flag clears.
   answer(k, text) {
     const bot = this.asker(k);
-    if (bot) exec("hc", ["send", bot, `Dylan's answer to "${k.needs?.text ?? ""}": ${text}`]);
+    if (bot) exec(HC, ["send", bot, `Dylan's answer to "${k.needs?.text ?? ""}": ${text}`]);
     exec(`${ROOT}/bin/pipe`, ["clear", k.id]);
   }
 
@@ -245,7 +249,7 @@ export class Overview {
     const text = this.reply.value().trim();
     if (!text || !this.ticket) return;
     const bot = this.asker(this.ticket);
-    if (bot) exec("hc", ["send", bot, this.ticket.needs ? `Dylan's answer to "${this.ticket.needs.text}": ${text}` : `Dylan: ${text}`]);
+    if (bot) exec(HC, ["send", bot, this.ticket.needs ? `Dylan's answer to "${this.ticket.needs.text}": ${text}` : `Dylan: ${text}`]);
     if (this.ticket.needs && !this.ticket.needs.auto) exec(`${ROOT}/bin/pipe`, ["clear", this.ticket.id]);
     this.reply.set_value("");
   }

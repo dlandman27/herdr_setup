@@ -3,12 +3,14 @@
 import { div, image, svg } from "gpui-kit";
 import { JOB_COLOR, MONO, N as NEUTRAL, O, R, SANS, T } from "./look.js";
 import { Textarea, h_flex, v_flex } from "gpui-base";
-import { closeOverlay, exec, openOverlay, props, setShared, shared } from "herdr";
+import { closeOverlay, exec, openOverlay, props, setShared, shared, home } from "herdr";
 import { projectSlug } from "./hive.js";
 import * as ui from "./ui.js";
 import { sessionNeedItem, sessionNeeds } from "./needs.js";
 import { HIVE, JOB, PIPE, REVIEW, ago, linkify, queenIcon } from "./main.js";
 import { openLink } from "./links.js";
+// hc by its full path: Herdr can start without the shell's PATH (~/.local/bin isn't on it).
+const HC = `${home()}/.local/bin/hc`;
 
 export const needsPageMethods = {
   // Needs you with nothing waiting: the sleeping ram, a still squiggle under it, and what's going on
@@ -201,7 +203,7 @@ export const needsPageMethods = {
   permissionItem(c, need) {
     const role = this.askerRole(c);
     const press = (keys, cx) => cx.spawn(async (cx) => {
-      await exec("hc", ["keys", need.from, ...keys]);
+      await exec(HC, ["keys", need.from, ...keys]);
       await exec(PIPE, ["clear", c.id]);
       await this.load();
       cx.notify();

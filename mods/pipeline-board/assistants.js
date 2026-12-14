@@ -10,6 +10,8 @@ import { blob } from "./blob.js";
 import { openSession } from "./sessions.js";
 import { BOT, ROOT, WORK, ymd } from "./main.js";
 import { openLink } from "./links.js";
+// hc by its full path: Herdr can start without the shell's PATH (~/.local/bin isn't on it).
+const HC = `${home()}/.local/bin/hc`;
 
 const AS_CARD = { w: 440, h: 470 }; // every assistant card the same size (the new-assistant card too)
 // An assistant's name: what it does ("Standup Bot"); its character only draws its face.
@@ -74,7 +76,7 @@ export const assistantsMethods = {
   runAssistant(a, by = "schedule") {
     const today = ymd();
     const shell = ["zsh", "-lic", 'exec "$@"', "zsh"];
-    return exec("hc", ["run", "--bg", "--json", "--outlive-parent", "--name", `${a.name}-${today}-${Date.now() % 10000}`.slice(0, 32), "--cwd", WORK, ...shell, ...BOT, a.run])
+    return exec(HC, ["run", "--bg", "--json", "--outlive-parent", "--name", `${a.name}-${today}-${Date.now() % 10000}`.slice(0, 32), "--cwd", WORK, ...shell, ...BOT, a.run])
       .then(async (r) => {
         let addr = null;
         try { addr = JSON.parse(r.stdout).address; } catch {}
@@ -224,7 +226,7 @@ export const assistantsMethods = {
         + "Then add it to pipeline/assistants.json (follow its _doc and the standup entry) and write its skill in skills/<name>/SKILL.md, "
         + "modelled on skills/standup. Show me the entry and the skill before you finish.";
       const shell = ["zsh", "-lic", 'exec "$@"', "zsh"];
-      const r = id ? await exec("hc", ["run", "--bg", "--json", "--outlive-parent", "--name", `claude-${id.slice(0, 8)}`, "--cwd", repo, ...shell, "claude", "--session-id", id, prompt])
+      const r = id ? await exec(HC, ["run", "--bg", "--json", "--outlive-parent", "--name", `claude-${id.slice(0, 8)}`, "--cwd", repo, ...shell, "claude", "--session-id", id, prompt])
         .catch(() => null) : null;
       this.asMaking = false;
       let ok = false;

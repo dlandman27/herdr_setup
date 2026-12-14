@@ -12,6 +12,10 @@ through `pipe hive need`). It doesn't rely on Herdr's agent status, which Claude
   UserPromptSubmit / PostToolUse AskUserQuestion / SessionEnd   answered: clear what this session raised
 """
 import json, os, re, subprocess, sys, time
+import glob as _glob, os as _os
+# Herdr may start without the login shell's PATH (gh is in Homebrew, claude and node in nvm): add them.
+_os.environ["PATH"] = ":".join(dict.fromkeys([*_os.environ.get("PATH", "/usr/bin:/bin").split(":"), "/opt/homebrew/bin", "/usr/local/bin",
+    _os.path.expanduser("~/.local/bin"), *sorted(_glob.glob(_os.path.expanduser("~/.nvm/versions/node/*/bin")), reverse=True)]))
 
 PIPE = os.path.join(os.path.dirname(os.path.realpath(__file__)), "pipe")
 ROOT = os.environ.get("PIPELINE_ROOT") or os.path.expanduser("~/.claude/pipeline")

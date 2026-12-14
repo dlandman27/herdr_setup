@@ -20,6 +20,10 @@ Each show is ~/.claude/pipeline/shows/<id>.json; the board watches that folder a
 right panel. Prints the id.
 """
 import argparse, datetime, glob, json, os, re, sys, tempfile, time, uuid
+import glob as _glob, os as _os
+# Herdr may start without the login shell's PATH (gh is in Homebrew, claude and node in nvm): add them.
+_os.environ["PATH"] = ":".join(dict.fromkeys([*_os.environ.get("PATH", "/usr/bin:/bin").split(":"), "/opt/homebrew/bin", "/usr/local/bin",
+    _os.path.expanduser("~/.local/bin"), *sorted(_glob.glob(_os.path.expanduser("~/.nvm/versions/node/*/bin")), reverse=True)]))
 
 ROOT = os.environ.get("PIPELINE_ROOT") or os.path.expanduser("~/.claude/pipeline")
 SHOWS = os.path.join(ROOT, "shows")

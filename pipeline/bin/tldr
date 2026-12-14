@@ -7,6 +7,10 @@
 Kept per commit (~/.claude/pipeline/tldr/), so a PR seen before answers at once until it gets new commits.
 """
 import glob, hashlib, json, os, shutil, subprocess, sys
+import glob as _glob, os as _os
+# Herdr may start without the login shell's PATH (gh is in Homebrew, claude and node in nvm): add them.
+_os.environ["PATH"] = ":".join(dict.fromkeys([*_os.environ.get("PATH", "/usr/bin:/bin").split(":"), "/opt/homebrew/bin", "/usr/local/bin",
+    _os.path.expanduser("~/.local/bin"), *sorted(_glob.glob(_os.path.expanduser("~/.nvm/versions/node/*/bin")), reverse=True)]))
 
 ROOT = os.path.join(os.path.expanduser("~"), ".claude", "pipeline", "tldr")
 MAX_DIFF = 60000

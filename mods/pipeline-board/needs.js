@@ -5,12 +5,14 @@
 // permission is a key press there, a question its turn ended on is a reply); one elsewhere is listed
 // with its transcript a click away.
 import { div, svg } from "gpui-kit";
-import { exec, shared, setShared, props, terminals, agents, window as herdrWindow } from "herdr";
+import { exec, shared, setShared, props, terminals, agents, window as herdrWindow, home } from "herdr";
 import { O, T, R, MONO } from "./look.js";
 import * as ui from "./ui.js";
 import { DESK, HSEND } from "./home.js";
 import { openSession } from "./sessions.js";
 import { navHist } from "./recent.js";
+// hc by its full path: Herdr can start without the shell's PATH (~/.local/bin isn't on it).
+const HC = `${home()}/.local/bin/hc`;
 
 const EMBER = "#f08a4b";
 
@@ -72,7 +74,7 @@ export function sessionNeedItem(view, n) {
   const id = `sneed-${n.id.slice(0, 8)}`;
   const here = Boolean(n.addr) && !(shared("pipeline.down") ?? []).includes(n.addr);
   const keys = (list, cx) => cx.spawn(async (cx) => {
-    await exec("hc", ["keys", n.addr, ...list]).catch(() => null);
+    await exec(HC, ["keys", n.addr, ...list]).catch(() => null);
     await drop(n);
     cx.notify();
   });
