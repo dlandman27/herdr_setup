@@ -7,7 +7,7 @@ import { closeOverlay, exec, openOverlay, props, setShared, shared, home } from 
 import { projectSlug } from "./hive.js";
 import * as ui from "./ui.js";
 import { sessionNeedItem, sessionNeeds } from "./needs.js";
-import { HIVE, JOB, PIPE, REVIEW, ago, linkify, queenIcon } from "./main.js";
+import { HIVE, JOB, PIPE, REVIEW, ago, linkify, queenIcon, SOLIDS } from "./main.js";
 import { openLink } from "./links.js";
 // hc by its full path: Herdr can start without the shell's PATH (~/.local/bin isn't on it).
 const HC = `${home()}/.local/bin/hc`;
@@ -139,7 +139,8 @@ export const needsPageMethods = {
           .child(div().text_size(T.sm).text_color(O.mutedFg).child("Nothing needs you right now.")));
     return div().id("needs-morph-frame").size_full().flex().justify_center().items_start().font_family(SANS).text_size(T.base).text_color(O.fg)
       .child(div().id("needs-morph").relative().flex_none().w(on ? W : fromW).h(h).rounded(on ? 22 : 15)
-        .bg(NEUTRAL[900]).border(1).border_color(O.cardEdge).shadow_lg().overflow_hidden()
+        // (The window's own background, the one picked in Settings: a gradient's falls back to the page black.)
+        .bg(SOLIDS[this.appBackdrop?.()] ?? O.page).border(1).border_color(O.cardEdge).shadow_lg().overflow_hidden()
         .transition("width", { duration: 260, easing: "ease-out" }).transition("height", { duration: 280, easing: "ease-out" })
         .child(div().absolute().top(0).left(on ? 0 : Math.round((fromW - W) / 2)).transition("left", { duration: 260, easing: "ease-out" })
           .opacity(on ? 1 : 0).transition("opacity", { duration: 200, easing: "ease-out" })

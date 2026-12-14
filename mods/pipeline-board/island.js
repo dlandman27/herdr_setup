@@ -8,6 +8,7 @@ import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, shared, setShared, openOverlay, closeOverlay, props } from "herdr";
 import { describe, category } from "./weather-sky.js";
+import { SOLIDS } from "./main.js"; // (a cycle, but only used while drawing)
 import { O, T, R, MONO, SANS, N } from "./look.js";
 import { activityMark } from "./activity.js";
 import { sessionNeeds, openIt } from "./needs.js";
@@ -165,7 +166,7 @@ export const islandMethods = {
     const h = on && this.iiH ? this.iiH : 30;
     return div().id("isl-info-frame").size_full().flex().justify_center().items_start().font_family(SANS)
       .child(div().id("isl-morph").relative().flex_none().w(on ? W : fromW).h(h).rounded(on ? 22 : 15)
-        .bg(N[900]).border(1).border_color(O.cardEdge).shadow_lg().overflow_hidden()
+        .bg(SOLIDS[this.appBackdrop?.()] ?? O.page).border(1).border_color(O.cardEdge).shadow_lg().overflow_hidden()
         .transition("width", { duration: 260, easing: "ease-out" }).transition("height", { duration: 280, easing: "ease-out" })
         .child(div().absolute().top(0).left(on ? 0 : Math.round((fromW - W) / 2)).transition("left", { duration: 260, easing: "ease-out" })
           .opacity(on ? 1 : 0).transition("opacity", { duration: 200, easing: "ease-out" }).child(content)));
