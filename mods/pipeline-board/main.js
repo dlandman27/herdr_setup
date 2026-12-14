@@ -4348,7 +4348,8 @@ export default class PipelineBoard extends View {
       .children((lp.teams?.nodes ?? []).slice(0, 1).map((tm) => prop("Teams", div().child(tm.name))))
       .child(prop("Queen", queenRow))
       // The pull queue's switch (pipe pull): on, the next ticket starts by itself when a build slot frees up.
-      .when(plan.phase === "building", (el) => el.child(prop("Auto-pull", this.autoPullSwitch(name, plan)))));
+      .when(plan.phase === "building", (el) => el.child(prop("Auto-pull", this.autoPullSwitch(name, plan)))
+        .child(prop("Pull from", this.pullScope(name, plan)))));
     const num = (label, n, color) => v_flex().flex_1().gap(2)
       .child(h_flex().gap(6).items_center().child(div().size(8).rounded(2).bg(color)).child(div().text_size(T.sm).text_color(O.mutedFg).child(label)))
       .child(div().text_size(T.lg).font_semibold().text_color(O.fg).child(String(n)));
@@ -5249,6 +5250,32 @@ export default class PipelineBoard extends View {
         .child(div().absolute().top(2).left(on ? 14 : 2).size(14).rounded_full().bg("#ffffff").shadow_sm().transition("left", { duration: 160, easing: "ease-out" })))
       .child(div().text_size(T.sm).font_medium().text_color(O.fg).child(label ?? (on ? "On" : "Off")))
       .when(!label && Boolean(b), (el) => el.child(div().text_size(T.xs).text_color(O.passive).child(`building ${b.used}/${b.limit}`)));
+  }
+
+  // Which milestones auto-pull may start from: all, or just the ones picked ("only do milestone 0").
+  pullScope(name, plan) {
+    const only = plan?.pull_only ?? [];
+    const names = (plan?.milestones ?? []).map((m) => m.name);
+    const key = `ps-${projectSlug(name)}`, open = this.pullScopeOpen === name;
+    const label = only.length ? only.map((m) => milestoneShort(m)).join(", ") : "All milestones";
+    const pick = (args, cx) => {
+      this.pullScopeOpen = null;
+      if (this.plans[name]) this.plans[name] = { ...this.plans[name], pull_only: args[0] === "--all-milestones" ? [] : [args[1]] };
+      cx.notify();
+      cx.spawn(async (cx) => { await exec(PIPE, ["pull", name, ...args]).catch(() => null); this.refreshPlan(name, cx); });
+    };
+    const row = (id, text, on, args) => h_flex().id(`${key}-${id}`).h(30).px(8).gap(8).items_center().rounded(R.md).cursor_pointer()
+      .hover((st) => st.bg(O.hover)).on_click((_e, cx) => pick(args, cx))
+      .child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(O.fg).child(text))
+      .when(on, (el) => el.child(div().text_size(T.sm).text_color(O.fg).child("✓")));
+    return Popup.new(`${key}-pop`, h_flex().id(key).h(24).px(6).gap(6).items_center().rounded(R.sm).cursor_pointer().hover((st) => st.bg(O.hover))
+      .on_click((_e, cx) => { this.pullScopeOpen = open ? null : name; cx.notify(); })
+      .child(div().text_size(T.sm).text_color(O.fg).child(label))
+      .child(svg("mods/workspace-chrome/chevron-down.svg").size(11).text_color(O.mutedFg))).anchor("top_left")
+      .when(open, (el) => el.content(v_flex().id(`${key}-menu`).mt(6).w(260).p(6).gap(2).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg()
+        .on_mouse_down_out((_e, cx) => { this.pullScopeOpen = null; cx.notify(); })
+        .child(row("all", "All milestones", !only.length, ["--all-milestones"]))
+        .children(names.map((n, i) => row(`m${i}`, `Only ${n}`, only.length === 1 && only[0] === n, ["--only", n])))));
   }
 
   setAutoPull(name, on, cx) {

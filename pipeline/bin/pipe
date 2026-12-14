@@ -1623,8 +1623,11 @@ def pull_plan(h, ledger=None, pr=None):
     score = {x["id"]: x["score"] for x in (priorities() if pr is None else pr)}
     holds = set(h.get("holds") or [])
     ms = [m["name"] for m in h.get("milestones") or []]
+    # "Only do milestone 0": pull_only lists the milestones it may start from (empty: any).
+    only = set(h.get("pull_only") or [])
     cands = [x for x in h.get("tickets") or []
              if x.get("mine") and not x.get("done") and x["id"] not in led and x["id"] not in holds
+             and (not only or x.get("milestone") in only)
              and x.get("type") in ("backlog", "unstarted", "triage") and not x.get("blockedBy")]
     cands.sort(key=lambda x: (ms.index(x["milestone"]) if x.get("milestone") in ms else len(ms), milestone_rank(x.get("milestone")),
                               -score.get(x["id"], 0), (x.get("priority") or 5), int(x["id"].split("-")[1])))
@@ -1697,11 +1700,11 @@ def pull_soon():
 
 
 def cmd_pull(args):
-    """pull NAME|--all [--dry] | pull NAME --on|--off | pull NAME --hold ID|--unhold ID
+    """pull NAME|--all [--dry] | pull NAME --on|--off | pull NAME --hold ID|--unhold ID | pull NAME --only M0 [--only M1] | --all-milestones
     the pull queue: start the next tickets while the project's build lane has room (auto-pull on)"""
     dry = "--dry" in args
-    o, rest = opts([a for a in args if a != "--dry"], ["hold", "unhold"])
-    flags = {a for a in rest if a in ("--on", "--off", "--all")}
+    o, rest = opts([a for a in args if a != "--dry"], ["hold", "unhold"], multi=["only"])
+    flags = {a for a in rest if a in ("--on", "--off", "--all", "--all-milestones")}
     rest = [a for a in rest if a not in flags]
     if "--all" in flags:
         print(json.dumps(pull_all(dry), indent=2))
@@ -1709,7 +1712,7 @@ def cmd_pull(args):
     if not rest:
         die("usage: pipe pull NAME|--all [--dry] | pipe pull NAME --on|--off | --hold ID | --unhold ID")
     name = " ".join(rest)
-    if flags & {"--on", "--off"} or o.get("hold") or o.get("unhold"):
+    if flags & {"--on", "--off", "--all-milestones"} or o.get("hold") or o.get("unhold") or o.get("only"):
         with locked():
             h = read_hive(name) or die(f"no project {name!r}")
             if "--on" in flags: h["auto_pull"] = True
@@ -1718,6 +1721,15 @@ def cmd_pull(args):
             if o.get("hold"): holds.add(norm_id(o["hold"]))
             if o.get("unhold"): holds.discard(norm_id(o["unhold"]))
             h["holds"] = sorted(holds)
+            # --only "M0" (or its full name): only those milestones; --all-milestones: any.
+            if o.get("only"):
+                names = [m["name"] for m in h.get("milestones") or []]
+                pick = [next((n for n in names if n == w or n.split(":")[0].strip().lower() == w.strip().lower()), None) for w in o["only"]]
+                if None in pick:
+                    die(f"no milestone {o['only'][pick.index(None)]!r} in {h['project']} ({', '.join(names)})")
+                h["pull_only"] = pick
+            if "--all-milestones" in flags:
+                h.pop("pull_only", None)
             write_hive(h)
         if "--on" in flags:
             cmd_hive(["log", h["project"], "Auto-pull on: tickets start by themselves as slots free up"])
