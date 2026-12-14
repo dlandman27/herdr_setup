@@ -5,7 +5,7 @@
 // permission is a key press there, a question its turn ended on is a reply); one elsewhere is listed
 // with its transcript a click away.
 import { div, svg } from "gpui-kit";
-import { exec, shared, setShared, props, terminals, agents, window as herdrWindow, home } from "herdr";
+import { exec, shared, setShared, props, terminals, agents, window as herdrWindow, home, closeOverlay } from "herdr";
 import { O, T, R, MONO } from "./look.js";
 import * as ui from "./ui.js";
 import { DESK, HSEND } from "./home.js";
@@ -61,6 +61,8 @@ const face = () => div().size(30).flex_none().rounded_full().bg(EMBER + "33").bo
 
 // What Hive does with a session: its chat (in Herdr), or its transcript on the Agents page.
 export function openIt(view, n) {
+  // (From the top bar's dropdown: shut it, or the chat opens hidden behind it.)
+  if (props()?.needsMenu && props()?.overlay != null) { try { closeOverlay(props().overlay); } catch {} }
   const a = { key: `sess-${n.id}`, session: n.id, cwd: n.cwd, addr: n.addr, role: "assistant", robot: null, queen: null,
     project: null, ticket: null, who: n.title ?? "Claude" };
   // (From the top bar's copy, the board opens it.)

@@ -5619,8 +5619,15 @@ export default class PipelineBoard extends View {
   }
 
   // Dylan picked an answer: it goes to the bot that asked, and the flag clears.
+  // An answer shows as sent straight away (the item turns into "✓ Sent: …"), before the bot and the
+  // ledger catch up; kept 5 minutes, or until the ask is gone.
+  markAnswered(key, text) { (this.answered ??= {})[key] = { text, at: Date.now() }; }
+  wasAnswered(key) { const a = this.answered?.[key]; return a && Date.now() - a.at < 300000 ? a : null; }
+
   answer(c, text, cx) {
     const need = c.raw?.needs?.text ?? "";
+    this.markAnswered(c.id, text);
+    cx.notify();
     cx.spawn(async (cx) => {
       const to = c.raw?.needs?.from ?? c.agent;
       if (to) await sendBot(to, `Dylan's answer to "${need}": ${text}`);
@@ -5634,6 +5641,8 @@ export default class PipelineBoard extends View {
   // action moves it on.)
   // An answer to a queen's project question (approve the PRD, the tech plan, the breakdown, …).
   answerHive(name, need, text, cx) {
+    this.markAnswered(`h:${name}`, text);
+    cx.notify();
     cx.spawn(async (cx) => {
       if (need.from) await sendBot(need.from, `Dylan's answer to "${need.text}": ${text}`);
       await exec(PIPE, ["hive", "clear", name]);

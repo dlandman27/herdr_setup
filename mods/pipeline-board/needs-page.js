@@ -110,6 +110,9 @@ export const needsPageMethods = {
   needsMenu(t, mine, hiveNeeds) {
     const sess = sessionNeeds(), n = mine.length + hiveNeeds.length + sess.length;
     this.compactNeeds = true;
+    // Everything answered: shut the dropdown a moment after (the ✓ shows first).
+    const open = mine.filter((c) => !this.wasAnswered(c.id)).length + hiveNeeds.filter(([nm]) => !this.wasAnswered(`h:${nm}`)).length + sess.length;
+    if (n > 0 && open === 0 && props()?.overlay != null && !this.nmShutT) this.nmShutT = this.renderCx?.timer.after(900, () => closeOverlay(props().overlay));
     if (!this.nmShown && !this.nmT) this.nmT = this.renderCx?.timer.after(16, (cx) => { this.nmShown = true; cx.notify(); });
     // (Sized by what's in it, not by the popup: a list that flexes to fill an unsized box collapses.)
     // (No taller than the popup it's in: past that its list scrolls.)
@@ -153,29 +156,46 @@ export const needsPageMethods = {
       .when(actions.length + tools.length > 0, (el) => el.child(h_flex().gap(6).flex_wrap().items_center().children([...actions, ...tools])));
   },
 
+  // An answered item, until the ask clears: who and what, and what you sent, quiet.
+  sentItem(id, who, where, text) {
+    return h_flex().id(`${id}-sent`).w_full().px(12).py(10).gap(8).items_center().rounded(16).bg(O.fg + "05")
+      .child(svg("mods/workspace-chrome/check.svg").size(13).flex_none().text_color(O.ready))
+      .child(div().flex_none().text_size(T.sm).font_medium().text_color(O.mutedFg).child(who))
+      .child(div().flex_none().text_size(T.xs).text_color(O.passive).child(where))
+      .child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(O.fg).child(`Sent: ${text}`));
+  },
+
   needReplyEl() { return Textarea.new(this.needReply).w_full().text_size(T.base); },
 
   // Each item says what's asked and offers the answers: a stage's own actions (review, release),
   // the bot's options as buttons, Reply for anything else, Done for a plain to-do.
   needsStrip(t, list, hiveNeeds = []) {
     const armed = (c) => Date.now() < (this.armed?.[c.id] ?? 0);
+    // In the top bar's dropdown, a button that opens something (a chat, the ticket) shuts the dropdown, or
+    // what it opened sits hidden behind it and the click seems to do nothing.
+    const shut = (fn) => (cx) => { fn(cx); if (props()?.needsMenu && props()?.overlay != null) closeOverlay(props().overlay); };
     return v_flex().gap(10).w_full()
       .children(hiveNeeds.map(([name, need]) => {
         const k = projectSlug(name);
+        const sent = this.wasAnswered(`h:${name}`);
+        if (sent) return this.sentItem(`hneed-${k}`, this.plans[name]?.queen ?? "Queen", name, sent.text);
         const queen = this.plans[name]?.queen;
         return this.needItem(`hneed-${k}`, {
           edge: HIVE.honey, face: queenIcon(queen, 30, "waiting"), who: queen ?? "Queen", tint: JOB_COLOR.queen, where: name, title: queen ?? null, since: need.at, text: need.text,
           onClick: (cx) => { this.pickTab(name); cx.notify(); },
           choices: (need.options ?? []).map((o) => [o, (cx) => this.answerHive(name, need, o, cx)]),
-          tools: [ui.button(`hsess-${k}`, "Open chat", { variant: "outline", size: "xs", onClick: (cx) => (this.queenAgent(name) ? this.popQueen(name) : this.openQueen(name, cx)) })],
+          tools: [ui.button(`hsess-${k}`, "Open chat", { variant: "outline", size: "xs", onClick: shut((cx) => (this.queenAgent(name) ? this.popQueen(name) : this.openQueen(name, cx))) })],
           // A note with nothing to choose (e.g. "Project done"): Dismiss clears it.
           actions: (need.options ?? []).length ? [] : [ui.button(`hdismiss-${k}`, "Dismiss", { variant: "secondary", onClick: (cx) => this.answerHive(name, need, "Seen", cx) })],
         });
       }))
       .children(list.map((c) => {
         if (c.stuck && !c.you) return this.stuckItem(t, c);
+        const sent = this.wasAnswered(c.id);
+        if (sent) return this.sentItem(`need-${c.id}`, this.askerRobot(c) ?? JOB(this.askerRole(c)), c.id, sent.text);
         const need = c.raw?.needs ?? {};
-        const options = need.options ?? [];
+        // A ✋ merge stage asks without options of its own: give it the two answers.
+        const options = need.options?.length ? need.options : c.stage === "ready-to-merge" ? ["Merge", "Not yet"] : [];
         if (need.kind === "permission" && need.from) return this.permissionItem(c, need);
         // The chat to open: the bot that asked, else the ticket's current bot, else its shepherd.
         const chat = need.from ?? c.agent ?? c.raw?.agents?.shepherd ?? null;
@@ -190,9 +210,9 @@ export const needsPageMethods = {
           since: need.at ?? c.since, text: this.stageAsk(c.raw) ?? need.text ?? c.label, onClick: () => this.openTicket(c),
           choices: options.map((o) => [o, (cx) => this.answer(c, o, cx)]), actions,
           tools: [
-            chat ? ui.button(`sess-${c.id}`, "Open chat", { variant: "outline", size: "xs", onClick: () => this.popChat(this.agentOf(c, chat)) }) : null,
-            c.draft ? ui.button(`draft-${c.id}`, "Slack draft", { variant: "ghost", size: "xs", onClick: () => this.openDraft(c) }) : null,
-            !REVIEW.has(c.stage) ? ui.button(`reply-${c.id}`, "Reply", { variant: "ghost", size: "xs", onClick: () => this.openTicket(c) }) : null,
+            chat ? ui.button(`sess-${c.id}`, "Open chat", { variant: "outline", size: "xs", onClick: shut(() => this.popChat(this.agentOf(c, chat))) }) : null,
+            c.draft ? ui.button(`draft-${c.id}`, "Slack draft", { variant: "ghost", size: "xs", onClick: shut(() => this.openDraft(c)) }) : null,
+            !REVIEW.has(c.stage) ? ui.button(`reply-${c.id}`, "Reply", { variant: "ghost", size: "xs", onClick: shut(() => this.openTicket(c)) }) : null,
           ],
         });
       }));
