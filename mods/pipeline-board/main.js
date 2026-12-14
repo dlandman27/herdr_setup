@@ -208,7 +208,10 @@ export const dockTo = (n) => {
 };
 export const toggleHive = () => {
   if (hiveHidden()) { run("layout.show", { id: "hive" }); run("layout.resize", { id: "hive", px: 268 }); return; }
-  run("layout.resize", { id: "hive", px: shared("pipeline.navWide") === false ? 268 : 48 });
+  // (By its width on screen, which the sidebar notes as it changes: pipeline.hiveW. Herdr's layout keeps the
+  // file's size, not the one it was dragged or snapped to.)
+  const w = shared("pipeline.hiveW");
+  run("layout.resize", { id: "hive", px: (w ?? 268) > 100 ? 48 : 268 });
 };
 // Herdr hands a key command to one copy of the board (not always the same one); a copy that hears it
 // marks it, so if a second copy hears the same press it leaves it.
@@ -996,7 +999,7 @@ export default class PipelineBoard extends View {
       .when(Boolean(extra), (el) => el.child(extra)));
     const h = navHist();
     const left = pill("top-left").flex_none().w(side).pl(88).pr(6)
-      .child(tool("top-nav-toggle", "panel-left", shared("pipeline.navWide") === false ? "Expand the sidebar (⌘\\)" : "Collapse the sidebar (⌘\\)", true, () => toggleHive()))
+      .child(tool("top-nav-toggle", "panel-left", (shared("pipeline.hiveW") ?? 268) > 100 ? "Collapse the sidebar (⌘\\)" : "Expand the sidebar (⌘\\)", true, () => toggleHive()))
       .children([[-1, "chevron-left", "Back (⌘[)"], [1, "chevron-right", "Forward (⌘])"]].map(([step, ic, tip]) => {
         const can = Boolean(h.list[h.i + step]);
         return tool(`top-nav-${step < 0 ? "back" : "fwd"}`, ic, can ? `${tip}: ${h.list[h.i + step].title}` : tip, can, () => navGo(step));
@@ -1124,6 +1127,7 @@ export default class PipelineBoard extends View {
           // out from behind the icons (the full nav keeps its width and is clipped meanwhile); the icons sit in
           // the same spot in both, so the switch doesn't move them.
           const compact = size.width < RAIL_MAX;
+          if (Math.abs((shared("pipeline.hiveW") ?? -1) - size.width) > 1) setShared("pipeline.hiveW", Math.round(size.width));
           this.wantCompact = compact;
           if (compact !== this.compact) { this.compact = compact; cx.notify(); }
           // Herdr snaps the sidebar (layout snap) and closes it itself; this only catches a layout without snap.
