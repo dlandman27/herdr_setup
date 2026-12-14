@@ -5630,9 +5630,11 @@ export default class PipelineBoard extends View {
     cx.notify();
     cx.spawn(async (cx) => {
       const to = c.raw?.needs?.from ?? c.agent;
-      if (to) await sendBot(to, `Dylan's answer to "${need}": ${text}`);
+      // Clear first (a moment), then hand the bot the answer: sending waits for a busy bot to take it,
+      // which held the ask on the board for a minute.
       await exec(PIPE, ["clear", c.id]);
       cx.notify();
+      if (to) await sendBot(to, `Dylan's answer to "${need}": ${text}`);
     });
   }
 
@@ -5644,11 +5646,12 @@ export default class PipelineBoard extends View {
     this.markAnswered(`h:${name}`, text);
     cx.notify();
     cx.spawn(async (cx) => {
-      if (need.from) await sendBot(need.from, `Dylan's answer to "${need.text}": ${text}`);
+      // (Clear first, then send: sending waits on a busy queen.)
       await exec(PIPE, ["hive", "clear", name]);
-      await exec(PIPE, ["hive", "log", name, `Dylan: ${text} (${need.text})`]);
       this.refreshPlan(name, cx);
       cx.notify();
+      await exec(PIPE, ["hive", "log", name, `Dylan: ${text} (${need.text})`]);
+      if (need.from) await sendBot(need.from, `Dylan's answer to "${need.text}": ${text}`);
     });
   }
 
