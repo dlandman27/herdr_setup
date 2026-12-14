@@ -1021,7 +1021,7 @@ export default class PipelineBoard extends View {
       // Shut, Herdr keeps it a moment (herdr.peek already null) while it slides back.
       .left(this.peekIn && peeking() ? 0 : -14).opacity(this.peekIn && peeking() ? 1 : 0)
       .transition("left", { duration: 220, easing: "ease-out" }).transition("opacity", { duration: 180, easing: "ease-out" })
-      .bg(NEUTRAL[800]).border(1).border_color(O.border).shadow_lg().font_family(SANS).text_size(T.base).text_color(O.fg)
+      .bg(O.page).border(1).border_color(O.border).shadow_lg().font_family(SANS).text_size(T.base).text_color(O.fg)
       .child(this.sidebar(t, shared("pipeline.side") ?? {}, "full")));
     // Light copies (a header, a menu, a chat list) only draw: they don't follow the view or start queens.
     const light = Boolean(props()?.chatBar || props()?.paneBar || props()?.docked || props()?.panelMenu || props()?.part === "chats");
