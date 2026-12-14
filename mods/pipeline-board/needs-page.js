@@ -86,7 +86,7 @@ export const needsPageMethods = {
     // menu can grow out of the pill: it starts at the pill's size and spot (fromW) and morphs to its own.
     const W = 540, at = this.topW ? { x: Math.round(this.topW / 2 - W / 2), y: 9 } : undefined;
     const H = Math.min(600, 64 + Math.max(1, n) * 260);
-    this.needsMenuId = openOverlay({ mod: "pipeline-board", kind: "popup", frame: "none", width: W, height: H,
+    this.needsMenuId = openOverlay({ mod: "pipeline-board", kind: "popup", frame: "none", width: W, height: H, linger: 260,
       ...(at ? { at } : {}), props: { part: "pane", scope: "needs", page: "needs", needsMenu: true, maxH: H, fromW: Math.round((this.islW ?? 160) + 20) } });
   },
 
@@ -114,7 +114,7 @@ export const needsPageMethods = {
     this.compactNeeds = true;
     // Everything answered: shut the dropdown a moment after (the ✓ shows first).
     const open = mine.filter((c) => !this.wasAnswered(c.id)).length + hiveNeeds.filter(([nm]) => !this.wasAnswered(`h:${nm}`)).length + sess.length;
-    if (n > 0 && open === 0 && props()?.overlay != null && !this.nmShutT) this.nmShutT = this.renderCx?.timer.after(900, () => closeOverlay(props().overlay));
+    if (n > 0 && open === 0 && props()?.overlay != null && !this.nmShutT) this.nmShutT = this.renderCx?.timer.after(900, (cx) => this.shrinkClose(cx));
     if (!this.nmShown && !this.nmT) this.nmT = this.renderCx?.timer.after(16, (cx) => { this.nmShown = true; cx.notify(); });
     // (Sized by what's in it, not by the popup: a list that flexes to fill an unsized box collapses.)
     // (No taller than the popup it's in: past that its list scrolls.)
@@ -122,7 +122,9 @@ export const needsPageMethods = {
     // The morph: the box starts as the island pill (its width, 30 tall, round) and grows to the menu's width and
     // its content's height (measured: nmH), its words fading in; the content keeps its full width inside,
     // centred, so nothing reflows as it grows.
-    const W = 540, fromW = Math.min(W, props()?.fromW ?? 180), on = Boolean(this.nmShown);
+    // Closing (a click beside it: Herdr shares herdr.closing and waits; or shut from here): it shrinks back into the pill.
+    const closing = this.nmClosing || (props()?.overlay != null && shared("herdr.closing") === props().overlay);
+    const W = 540, fromW = Math.min(W, props()?.fromW ?? 180), on = Boolean(this.nmShown) && !closing;
     const h = on && this.nmH ? Math.min(maxH, this.nmH) : 30;
     const content = v_flex().id("needs-menu").w(W).max_h(maxH).flex_none()
       .on_size_change((size, cx) => { if (Math.abs((this.nmH ?? 0) - size.height) > 0.5) { this.nmH = size.height; cx.notify(); } })
@@ -142,6 +144,14 @@ export const needsPageMethods = {
         .child(div().absolute().top(0).left(on ? 0 : Math.round((fromW - W) / 2)).transition("left", { duration: 260, easing: "ease-out" })
           .opacity(on ? 1 : 0).transition("opacity", { duration: 200, easing: "ease-out" })
           .child(content)));
+  },
+
+  // Shut the dropdown from here: shrink it back into the pill, then close it.
+  shrinkClose(cx) {
+    if (this.nmClosing || props()?.overlay == null) return;
+    this.nmClosing = true;
+    cx?.notify();
+    this.nmCloseT = this.renderCx?.timer.after(260, () => closeOverlay(props().overlay));
   },
 
   // In the island: a flat row (no card or edge bar), the asker's line, the question, then the answers
@@ -186,7 +196,7 @@ export const needsPageMethods = {
     const armed = (c) => Date.now() < (this.armed?.[c.id] ?? 0);
     // In the top bar's dropdown, a button that opens something (a chat, the ticket) shuts the dropdown, or
     // what it opened sits hidden behind it and the click seems to do nothing.
-    const shut = (fn) => (cx) => { fn(cx); if (props()?.needsMenu && props()?.overlay != null) closeOverlay(props().overlay); };
+    const shut = (fn) => (cx) => { fn(cx); if (props()?.needsMenu && props()?.overlay != null) this.shrinkClose(cx); };
     return v_flex().gap(10).w_full()
       .children(hiveNeeds.map(([name, need]) => {
         const k = projectSlug(name);

@@ -203,15 +203,18 @@ export const DOCK_WIDTHS = [[1, "Narrow", "⌘⌥1"], [2, "Half", "⌘⌥2"], [3
 export const dockTo = (n) => {
   const W = shared("pipeline.winW") ?? 1440;
   const px = Math.round(W * (n === 1 ? 1 / 3 : n === 2 ? 1 / 2 : 2 / 3));
-  if (findNode(herdrLayout(), "dock")?.hidden) run("layout.show", { id: "dock" });
-  run("layout.resize", { id: "dock", px });
+  if (findNode(herdrLayout(), "dock")?.hidden) { run("layout.show", { id: "dock" }); run("layout.resize", { id: "dock", px }); return; }
+  resizeNode("dock", px);
 };
+// A resize that eases there, on a Herdr that can (layout.resize animate: the fork, after a restart; the
+// main copy asks `herdr-app commands` once and shares pipeline.animResize). Else it jumps, as before.
+export const resizeNode = (id, px) => run("layout.resize", { id, px, ...(shared("pipeline.animResize") ? { animate: true } : {}) });
 export const toggleHive = () => {
-  if (hiveHidden()) { run("layout.show", { id: "hive" }); run("layout.resize", { id: "hive", px: 268 }); return; }
+  if (hiveHidden()) { run("layout.show", { id: "hive" }); resizeNode("hive", 268); return; }
   // (By its width on screen, which the sidebar notes as it changes: pipeline.hiveW. Herdr's layout keeps the
   // file's size, not the one it was dragged or snapped to.)
   const w = shared("pipeline.hiveW");
-  run("layout.resize", { id: "hive", px: (w ?? 268) > 100 ? 48 : 268 });
+  resizeNode("hive", (w ?? 268) > 100 ? 48 : 268);
 };
 // Herdr hands a key command to one copy of the board (not always the same one); a copy that hears it
 // marks it, so if a second copy hears the same press it leaves it.
@@ -578,6 +581,11 @@ export default class PipelineBoard extends View {
     // The PRs for Reviews: the main board syncs them every couple of minutes (desk sync), then reads the list.
     if (props()?.part === "main") {
       cx.spawn(async (cx) => { await loadDesk(this); cx.notify(); await loadDesk(this, true); cx.notify(); });
+      // Whether this Herdr can ease a resize (layout.resize animate): the sidebar and panel buttons use it.
+      cx.spawn(async () => {
+        const r = await exec(`${home()}/.local/bin/herdr-app`, ["commands"]).catch(() => null);
+        try { const c = JSON.parse(r?.stdout ?? "[]").find((x) => x.name === "layout.resize"); setShared("pipeline.animResize", Boolean(c?.args?.some((a) => a.name === "animate"))); } catch {}
+      });
       // Recent (the top bar's chips): where you are, checked a few times a second.
       this.recentTimer = cx.timer.every(700, () => this.trackRecent());
       // The sessions list for the nav (Agents), kept fresh every couple of minutes.

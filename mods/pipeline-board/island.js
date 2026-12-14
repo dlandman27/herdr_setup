@@ -127,13 +127,15 @@ export const islandMethods = {
   openIslandInfo() {
     if (this.islInfoId != null) { try { closeOverlay(this.islInfoId); } catch {} }
     const W = 300, at = this.topW ? { x: Math.round(this.topW / 2 - W / 2), y: 9 } : undefined;
-    this.islInfoId = openOverlay({ mod: "pipeline-board", kind: "popup", frame: "none", width: W, height: 220,
+    this.islInfoId = openOverlay({ mod: "pipeline-board", kind: "popup", frame: "none", width: W, height: 220, linger: 260,
       ...(at ? { at } : {}), props: { part: "pane", islandInfo: true, fromW: Math.round((this.islW ?? 140) + 20) } });
   },
 
   // The card: the time big, the date under it, then the weather where you are (Settings → Weather).
   islandInfo() {
-    const W = 300, fromW = Math.min(W, props()?.fromW ?? 160), on = Boolean(this.iiShown);
+    // (Shrinks back into the pill as Herdr closes it: herdr.closing.)
+    const closing = props()?.overlay != null && shared("herdr.closing") === props().overlay;
+    const W = 300, fromW = Math.min(W, props()?.fromW ?? 160), on = Boolean(this.iiShown) && !closing;
     if (!this.iiShown && !this.iiT) this.iiT = this.renderCx?.timer.after(16, (cx) => { this.iiShown = true; cx.notify(); });
     this.iiTick ??= this.renderCx?.timer.every(15000, (cx) => cx.notify());
     const d = new Date(), h24 = clock24(), hr = d.getHours(), mm = String(d.getMinutes()).padStart(2, "0");
