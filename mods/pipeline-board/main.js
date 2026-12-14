@@ -330,6 +330,11 @@ const PIE = { todo: "0", build: "25", alpha: "50", approval: "50", review: "50",
   ready: "88", preparing: "88", ship: "88", releasing: "88", release: "88", shipped: "done" };
 const statusPie = (stage, size = 14, color = null) => svg(`mods/pipeline-board/icons/pie-${PIE[stage] ?? "0"}.svg`).size(size).flex_none()
   .text_color(color ?? COLUMN_COLOR[stage] ?? O.passive);
+// A rainbow, and something drawn in it: the plain one under a copy per colour, each fading in and out at
+// its own pace, so the colour drifts (native loops: no redraws).
+const RAINBOW = ["#ff5f6d", "#ffa94d", "#ffd43b", "#69db7c", "#4dabf7", "#9775fa", "#f783ac"];
+const rainbowed = (base, inColor) => div().relative().flex_none().child(base)
+  .children(RAINBOW.map((c, i) => div().absolute().top(0).left(0).loop("opacity", { from: 0, to: 0.9, period: 1600 + i * 430 }).child(inColor(c))));
 const COLUMN_LABEL = { todo: "Todo", build: "Building", review: "Review & QA", beta: "On beta", release: "Releasing", shipped: "Shipped" };
 // Where a Linear status puts a ticket no agent has reported on.
 const BY_LINEAR = { Done: "shipped", Backlog: "todo", "Ready for QA": "beta", "in Release": "releasing", Todo: "todo", "In Progress": "build", "Code Review": "alpha", "In QA": "beta", "Ready for Production": "ready" };
@@ -5261,9 +5266,18 @@ export default class PipelineBoard extends View {
     // Lanes in black on the board's grey, no edge or shadow; its cards a grey lighter than both.
     return v_flex().w(COLUMN_W + 16).flex_none().min_h(0).rounded(R.lg).bg(O.page)
       .h_full()
+      // Shipped celebrates: a rainbow bar sliding along the top, its check and name drifting through a rainbow.
+      // (Smooth gradients are pictures, icons/rainbow-*.png: bg() takes flat colours. The wash sits first, under the rest.)
+      .when(key === "shipped", (el) => el.relative().overflow_hidden()
+        .child(image("mods/pipeline-board/icons/rainbow-wash.png").absolute().top(0).left(0).w(COLUMN_W + 16).h(1000))
+        .child(div().relative().w_full().h(3).flex_none().overflow_hidden()
+          .child(image("mods/pipeline-board/icons/rainbow-bar.png").absolute().top(0).h(3).w(COLUMN_W * 3 + 48)
+            .loop("left", { from: -(COLUMN_W * 2 + 32), to: 0, period: 6000, easing: "linear" }))))
       .child(h_flex().h(40).gap(8).items_center().px(14).flex_none()
-        .child(statusPie(key, 14, color))
-        .child(div().min_w(0).truncate().text_size(T.base).font_medium().text_color(O.fg).child(label))
+        .child(key === "shipped" ? rainbowed(statusPie(key, 14, O.ready), (c) => statusPie(key, 14, c)) : statusPie(key, 14, color))
+        .child(key === "shipped"
+          ? rainbowed(div().text_size(T.base).font_semibold().text_color(O.fg).child(label), (c) => div().text_size(T.base).font_semibold().text_color(c).child(label))
+          : div().min_w(0).truncate().text_size(T.base).font_medium().text_color(O.fg).child(label))
         .child(div().flex_1().text_size(T.base).text_color(O.mutedFg).child(String(list.length))))
       // The cards scroll with their bar in its own strip beside them (not laid over the cards), always shown.
       .when(list.length > 0, (el) => el.child(h_flex().flex_1().min_h(0).w_full().pb(8)
