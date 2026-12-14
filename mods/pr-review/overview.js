@@ -176,6 +176,23 @@ export class Overview {
     });
   }
 
+  // While Claude reads the PRs: the words in the middle of the card, their colour drifting through a
+  // rainbow (a copy per colour, each fading at its own pace), over a rainbow bar sliding to and fro.
+  // Native loops: render doesn't run for them, and they stop when the breakdown arrives.
+  reading() {
+    const RAINBOW = ["#ff5f6d", "#ffa94d", "#ffd43b", "#69db7c", "#4dabf7", "#9775fa", "#f783ac"];
+    const words = (color) => div().text_size(T.md).font_semibold().text_color(color).child("Reading the PRs…");
+    const seg = (c, i) => div().id(`rb-${i}`).flex_1().h_full().bg(c);
+    return v_flex().id("reading").w_full().py(36).gap(14).items_center().justify_center()
+      .child(div().relative()
+        .child(words(O.fg))
+        .children(RAINBOW.map((c, i) => div().absolute().top(0).left(0).loop("opacity", { from: 0, to: 0.9, period: 1600 + i * 430 }).child(words(c)))))
+      .child(div().relative().w(220).h(4).rounded_full().overflow_hidden().bg(O.fg + "14")
+        .child(h_flex().absolute().top(0).h_full().w(660).loop("left", { from: -440, to: 0, period: 4200, easing: "linear" })
+          .children([...RAINBOW, ...RAINBOW, ...RAINBOW].map(seg))))
+      .child(div().text_size(T.sm).text_color(O.passive).child("About 20 seconds"));
+  }
+
   // What changed: the summary, the changes by area, risks and how to verify.
   changed(t, k) {
     const e = this.explain;
@@ -200,25 +217,25 @@ export class Overview {
           .child(div().font_family(MONO).text_size(T.xs).text_color(O.failed).child(`−${del}`)))
         .child(div().flex_1())
         .when(Boolean(e?.at), (el) => el.child(div().text_size(T.xs).text_color(t.dim).child(`written ${ago(e.at)}`)))
-        .child(h_flex().id("explain-btn").gap(6).items_center().px(10).h(26).rounded_full().cursor_pointer()
+        .when(!this.explaining, (hd) => hd.child(h_flex().id("explain-btn").gap(6).items_center().px(10).h(26).rounded_full().cursor_pointer()
           .when(!page, (el) => el.bg(PURPLE + "26").hover((st) => st.bg(PURPLE + "40")))
           .when(page, (el) => el.border(1).border_color(O.input).hover((st) => st.bg(O.muted)))
           .on_click((_e, cx) => { cx.stop_propagation(); this.explainNow(cx, Boolean(e)); })
           .child(div().text_size(T.sm).font_medium().text_color(page ? O.fg : PURPLE)
-            .child(this.explaining ? "Reading the PRs…" : e ? "Explain again" : "Explain the PRs"))))
+            .child(e ? "Explain again" : "Explain the PRs")))))
+      .when(Boolean(this.explaining), (el) => el.child(this.reading()))
       .when(!e && !this.explaining, (el) => el.child(div().text_size(T.sm).text_color(t.dim)
         .child("A plain breakdown of what the PRs change, the risks and how to check it. Takes about 20 seconds.")))
-      .when(Boolean(e?.error), (el) => el.child(div().text_size(T.sm).text_color(O.failed).child(e.error)))
-      .when(Boolean(e?.summary), (el) => el.child(div().text_size(T.base).line_height(1.55).child(e.summary)))
-      .when(Boolean(e?.risk?.why), (el) => el.child(h_flex().gap(8).items_start()
+      .when(!this.explaining && Boolean(e?.error), (el) => el.child(div().text_size(T.sm).text_color(O.failed).child(e.error)))
+      .when(!this.explaining && Boolean(e?.summary), (el) => el.child(div().text_size(T.base).line_height(1.55).child(e.summary)))
+      .when(!this.explaining && Boolean(e?.risk?.why), (el) => el.child(h_flex().gap(8).items_start()
         .child(div().flex_none().text_size(T.xs).font_semibold().text_color({ low: O.ready, medium: O.review, high: O.failed }[e.risk.level] ?? t.muted).child(`${e.risk.level.toUpperCase()} RISK`))
         .child(div().flex_1().min_w(0).text_size(T.sm).text_color(t.muted).line_height(1.5).child(e.risk.why))))
-      .when((e?.changes ?? []).length > 0, (el) => el.child(v_flex().gap(6).children(e.changes.map((c, i) =>
+      .when(!this.explaining && (e?.changes ?? []).length > 0, (el) => el.child(v_flex().gap(6).children(e.changes.map((c, i) =>
         h_flex().id(`chg-${i}`).gap(12).items_start()
           .child(div().w(190).flex_none().text_size(T.sm).font_medium().text_color(page ? O.working : "#5ab0ff").line_height(1.5).child(c.area))
           .child(div().flex_1().min_w(0).text_size(T.sm).line_height(1.5).child(c.what))))))
-      .child(list("RISKS", e?.risks, "!", O.review))
-      .child(list("TO VERIFY", e?.verify, "✓", O.ready));
+      .when(!this.explaining, (el) => el.child(list("RISKS", e?.risks, "!", O.review)).child(list("TO VERIFY", e?.verify, "✓", O.ready)));
   }
 
   fetchPrs(cx) {
