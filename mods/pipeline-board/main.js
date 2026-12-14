@@ -3702,7 +3702,7 @@ export default class PipelineBoard extends View {
       .when(!narrow && Boolean(c.milestone), (el) => el.child(div().flex_none().text_size(T.xs).font_medium().text_color(O.passive).child(milestoneShort(c.milestone))))
       .child(div().w(60).flex_none().text_size(T.xs).text_color(O.passive).text_right().child(c.since ? ago(c.since) : ""));
     return v_flex().id("board-list").flex_1().min_h(0).px(narrow ? 10 : 20).pt(12).pb(132).overflow_y_scrollbar()
-      .child(v_flex().w_full().p(6).gap(2).rounded(R.lg).bg(NEUTRAL[900] + "e6").border(1).border_color(O.border)
+      .child(v_flex().w_full().p(6).gap(2).rounded(R.lg).bg(isLight() ? O.cardHover : NEUTRAL[900])
         .when(!groups.length, (el) => el.child(div().p(6).child(this.wavyEmpty("list-none", div().text_size(T.sm).text_color(O.mutedFg).child("No tickets on this board."), null, 72))))
         .children(groups.flatMap(([col, cs]) => [head(col, cs.length), ...(this.listShut.has(col) ? [] : cs.map(row))])));
   }
@@ -3713,7 +3713,7 @@ export default class PipelineBoard extends View {
   // Now in a solid frame like the other pages (the lists were floating on the window's picture).
   backdrop(content) {
     return v_flex().id("backdrop").flex_1().min_h(0).px(12).py(4).child(v_flex().id("board-frame").flex_1().min_h(0).relative().overflow_hidden()
-      .rounded(R.box).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge)
+      .rounded(R.box).bg(O.page).border(1).border_color(O.cardEdge)
       .child(content)
       // The lists' bar, always shown along the board's bottom edge (below the switcher).
       .child(Scrollbar.horizontal("columns").mode("always").absolute().inset_0()));
@@ -5231,15 +5231,13 @@ export default class PipelineBoard extends View {
     // area can't size to what it holds, so the cards' height is measured (colH) and the list set to it.
     const room = Math.max(120, (this.rowH ?? 0) - 16 - 84); // the lists' row, less its padding
     const fit = this.colH?.[key] != null ? Math.min(room, 40 + this.colH[key] + 8) : null;
-    // Solid and lighter than the page (near-black lists disappeared into a dark backdrop); its cards
-    // a step lighter again.
-    return v_flex().w(COLUMN_W + 16).flex_none().min_h(0).rounded(R.lg).bg(NEUTRAL[800]).border(1).border_color(O.cardEdge).shadow_md()
+    // Linear's lanes: a quiet step above the page's black, no edge or shadow; its cards a step lighter again.
+    return v_flex().w(COLUMN_W + 16).flex_none().min_h(0).rounded(R.lg).bg(isLight() ? O.cardHover : NEUTRAL[900])
       .when(list.length > 0, (el) => (fit != null ? el.h(fit) : el.h_full()))
       .child(h_flex().h(40).gap(8).items_center().px(14).flex_none()
         .child(div().size(8).rounded_full().bg(color))
-        .child(div().flex_1().min_w(0).truncate().text_size(T.md).font_semibold().text_color(O.fg).child(label))
-        .child(h_flex().h(20).min_w(20).px(6).rounded_full().bg(O.muted).items_center().justify_center()
-          .text_size(T.xs).font_medium().text_color(O.mutedFg).child(String(list.length))))
+        .child(div().min_w(0).truncate().text_size(T.base).font_medium().text_color(O.fg).child(label))
+        .child(div().flex_1().text_size(T.base).text_color(O.mutedFg).child(String(list.length))))
       .when(list.length > 0, (el) => el.child(v_flex().id(`col-${key}`).flex_1().min_h(0).px(8).pb(8).overflow_y_scrollbar()
         .child(v_flex().id(`colc-${key}`).w_full().flex_none().gap(8).children(body)
           .on_size_change((size, cx) => {
@@ -5316,7 +5314,7 @@ export default class PipelineBoard extends View {
     const sz = c.you ? this.cardSz?.[c.id] : null;
 
     // Top: ID · milestone, then a badge only when it matters.
-    const top = h_flex().gap(6).items_center().min_w(0).h(18).font_family(MONO).text_size(T.xs).text_color(O.passive)
+    const top = h_flex().gap(6).items_center().min_w(0).h(18).text_size(T.sm).text_color(O.mutedFg)
       .child(div().flex_none().child(c.id))
       .when(Boolean(c.milestone), (el) => el.child(div().min_w(0).truncate().child(`· ${milestoneShort(c.milestone)}`)))
       .child(div().flex_1())
@@ -5396,9 +5394,9 @@ export default class PipelineBoard extends View {
     this.kbPush(c, COLUMN_OF[c.phase] ?? "other");
     return v_flex().id(`card-${c.id}`).relative()
       // The keyboard's cursor: a ring drawn over the card (the card sets its own border).
-      .when(this.kbRing(c), (el) => squiggled(el, `kb-card-${c.id}`, (this.kbSz ??= {}), O.fg + "e6", { r: 14, inset: 1.5, amp: 1.1, period: 11 })).flex_none().px(12).pt(10).pb(10).gap(6).rounded(14).bg(isLight() ? NEUTRAL[900] : NEUTRAL[700])
-      .border(1).border_color(c.you ? "#00000000" : O.cardEdge)
-      .cursor_pointer().hover((s) => s.bg(isLight() ? NEUTRAL[700] : "#4d4d4d"))
+      .when(this.kbRing(c), (el) => squiggled(el, `kb-card-${c.id}`, (this.kbSz ??= {}), O.fg + "e6", { r: R.md, inset: 1.5, amp: 1.1, period: 11 })).flex_none().px(12).pt(10).pb(12).gap(8).rounded(R.md).bg(isLight() ? NEUTRAL[900] : O.cardHover)
+      .border(1).border_color(c.you ? "#00000000" : O.cardEdge).shadow_sm()
+      .cursor_pointer().hover((s) => s.bg(isLight() ? O.cardHover : NEUTRAL[800]))
       // (Pointing at it reads the ticket ahead, so a click opens it filled in.)
       .on_hover((h, cx) => { if (h) prefetchIssue(c.id); if (h ? this.cardHover !== c.id : this.cardHover === c.id) { this.cardHover = h ? c.id : null; cx.notify(); } })
       .on_click(() => this.openTicket(c))
@@ -5407,10 +5405,9 @@ export default class PipelineBoard extends View {
         const o = this.cardSz[c.id];
         if (!o || Math.abs(o.w - size.width) > 0.5 || Math.abs(o.h - size.height) > 0.5) { this.cardSz[c.id] = { w: size.width, h: size.height }; cx.notify(); }
       }))
-      .when(Boolean(sz), (el) => el.child(wavyOutline(sz.w, sz.h, O.needs + "cc", { r: 14, inset: 2, amp: 1.5, period: 12 })))
+      .when(Boolean(sz), (el) => el.child(wavyOutline(sz.w, sz.h, O.needs + "cc", { r: R.md, inset: 2, amp: 1.5, period: 12 })))
       .child(top)
-      .child(div().text_size(T.base).font_semibold().line_height(1.35).max_h(54).overflow_hidden().text_color(O.fg).child(twoLines(c.title, 120)))
-      .child(div().h(1).bg(O.border))
+      .child(div().text_size(T.base).font_medium().line_height(1.35).max_h(54).overflow_hidden().text_color(O.fg).child(twoLines(c.title, 120)))
       .child(now)
       .when(Boolean(foot), (el) => el.child(foot))
       .when(hover, (el) => el.child(tools));
