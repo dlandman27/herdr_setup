@@ -3713,7 +3713,7 @@ export default class PipelineBoard extends View {
   // Now in a solid frame like the other pages (the lists were floating on the window's picture).
   backdrop(content) {
     return v_flex().id("backdrop").flex_1().min_h(0).px(12).py(4).child(v_flex().id("board-frame").flex_1().min_h(0).relative().overflow_hidden()
-      .rounded(R.box).bg(O.page).border(1).border_color(O.cardEdge)
+      .rounded(R.box).bg(isLight() ? O.cardHover : NEUTRAL[900]).border(1).border_color(O.cardEdge)
       .child(content)
       // The lists' bar, always shown along the board's bottom edge (below the switcher).
       .child(Scrollbar.horizontal("columns").mode("always").absolute().inset_0()));
@@ -5231,8 +5231,8 @@ export default class PipelineBoard extends View {
     // area can't size to what it holds, so the cards' height is measured (colH) and the list set to it.
     const room = Math.max(120, (this.rowH ?? 0) - 16 - 84); // the lists' row, less its padding
     const fit = this.colH?.[key] != null ? Math.min(room, 40 + this.colH[key] + 8) : null;
-    // Linear's lanes: a quiet step above the page's black, no edge or shadow; its cards a step lighter again.
-    return v_flex().w(COLUMN_W + 16).flex_none().min_h(0).rounded(R.lg).bg(isLight() ? O.cardHover : NEUTRAL[900])
+    // Lanes in black on the board's grey, no edge or shadow; its cards a grey lighter than both.
+    return v_flex().w(COLUMN_W + 16).flex_none().min_h(0).rounded(R.lg).bg(O.page)
       .when(list.length > 0, (el) => (fit != null ? el.h(fit) : el.h_full()))
       .child(h_flex().h(40).gap(8).items_center().px(14).flex_none()
         .child(div().size(8).rounded_full().bg(color))
