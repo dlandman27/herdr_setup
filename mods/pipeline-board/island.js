@@ -174,12 +174,15 @@ export const islandMethods = {
     const R0 = 14, bg = SOLIDS[this.appBackdrop?.()] ?? O.page;
     const w = on ? W : fromW;
     const ease = (el, props) => props.reduce((e, p) => e.transition(p, { duration: p === "height" ? 280 : 260, easing: "ease-out" }), el);
-    const fillet = (side) => svg(`mods/pipeline-board/icons/fillet-${side}.svg`).size(R0).text_color(bg).absolute().top(0)
-      .when(side === "l", (el) => el.left(-R0)).when(side === "r", (el) => el.right(-R0));
+    // (The curled corners sit in the drawer's own row, either side of it: placed outside it, the popup
+    // clipped them away and the corners read square.)
+    const fillet = (side) => svg(`mods/pipeline-board/icons/fillet-${side}.svg`).size(R0).flex_none().text_color(bg)
+      .opacity(on ? 1 : 0).transition("opacity", { duration: 160, easing: "ease-out" });
     return div().id(`${id}-frame`).size_full().flex().justify_center().items_start().font_family(SANS)
-      .child(ease(div().id(`${id}-hang`).relative().flex_none().w(w), ["width"])
-        .child(fillet("l")).child(fillet("r"))
-        .child(ease(div().id(id).relative().w_full().h(on ? h : 0).rounded_b(18).bg(bg).shadow_lg().overflow_hidden(), ["height"])
-          .child(ease(div().absolute().top(0).left(on ? 0 : Math.round((fromW - W) / 2)).opacity(on ? 1 : 0), ["left", "opacity"]).child(content))));
+      .child(h_flex().items_start()
+        .child(fillet("l"))
+        .child(ease(div().id(id).relative().flex_none().w(w).h(on ? h : 0).rounded_b(18).bg(bg).shadow_lg().overflow_hidden(), ["width", "height"])
+          .child(ease(div().absolute().top(0).left(on ? 0 : Math.round((fromW - W) / 2)).opacity(on ? 1 : 0), ["left", "opacity"]).child(content)))
+        .child(fillet("r")));
   },
 };
