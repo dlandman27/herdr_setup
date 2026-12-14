@@ -3690,8 +3690,57 @@ export default class PipelineBoard extends View {
                 .when(clock24() === k, (el) => el.bg(O.card).text_color(O.fg).shadow_sm()).when(clock24() !== k, (el) => el.text_color(O.mutedFg).hover((st) => st.text_color(O.fg)))
                 .on_click((_e, cx) => { setShared("pipeline.clock24", k); cx.notify(); }).child(l))))))
             .child(section("background", "Background", "One background behind every place and board, one for each mode.", big))
+            .child(section("bots", "Bots", "How much runs at once. The cap counts every pipeline bot; each project's auto-pull starts a ticket only while its building lane has room (and there's room for its shepherd and builder under the cap).", this.botsBody()))
             // The Mac's memory, CPU, disk and battery, and what's using them (system.js).
             .child(section("system", "System", "Your Mac right now, every 3 seconds while Settings is open. Quit asks first.", this.systemBody())))));
+  }
+
+  // Settings → Bots: the bot cap and the pull lanes, each a − n + stepper (pipe config).
+  botsBody() {
+    if (!this.botCfg && !this.botCfgT && this.renderCx) this.botCfgT = this.renderCx.timer.after(0, (cx) => this.loadBotCfg(cx));
+    const c = this.botCfg ?? {};
+    const step = (key, label, about, lo, hi) => {
+      const v = c[key];
+      const btn = (id, txt, to) => div().id(id).size(28).flex_none().rounded(R.md).flex().items_center().justify_center()
+        .when(v != null && to >= lo && to <= hi, (el) => el.cursor_pointer().hover((st) => st.bg(O.hover)).on_click((_e, cx) => this.setBotCfg(key, to, cx)))
+        .when(v == null || to < lo || to > hi, (el) => el.opacity(0.35))
+        .text_size(T.md).text_color(O.fg).child(txt);
+      return h_flex().id(`bc-${key}`).gap(12).items_center().py(4)
+        .child(v_flex().flex_1().min_w(0).child(div().text_size(T.sm).font_medium().text_color(O.fg).child(label)).child(div().text_size(T.xs).text_color(O.mutedFg).child(about)))
+        .child(h_flex().gap(2).items_center().p(2).rounded(R.md).border(1).border_color(O.border)
+          .child(btn(`bc-${key}-dn`, "−", (v ?? 0) - 1))
+          .child(div().w(32).text_center().font_family(MONO).text_size(T.sm).text_color(O.fg).child(v == null ? "…" : String(v)))
+          .child(btn(`bc-${key}-up`, "+", (v ?? 0) + 1)));
+    };
+    return v_flex().gap(4).max_w(520)
+      .child(step("max_bots", "Bot cap", "Pipeline bots running at once, across every project", 1, 40))
+      .child(step("lane_build", "Building, per project", "Tickets auto-pull keeps in build at once", 1, 10))
+      .child(step("lane_qa", "Review & QA, per project", "Tickets in review and QA at once", 1, 10))
+      .when(Boolean(this.botCfgErr), (el) => el.child(div().text_size(T.xs).text_color(O.failed).child(this.botCfgErr)));
+  }
+
+  loadBotCfg(cx) {
+    cx.spawn(async (cx) => {
+      const out = {};
+      for (const k of ["max_bots", "lane_build", "lane_qa"]) {
+        const r = await exec(PIPE, ["config", k]).catch(() => null);
+        if (r?.code === 0) out[k] = Number(r.stdout.trim());
+      }
+      this.botCfg = out;
+      cx.notify();
+    });
+  }
+
+  setBotCfg(key, n, cx) {
+    this.botCfg = { ...(this.botCfg ?? {}), [key]: n };
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const r = await exec(PIPE, ["config", key, String(n)]).catch((e) => ({ code: 1, stderr: String(e) }));
+      this.botCfgErr = r.code === 0 ? null : (r.stderr || "pipe config failed").trim().split("\n").pop();
+      // A bigger cap or lane may let a project start its next ticket now.
+      if (r.code === 0 && key !== "lane_qa") exec(PIPE, ["pull", "--all"]).catch(() => null);
+      cx.notify();
+    });
   }
 
   // The Board page's views, for the header's view dropdown.
