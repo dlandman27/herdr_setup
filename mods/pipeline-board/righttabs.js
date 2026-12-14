@@ -28,7 +28,8 @@ const HC = `${home()}/.local/bin/hc`;
 const KEY = "pipeline.rightTabs";
 // The panel header's colour: lighter than the page under it.
 // The panel's tab header: a shade lighter than the panel in dark mode, darker in light.
-const headBg = () => (isLight() ? "#00000008" : "#ffffff12");
+// The header is the panel's own grey (as the chat under it), not a lighter wash: Linear's flat bars.
+const headBg = () => NEUTRAL[900];
 
 // One key per thing, so opening it again focuses its tab instead of adding another.
 export const tabKey = (v) => {
@@ -258,9 +259,10 @@ export const rightTabsMethods = {
       const fav = v.kind === "web" ? favicon(on && webNow()?.url ? webNow().url : v.url, this.renderCx) : null;
       // A segment of the pill: the one you're on a raised pill of its own, the rest muted until hovered.
       // (⌃n is in its tooltip.)
-      return slide(h_flex().id(`rt-${t.key}`).relative().h_full().flex_1().min_w(56).max_w(220).px(12).gap(8).items_center().rounded_full().cursor_pointer()
+      return slide(h_flex().id(`rt-${t.key}`).relative().h_full().flex_1().min_w(56).max_w(220).px(10).gap(8).items_center().rounded(R.md).cursor_pointer()
         .tooltip(i < 9 ? `${titleOfTab(v)} · ⌃${i + 1}` : titleOfTab(v))
-        .when(on, (el) => el.bg("#ffffff1f").border(1).border_color("#ffffff1a").shadow_sm())
+        // The one you're on as the nav marks its place: a light square with a faint border.
+        .when(on, (el) => el.bg(O.fg + "1a").border(1).border_color(O.fg + "26"))
         .when(!on && !float, (el) => el.hover((h) => h.bg(O.hover)))
         // × on the one you're on, and on any you point at.
         .on_hover((over, cx) => { if (over) this.rtHover = t.key; else if (this.rtHover === t.key) this.rtHover = null; cx.notify(); })
@@ -279,7 +281,7 @@ export const rightTabsMethods = {
         .child(div().flex_1().min_w(0).truncate().text_size(T.sm).when(on, (el) => el.font_medium()).text_color(on ? O.fg : O.mutedFg)
           .child(on && v.kind === "web" && webNow()?.title ? webNow().title : titleOfTab(v)))
         .when(Boolean(t.dot), (el) => el.child(div().size(7).flex_none().rounded_full().bg(O.needs)))
-        .when(!held && (on || this.rtHover === t.key), (el) => el.child(div().id(`rt-x-${t.key}`).size(18).flex_none().rounded_full().flex().items_center().justify_center()
+        .when(!held && (on || this.rtHover === t.key), (el) => el.child(div().id(`rt-x-${t.key}`).size(18).flex_none().rounded(R.sm).flex().items_center().justify_center()
           .hover((h) => h.bg(O.hover)).on_click((_e, cx) => { cx.stop_propagation(); ask("close", { key: t.key }); cx.notify(); })
           .child(svg("mods/workspace-chrome/x.svg").size(11).text_color(O.mutedFg)))));
     };
@@ -302,9 +304,9 @@ export const rightTabsMethods = {
       })
       .on_mouse_up("left", (_e, cx) => this.rtDrop(cx))
       // + right after the last tab (as ChatGPT has it); the panel's own buttons at the far end.
-      .child(h_flex().id("rt-tabs").relative().flex_1().min_w(0).h(34).gap(2).items_center().overflow_x_scroll()
+      .child(h_flex().id("rt-tabs").relative().flex_1().min_w(0).h(30).gap(2).items_center().overflow_x_scroll()
         .children(st.tabs.map((t) => tab(t)))
-        .child(div().id("rt-new").size(26).flex_none().rounded_full().flex().items_center().justify_center().cursor_pointer()
+        .child(div().id("rt-new").size(26).flex_none().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
           .hover((h) => h.bg(O.hover)).tooltip("New tab").on_click((_e, cx) => { ask("new"); cx.notify(); }).child(icon("pipeline-board/icons/plus")))
         .when(Boolean(live && st.tabs.some((t) => t.key === live.key)), (el) => el.child(tab(st.tabs.find((t) => t.key === live.key), true))))
       .when(Boolean(canWide), (el) => el.child(btn("rt-wide", "pipeline-board/icons/expand", "Open in the centre", () => ask("wide"))))
@@ -314,7 +316,7 @@ export const rightTabsMethods = {
     // The whole header in a white wash, so it's lighter than the page under it.
     if (act?.view.kind !== "web" || appWeb) return v_flex().size_full().justify_center().bg(headBg()).rounded_t(18).border_b(1).border_color(O.border).font_family(SANS).child(tabsRow);
     // A web tab: Back, Forward, Reload, the address (Enter goes there; words search), Open in your browser.
-    const addr = h_flex().id("rt-addr").flex_1().min_w(0).h(32).px(10).gap(8).items_center().rounded_full().bg(NEUTRAL[800]).border(1).border_color(O.border)
+    const addr = h_flex().id("rt-addr").flex_1().min_w(0).h(30).px(10).gap(8).items_center().rounded(R.md).bg(NEUTRAL[800]).border(1).border_color(O.border)
       .child((() => { const f = favicon(web?.url ?? act.view.url, this.renderCx); return f ? image(f).size(14).flex_none().rounded(R.sm) : icon("pipeline-board/icons/globe"); })())
       .child(div().flex_1().min_w(0).child(this.webAddr ? Input.new(this.webAddr).w_full().text_size(T.sm) : div()));
     const addrRow = h_flex().id("rt-addr-row").w_full().h(44).flex_none().px(8).gap(4).items_center()
