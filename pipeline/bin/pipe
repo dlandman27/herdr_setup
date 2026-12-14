@@ -841,7 +841,7 @@ def cmd_open(args):
 def pr_status(url):
     """A PR on GitHub: merged / open / closed, its review decision, and its checks (passing, failing,
     running). None when gh can't read it."""
-    r = subprocess.run(["gh", "pr", "view", url, "--json", "state,reviewDecision,mergedAt,isDraft,statusCheckRollup,mergeable"],
+    r = subprocess.run(["gh", "pr", "view", url, "--json", "state,reviewDecision,mergedAt,isDraft,statusCheckRollup,mergeable,headRefOid,reviews"],
                        capture_output=True, text=True, timeout=60)
     if r.returncode != 0:
         return None
@@ -851,20 +851,37 @@ def pr_status(url):
     pending = [c for c in runs if str(c.get("status") or "").upper() in ("IN_PROGRESS", "QUEUED", "PENDING")]
     checks = ("failing" if any(x in ("FAILURE", "ERROR", "TIMED_OUT", "CANCELLED") for x in concl)
               else "running" if pending else "passing" if runs else "none")
-    return {"url": url, "state": d.get("state", "").lower(), "review": (d.get("reviewDecision") or "").lower() or None,
+    review = (d.get("reviewDecision") or "").lower() or None
+    # Approvals only count when they cover the head commit: each reviewer's latest approving or
+    # changes-requesting review, and if any approval is on an older commit, it's "stale" (pushed since).
+    head = d.get("headRefOid") or ""
+    latest = {}
+    for rv in d.get("reviews") or []:
+        if rv.get("state") in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED"):
+            latest[(rv.get("author") or {}).get("login")] = rv
+    approvals = [rv for rv in latest.values() if rv.get("state") == "APPROVED"]
+    stale = [rv for rv in approvals if head and ((rv.get("commit") or {}).get("oid") or "") != head]
+    if review == "approved" and (stale or not approvals):
+        review = "stale"
+    return {"url": url, "state": d.get("state", "").lower(), "review": review,
             "merged_at": d.get("mergedAt"), "draft": d.get("isDraft"), "checks": checks,
-            "conflict": (d.get("mergeable") or "").upper() == "CONFLICTING"}
+            "conflict": (d.get("mergeable") or "").upper() == "CONFLICTING", "head": head[:7],
+            "stale_approvals": [((rv.get("author") or {}).get("login"), ((rv.get("commit") or {}).get("oid") or "")[:7]) for rv in stale]}
 
 
 def recheck_verdict(prs):
     """What the PRs to main say about a ticket awaiting approval. Pure.
-    merged: all merged · changes: a reviewer asked for changes · approved: all approved, not merged ·
-    failing: checks red · waiting: still on reviews."""
+    merged: all merged · draft: one is still a draft · changes: a reviewer asked for changes · approved: all
+    approved on their head commit, not merged · failing: checks red · waiting: still on reviews (or approvals on
+    an older commit: "stale")."""
     if not prs:
         return "no-pr"
     if all(p["state"] == "merged" for p in prs):
         return "merged"
     live = [p for p in prs if p["state"] != "merged"]
+    # A draft isn't up for merging, whatever its reviews say: it stays where it is.
+    if any(p.get("draft") for p in live):
+        return "draft"
     if any(p["review"] == "changes_requested" for p in live):
         return "changes"
     if any(p.get("conflict") for p in live):
