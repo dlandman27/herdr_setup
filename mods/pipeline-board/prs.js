@@ -493,6 +493,15 @@ const checkMark = (c, size = 14) => (c === "pass" ? svg(ICON("workspace-chrome/c
   : c === "warn" ? svg(ICON("workspace-chrome/check")).size(size).flex_none().text_color(O.needs)
   : c === "pending" ? svg(ICON("workspace-chrome/clock")).size(size).flex_none().text_color(O.validating) : null);
 
+// A PR's checks in the list: the mark in a faded circle of its colour, always the same size, so the
+// rows' marks line up (an empty slot of that size when there are none).
+const CHECK_TONE = { pass: GREEN, fail: O.failed, warn: O.needs, pending: O.validating };
+const checkBadge = (c) => {
+  const mark = checkMark(c, 11);
+  return div().size(20).flex_none().rounded_full().flex().items_center().justify_center()
+    .when(Boolean(mark), (el) => el.bg(CHECK_TONE[c] + "26").child(mark));
+};
+
 function listPane(view, lists, tab, sel) {
   // The search narrows both lists (title, repo, number, branch).
   const words = (view.prQ?.value?.() ?? "").trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -520,8 +529,9 @@ function listPane(view, lists, tab, sel) {
         .child(navTitle(r.title, { on }))
         // Waiting on your review: a dot, as the nav marks what needs you.
         .when(Boolean(r.needsMe) && r.group !== "merged" && r.group !== "closed", (el) => el.child(ui.dot(O.needs, 7)))
-        .when(r.group === "ready" || r.group === "open", (el) => el.child(checkMark(r.checks) ?? div()))
-        .child(navMeta(age(r.at))));
+        .when(r.group === "ready" || r.group === "open", (el) => el.child(checkBadge(r.checks)))
+        // The time in a fixed, right-aligned slot, so "52m" and "1h" leave the marks in one column.
+        .child(navMeta(age(r.at)).w(28).text_right()));
     }
   }
   return v_flex().id("prs-list").when(!view.prListFull, (el) => el.w(400).flex_none()).when(Boolean(view.prListFull), (el) => el.w_full()).h_full().min_h(0)
