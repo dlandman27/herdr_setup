@@ -617,7 +617,8 @@ def cmd_agents(args):
         for role, addr in (t.get("agents") or {}).items():
             robot = (t.get("robots") or {}).get(role)
             sid = ((t.get("sessions") or {}).get(role) or {}).get("id")
-            out.append({"key": f"{t['id']}:{role}", "role": role, "name": robot or role.title(), "face": f"robots/{slug(re.sub(r' \\d+$', '', robot or ''))}",
+            face = slug(re.sub(r" \d+$", "", robot or ""))
+            out.append({"key": f"{t['id']}:{role}", "role": role, "name": robot or role.title(), "face": f"robots/{face}",
                         "ticket": t["id"], "title": t.get("title") or "", "project": t.get("project"), "addr": addr,
                         "running": bot_running(addr, live), "session": sid, "transcript": transcript_of(sid),
                         "waiting": bool(t.get("needs")) and ((t.get("needs") or {}).get("from") in (None, addr)),
@@ -637,9 +638,10 @@ def inbox_items():
         frm = n.get("from")
         role = next((r for r, a in (t.get("agents") or {}).items() if a == frm), None) or "shepherd"
         robot = (t.get("robots") or {}).get(role)
+        face = slug(re.sub(r" \d+$", "", robot or ""))
         items.append({"key": f"t:{t['id']}", "kind": "permission" if n.get("kind") == "permission" else "ticket", "id": t["id"],
                       "title": t.get("title") or "", "text": n.get("text", ""), "detail": n.get("detail"), "options": n.get("options") or [],
-                      "from": frm, "role": role, "name": robot or role.title(), "face": f"robots/{slug(re.sub(r' \\d+$', '', robot or ''))}",
+                      "from": frm, "role": role, "name": robot or role.title(), "face": f"robots/{face}",
                       "at": n.get("at"), "running": bool(frm) and bot_running(frm, live)})
     for n_ in sorted(os.listdir(PROJECTS)) if os.path.isdir(PROJECTS) else []:
         if not n_.endswith(".json"):
