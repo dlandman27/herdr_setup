@@ -345,13 +345,15 @@ export class Overview {
 
   // Linear's status circle: dashed (backlog), empty (todo), half (in progress), three quarters
   // (review and QA), checked (done), crossed (canceled), in the state's own color.
+  // Linear's state as a pie ring (pipeline-board/icons/pie-*): empty to start, half in progress, three-quarters
+  // in review, a check when done; backlog and canceled keep their own icons. A path under mods/, without .svg.
   statusIcon(state) {
     const type = state?.type;
-    if (type === "completed") return "status-completed";
-    if (type === "canceled") return "status-canceled";
-    if (type === "backlog" || type === "triage") return "status-backlog";
-    if (type === "unstarted") return "status-unstarted";
-    return /review|qa/i.test(state?.name ?? "") ? "status-review" : "status-started";
+    if (type === "completed") return "pipeline-board/icons/pie-done";
+    if (type === "canceled") return "pr-review/icons/status-canceled";
+    if (type === "backlog" || type === "triage") return "pr-review/icons/status-backlog";
+    if (type === "unstarted") return "pipeline-board/icons/pie-0";
+    return /review|qa/i.test(state?.name ?? "") ? "pipeline-board/icons/pie-75" : "pipeline-board/icons/pie-50";
   }
 
   // A PR link whose icon says its state, as GitHub and Linear draw it: green open, grey draft,
@@ -688,7 +690,7 @@ export class Overview {
     const robot = role ? k.robots?.[role] : Object.values(k?.robots ?? {})[0];
     const face = robot ? image(mochi(robot, "working")).w(40).h(40).flex_none()
       : div().size(40).flex_none().rounded(R.md).bg(N[800]).flex().items_center().justify_center()
-        .child(svg(`mods/pr-review/icons/${this.statusIcon(issue?.state)}.svg`).size(20).text_color(issue?.state?.color ?? t.muted));
+        .child(svg(`mods/${this.statusIcon(issue?.state)}.svg`).size(20).text_color(issue?.state?.color ?? t.muted));
     const tab = this.tab ?? "overview";
     const meta = [issue?.project?.name?.split(":")[0], issue?.projectMilestone?.name?.split(":")[0], where].filter(Boolean);
     if (p.page) return [v_flex().id("head").flex_none().pt(56).pb(14)
@@ -705,7 +707,7 @@ export class Overview {
                 .child(div().font_semibold().text_color(color).child(k ? (st.label ?? k.stage) : "Not tracked")))
               .child(div().font_family("JetBrains Mono").child(p.ticket ?? ""))
               .when(Boolean(issue?.state?.name), (el) => el.child(h_flex().gap(5).items_center()
-                .child(svg(`mods/pr-review/icons/${this.statusIcon(issue.state)}.svg`).size(12).text_color(issue.state.color ?? t.muted))
+                .child(svg(`mods/${this.statusIcon(issue.state)}.svg`).size(12).text_color(issue.state.color ?? t.muted))
                 .child(div().child(issue.state.name))))
               .children(meta.map((m, i) => div().id(`hm-${i}`).text_color(t.dim).child(m)))))
           .when(Boolean(p.overlay), (el) => el.child(div().id("close").size(30).flex_none().rounded_full().flex().items_center().justify_center().cursor_pointer()
@@ -811,7 +813,7 @@ export class Overview {
           .children(subs.map((x) =>
             h_flex().id(`sub-${x.identifier}`).gap(8).items_center().h(32).px(8).rounded(R.sm).cursor_pointer().hover((st) => st.bg(t.hover))
               .on_click((_e, cx) => { cx.stop_propagation(); setShared("pipeline.openTicket", { id: x.identifier }); })
-              .child(svg(`mods/pr-review/icons/${this.statusIcon(x.state)}.svg`).size(14).flex_none().text_color(x.state?.color ?? t.dim))
+              .child(svg(`mods/${this.statusIcon(x.state)}.svg`).size(14).flex_none().text_color(x.state?.color ?? t.dim))
               .child(div().flex_none().text_size(T.sm).text_color(t.muted).child(x.identifier))
               .child(div().flex_1().min_w(0).truncate().child(x.title)))))] : []),
         activity,
@@ -833,7 +835,7 @@ export class Overview {
         .children(subs.map((x) =>
           h_flex().id(`sub-${x.identifier}`).gap(8).items_center().h(32).px(8).rounded(R.sm).cursor_pointer().hover((st) => st.bg(N[800]))
             .on_click((_e, cx) => { cx.stop_propagation(); setShared("pipeline.openTicket", { id: x.identifier }); })
-            .child(svg(`mods/pr-review/icons/${this.statusIcon(x.state)}.svg`).size(14).flex_none().text_color(x.state?.color ?? t.dim))
+            .child(svg(`mods/${this.statusIcon(x.state)}.svg`).size(14).flex_none().text_color(x.state?.color ?? t.dim))
             .child(div().flex_none().text_size(T.sm).text_color(t.muted).child(x.identifier))
             .child(div().flex_1().min_w(0).truncate().child(x.title)))))] : []),
     ];

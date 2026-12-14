@@ -7,6 +7,16 @@ import { O, T, R, MONO, N as NEUTRAL } from "./look.js";
 import { LINEAR_KEYCHAIN } from "./main.js";
 import { navSearch, navTabs, navTop, navList, navHeading, navRow, navTitle, navMeta, navNote } from "./navlist.js";
 
+// A Linear state as a pie ring, as Linear draws it (icons/pie-*): empty to start, half in progress,
+// three-quarters in review, a check when done; backlog and canceled keep their own icons.
+const statePie = (state, size = 14) => {
+  const type = state?.type, name = state?.name ?? "";
+  const icon = type === "completed" ? "pipeline-board/icons/pie-done" : type === "canceled" ? "pr-review/icons/status-canceled"
+    : type === "backlog" || type === "triage" ? "pr-review/icons/status-backlog" : type === "unstarted" ? "pipeline-board/icons/pie-0"
+    : /review|qa/i.test(name) ? "pipeline-board/icons/pie-75" : "pipeline-board/icons/pie-50";
+  return svg(`mods/${icon}.svg`).size(size).flex_none().text_color(state?.color ?? O.passive);
+};
+
 const FRESH_MS = 120000; // read again after two minutes
 const MAX = 750; // tickets read (250 a page)
 const GROUPS = [["started", "In progress"], ["unstarted", "Todo"], ["triage", "Triage"], ["backlog", "Backlog"]];
@@ -75,7 +85,7 @@ export const allTicketsMethods = {
     const active = shown.filter((t) => t.state?.type === "started"), rest = shown.filter((t) => t.state?.type !== "started");
     const openId = shared("pipeline.ticketOpen")?.ticket?.id;
     // (The nav lists' look: navlist.js. The ID sits at the end, small; the state is the dot.)
-    const row = (t) => navRow(`tn-${t.identifier}`, { on: t.identifier === openId, lead: div().size(8).rounded_full().bg(t.state?.color ?? O.passive),
+    const row = (t) => navRow(`tn-${t.identifier}`, { on: t.identifier === openId, lead: statePie(t.state, 13),
       go: () => setShared("pipeline.openTicket", { id: t.identifier, title: t.title, url: t.url }) })
       .tooltip(`${t.identifier} · ${t.title}${t.state?.name ? ` · ${t.state.name}` : ""}`)
       .on_click(() => setShared("pipeline.openTicket", { id: t.identifier, title: t.title, url: t.url }))
@@ -114,7 +124,7 @@ export const allTicketsMethods = {
     const row = (t) => h_flex().id(`at-${t.identifier}`).flex_none().h(36).px(10).gap(10).items_center().rounded(R.md).cursor_pointer()
       .hover((st) => st.bg(O.hover))
       .on_click(() => setShared("pipeline.openTicket", { id: t.identifier, title: t.title, url: t.url }))
-      .child(div().flex_none().size(9).rounded_full().bg(t.state?.color ?? O.passive).tooltip(t.state?.name ?? ""))
+      .child(div().id(`ats-${t.identifier}`).flex_none().tooltip(t.state?.name ?? "").child(statePie(t.state, 14)))
       .child(div().flex_none().w(84).font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(t.identifier))
       .child(div().flex_1().min_w(0).overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(T.sm).text_color(O.fg).child(t.title))
       .when(t.priority > 0 && t.priority <= 2, (el) => el.child(div().flex_none().text_size(T.xs).text_color(t.priority === 1 ? O.failed : O.mutedFg).child(PRIO[t.priority])))
