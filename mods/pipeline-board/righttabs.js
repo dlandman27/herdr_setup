@@ -22,7 +22,8 @@ const canWeb = () => {
 };
 import { MONO, N as NEUTRAL, O, R, SANS, T, isLight } from "./look.js";
 import { loadSessions, openSession, titleOf } from "./sessions.js";
-import { dockTo, DOCK_WIDTHS } from "./main.js"; // (a cycle, but only used on a click)
+import { dockTo, DOCK_WIDTHS } from "./main.js";
+import { focusRing } from "./ui.js"; // (a cycle, but only used on a click)
 // hc by its full path: Herdr can start without the shell's PATH (~/.local/bin isn't on it).
 const HC = `${home()}/.local/bin/hc`;
 
@@ -322,7 +323,7 @@ export const rightTabsMethods = {
     // The whole header in a white wash, so it's lighter than the page under it.
     if (act?.view.kind !== "web" || appWeb) return v_flex().size_full().justify_center().bg(headBg()).rounded_t(18).border_b(1).border_color(O.border).font_family(SANS).child(tabsRow);
     // A web tab: Back, Forward, Reload, the address (Enter goes there; words search), Open in your browser.
-    const addr = h_flex().id("rt-addr").flex_1().min_w(0).h(30).px(10).gap(8).items_center().rounded(R.md).bg(NEUTRAL[800]).border(1).border_color(O.border)
+    const addr = h_flex().id("rt-addr").relative().child(focusRing(this.webAddr, R.md)).flex_1().min_w(0).h(30).px(10).gap(8).items_center().rounded(R.md).bg(NEUTRAL[800]).border(1).border_color(O.border)
       .child((() => { const f = favicon(web?.url ?? act.view.url, this.renderCx); return f ? image(f).size(14).flex_none().rounded(R.sm) : icon("pipeline-board/icons/globe"); })())
       .child(div().flex_1().min_w(0).child(this.webAddr ? Input.new(this.webAddr).w_full().text_size(T.sm) : div()));
     const addrRow = h_flex().id("rt-addr-row").w_full().h(44).flex_none().px(8).gap(4).items_center()
@@ -472,7 +473,8 @@ export const rightTabsMethods = {
       .child(div().text_size(T.base).text_color(O.fg).child(busy ? "Starting…" : label)));
     return v_flex().id("nt-page").size_full().min_h(0).font_family(SANS).text_color(O.fg).overflow_y_scrollbar()
       .child(v_flex().w_full().max_w(620).mx_auto().px(20).pt(48).pb(24).gap(18)
-        .child(h_flex().h(44).px(14).gap(10).items_center().rounded_full().bg(NEUTRAL[800]).border(1).border_color(O.border)
+        .child(h_flex().relative().h(44).px(14).gap(10).items_center().rounded_full().bg(NEUTRAL[800]).border(1).border_color(O.border)
+          .child(focusRing(this.ntSearch, 22))
           .child(svg("mods/workspace-chrome/search.svg").size(15).flex_none().text_color(O.mutedFg))
           .child(div().flex_1().child(Input.new(this.ntSearch).w_full())))
         .when(Boolean(results), (el) => el.child(v_flex().gap(2)

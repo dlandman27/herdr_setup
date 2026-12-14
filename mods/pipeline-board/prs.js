@@ -246,7 +246,7 @@ export function prPage(view, cx) {
     : tab === "files" ? filesView(view, p, item, true) : conversationView(d);
 
   const busy = view.prBusy;
-  const reviewBar = v_flex().gap(8).p(12).rounded(R.lg).bg(NEUTRAL[900] + "f2").border(1).border_color(O.cardEdge)
+  const reviewBar = v_flex().relative().gap(8).p(12).rounded(R.lg).bg(NEUTRAL[900] + "f2").border(1).border_color(O.cardEdge).child(ui.focusRing(view.prBody, R.lg))
     .child(div().child(Textarea.new(view.prBody).w_full().text_size(T.base).text_color(O.fg)))
     .child(h_flex().gap(6).items_center()
       .when(Boolean(view.prError), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(O.failed).child(view.prError)))

@@ -117,3 +117,20 @@ export const row = (id, i = 0, h = 36) => h_flex().id(id).w_full().h(h).px(6).ga
 // A face (queen, bee) on a round tile.
 // A character's face at `size`: no tile behind it (its colour is its status).
 export const avatar = (face, size = 28) => div().size(size).flex_none().flex().items_center().justify_center().child(face);
+
+// A text box's focus ring: a white edge that fades in while you type in it and out when you leave (a border
+// colour can't animate; a ring laid over the box's edge can). Put it in the box (made relative), with the
+// box's corner radius. It listens to the box's own focus and blur (once per box; listeners add up, so the
+// box's other ones keep working).
+const RING_ON = new WeakMap();
+export function focusRing(state, r = R.md) {
+  if (state && !RING_ON.has(state)) {
+    RING_ON.set(state, false);
+    try {
+      state.on("focus", (_e, cx) => { RING_ON.set(state, true); cx.notify(); });
+      state.on("blur", (_e, cx) => { RING_ON.set(state, false); cx.notify(); });
+    } catch {}
+  }
+  return div().absolute().top(-1).left(-1).right(-1).bottom(-1).rounded(r).border(1).border_color(O.fg + "66")
+    .opacity(RING_ON.get(state) ? 1 : 0).transition("opacity", { duration: 220, easing: "ease-out" });
+}

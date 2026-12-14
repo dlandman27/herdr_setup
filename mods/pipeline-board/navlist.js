@@ -24,7 +24,8 @@ let focusT = null; // (kept: a timer whose handle is dropped is cancelled)
 export function navSearch(id, state, { action = null, title = null } = {}) {
   const typed = Boolean(state?.value?.());
   const open = !title || typed || SEARCH_OPEN.has(id);
-  const box = h_flex().id(id).flex_1().min_w(0).h(32).px(10).gap(8).items_center().rounded(R.md).bg(O.fg + "0d").border(1).border_color(O.cardEdge)
+  const box = h_flex().id(id).relative().flex_1().min_w(0).h(32).px(10).gap(8).items_center().rounded(R.md).bg(O.fg + "0d").border(1).border_color(O.cardEdge)
+    .child(ui.focusRing(state, R.md))
     .on_key_up((_e, cx) => cx.notify())
     .child(svg("mods/workspace-chrome/search.svg").size(14).flex_none().text_color(O.mutedFg))
     .child(state ? Input.new(state).flex_1().h_full().text_size(T.sm).text_color(O.fg) : div().flex_1())

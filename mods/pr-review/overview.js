@@ -46,6 +46,20 @@ const ISSUE_QUERY = `query($id: String!) { issue(id: $id) { identifier title des
   comments(first: 50) { nodes { id body createdAt parent { id } user { name } botActor { name } externalUser { name } } }
   history(first: 30) { nodes { createdAt actor { name } botActor { name } fromState { name } toState { name }
     addedLabels { name } removedLabels { name } fromCycle { number } toCycle { number } } } } }`;
+// A text box's focus ring (as pipeline-board's ui.focusRing): a white edge fading in while you type in it.
+const RING_ON = new WeakMap();
+function focusRing(state, r = R.md) {
+  if (state && !RING_ON.has(state)) {
+    RING_ON.set(state, false);
+    try {
+      state.on("focus", (_e, cx) => { RING_ON.set(state, true); cx.notify(); });
+      state.on("blur", (_e, cx) => { RING_ON.set(state, false); cx.notify(); });
+    } catch {}
+  }
+  return div().absolute().top(-1).left(-1).right(-1).bottom(-1).rounded(r).border(1).border_color(O.fg + "66")
+    .opacity(RING_ON.get(state) ? 1 : 0).transition("opacity", { duration: 220, easing: "ease-out" });
+}
+
 export function linearIssue(id, fresh = false) {
   if (!fresh && ISSUES.has(id)) return Promise.resolve({ issue: ISSUES.get(id) });
   if (INFLIGHT.has(id)) return INFLIGHT.get(id);
@@ -442,7 +456,7 @@ export class Overview {
           .child(this.action(t, "copy-draft", "Copy Slack draft", "file-text", () => exec(`${ROOT}/bin/pipe`, ["copy", k.id])))
           .child(this.action(t, "edit-draft", "View", "square-pen", () => { const id = openOverlay({ mod: "pipeline-board", kind: "dialog", frame: "none", width: 560, height: 420, props: { draft: { id: k.id, ...k.draft } } }); setShared("pipeline.modals", [...(shared("pipeline.modals") ?? []), id]); }))))
         .when(!ask, (el) => el.child(h_flex().gap(6).items_center()
-          .child(div().id("reply-box").flex_1().h(30).px(8).rounded(R.sm).border(1).border_color(t.input).bg(t.background).flex().items_center()
+          .child(div().id("reply-box").relative().flex_1().h(30).px(8).rounded(R.sm).border(1).border_color(t.input).bg(t.background).flex().items_center().child(focusRing(this.reply, R.sm))
             .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
             .child(Input.new(this.reply).w_full().text_size(T.base)))
           .child(this.action(t, "send-reply", "Send", "chevron-right", () => this.sendReply()))))
@@ -577,7 +591,7 @@ export class Overview {
             .child(pill("edit-draft", "View draft", () => { const id = openOverlay({ mod: "pipeline-board", kind: "dialog", frame: "none", width: 560, height: 420, props: { draft: { id: k.id, ...k.draft } } }); setShared("pipeline.modals", [...(shared("pipeline.modals") ?? []), id]); })))
           .when(!ask && !need.auto && !options.length, (e2) => e2.child(pill("need-done", "Done", () => this.needDone(k), true)))))
         .when(!ask, (el) => el.child(h_flex().gap(8).items_center()
-          .child(div().id("reply-box").flex_1().min_w(0).h(34).px(12).rounded_full().border(1).border_color(O.input).bg(N[900]).flex().items_center()
+          .child(div().id("reply-box").relative().flex_1().min_w(0).h(34).px(12).rounded_full().border(1).border_color(O.input).bg(N[900]).flex().items_center().child(focusRing(this.reply, 17))
             .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
             .child(Input.new(this.reply).w_full().text_size(T.sm)))
           .child(pill("send-reply", "Send", () => this.sendReply(), false)))));
