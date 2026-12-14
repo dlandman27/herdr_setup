@@ -1536,7 +1536,7 @@ export default class PipelineBoard extends View {
       .when(place !== key, (el) => el.hover((st) => st.bg(O.fg + "12")))
       .when(true, grab(key)).when(true, dropZone(key))
       .on_click((_e, cx) => { if (dragging()) return; onClick(); cx.notify(); })
-      .child(svg(`mods/${icon}.svg`).size(16).text_color(place === key ? tintOf(key) : O.fg + "b3"))
+      .child(svg(`mods/${icon}.svg`).size(16).text_color(place === key ? O.fg : O.fg + "b3"))
       .when(key === "needs" && n > 0, (el) => el.child(div().absolute().top(3).right(3).child(ui.dot(alert ? O.needs : O.fg + "aa", 7))));
     // Collapsed (the rail): each place's icon; hovering it opens a small menu of what's inside (the
     // same rows as the open nav), so a sub-page is one click away without opening the panel.
@@ -1583,7 +1583,7 @@ export default class PipelineBoard extends View {
           .when(place !== key, (el) => el.hover((st) => st.bg(O.fg + "12")))
           .when(true, grab(key)).when(true, dropZone(key))
           .on_click((_e, cx) => { if (dragging()) return; onClick(); cx.notify(); })
-          .child(svg(`mods/${icon}.svg`).size(16).text_color(place === key ? tintOf(key) : O.fg + "b3"))
+          .child(svg(`mods/${icon}.svg`).size(16).text_color(place === key ? O.fg : O.fg + "b3"))
           .when(n > 0, (el) => el.child(div().absolute().top(2).right(2).child(ui.dot(alert ? O.needs : O.fg + "aa", 6)))))
         .content(this.navIcons() ? railList(key, label, n, alert) : v_flex().id(`navmc-${key}`).relative().ml(8).w(260)
           .left((this.navUp ?? {})[key] ? 0 : -10).opacity((this.navUp ?? {})[key] ? 1 : 0)
@@ -1639,7 +1639,7 @@ export default class PipelineBoard extends View {
             .when(on, (el) => el.bg(O.fg + "1a"))
             .when(!on, (el) => el.hover((st) => st.bg(O.fg + "12")))
             .on_click((_e, cx) => { if (dragging()) return; onClick(); cx.notify(); })
-            .child(svg(`mods/${icon}.svg`).size(16).text_color(on ? tintOf(key) : O.fg + "b3"))
+            .child(svg(`mods/${icon}.svg`).size(16).text_color(on ? O.fg : O.fg + "b3"))
             // Only Needs you carries a dot (something's waiting on you); the other places' counts are on their lists.
             .when(key === "needs" && n > 0, (el) => el.child(div().absolute().top(2).right(2).child(ui.dot(O.needs, 6))))
             .when(Boolean(dropBar(key, false)), (el) => el.child(dropBar(key, false)))
