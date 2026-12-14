@@ -1019,7 +1019,8 @@ export default class PipelineBoard extends View {
       // (No "← Back" pill when a ticket or chat fills the page: ‹ beside it, ⌘[ and the page's own ‹ go back.)
       .when(half > 0, (el) => el.child(div().w(1).h(16).mx(4).flex_none().bg(O.fg + "1f"))
         .child(h_flex().id("top-tabs").flex_shrink(1).min_w(0).overflow_hidden().child(this.recentChips(0, half))));
-    const middle = pill("top-mid", true).flex_none().px(10).justify_center().child(this.dynIsland());
+    // (30 tall, centred in the bar: the full 40 read as too tall. Its dropdown grows out of it from the same spot.)
+    const middle = pill("top-mid", true).flex_none().h(30).px(10).justify_center().child(this.dynIsland());
     const docked = dockOpen(), unseen = shared("pipeline.showsUnseen") ?? 0, wx = this.weatherChip();
     const right = pill("top-right").flex_none().w(side).pl(6).pr(6)
       .when(n > half, (el) => el.child(h_flex().id("top-tabs-r").flex_shrink(1).min_w(0).overflow_hidden().child(this.recentChips(half))))
@@ -1036,7 +1037,7 @@ export default class PipelineBoard extends View {
       .on_mouse_move((e, cx) => this.chipDragMove(e, cx))
       .on_mouse_up("left", (_e, cx) => this.endChipDrag(cx)).on_hover((hv, cx) => { if (!hv && this.rcDrag) { this.rcDrag = null; cx.notify(); } })
       .child(div().absolute().top(0).bottom(0).left(0).flex().child(left))
-      .child(div().absolute().top(0).bottom(0).left(0).right(0).flex().justify_center().child(middle))
+      .child(div().absolute().top(0).bottom(0).left(0).right(0).flex().justify_center().items_center().child(middle))
       .child(div().absolute().top(0).bottom(0).right(0).flex().justify_end().child(right));
   }
 

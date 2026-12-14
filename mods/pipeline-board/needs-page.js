@@ -82,10 +82,12 @@ export const needsPageMethods = {
   openNeedsMenu() {
     const n = ((shared("pipeline.side") ?? {}).needCount ?? 0) + sessionNeeds().length;
     if (this.needsMenuId != null) closeOverlay(this.needsMenuId);
-    const W = 540, at = this.topW ? { x: Math.round(this.topW / 2 - W / 2), y: 3 } : undefined;
+    // Lined up on the island (top bar: 4px gap, then the pill 30 tall in the middle of the 40px bar), so the
+    // menu can grow out of the pill: it starts at the pill's size and spot (fromW) and morphs to its own.
+    const W = 540, at = this.topW ? { x: Math.round(this.topW / 2 - W / 2), y: 9 } : undefined;
     const H = Math.min(600, 64 + Math.max(1, n) * 260);
     this.needsMenuId = openOverlay({ mod: "pipeline-board", kind: "popup", frame: "none", width: W, height: H,
-      ...(at ? { at } : {}), props: { part: "pane", scope: "needs", page: "needs", needsMenu: true, maxH: H } });
+      ...(at ? { at } : {}), props: { part: "pane", scope: "needs", page: "needs", needsMenu: true, maxH: H, fromW: Math.round((this.islW ?? 160) + 20) } });
   },
 
   // The dropdown by keyboard: it takes the keys as it opens, on its first stop; ↑/↓ step through each
@@ -117,9 +119,13 @@ export const needsPageMethods = {
     // (Sized by what's in it, not by the popup: a list that flexes to fill an unsized box collapses.)
     // (No taller than the popup it's in: past that its list scrolls.)
     const maxH = (props()?.maxH ?? 600) - 2;
-    return v_flex().id("needs-menu").w_full().max_h(maxH).rounded(22).bg(NEUTRAL[900] + "f7").border(1).border_color(O.cardEdge).shadow_lg().overflow_hidden()
-      .font_family(SANS).text_size(T.base).text_color(O.fg)
-      .opacity(this.nmShown ? 1 : 0).transition("opacity", { duration: 180, easing: "ease-out" })
+    // The morph: the box starts as the island pill (its width, 30 tall, round) and grows to the menu's width and
+    // its content's height (measured: nmH), its words fading in; the content keeps its full width inside,
+    // centred, so nothing reflows as it grows.
+    const W = 540, fromW = Math.min(W, props()?.fromW ?? 180), on = Boolean(this.nmShown);
+    const h = on && this.nmH ? Math.min(maxH, this.nmH) : 30;
+    const content = v_flex().id("needs-menu").w(W).max_h(maxH).flex_none()
+      .on_size_change((size, cx) => { if (Math.abs((this.nmH ?? 0) - size.height) > 0.5) { this.nmH = size.height; cx.notify(); } })
       .child(h_flex().flex_none().h(38).px(14).gap(8).items_center().justify_center()
         .child(div().size(7).rounded_full().bg(n ? O.needs : O.passive))
         .child(div().text_size(T.sm).font_medium().text_color(n ? O.needs : O.mutedFg).child(n ? `${n} need${n === 1 ? "s" : ""} you` : "All clear")))
@@ -129,6 +135,13 @@ export const needsPageMethods = {
         : v_flex().w_full().items_center().justify_center().gap(4).p(20)
           .child(div().font_semibold().child("All clear"))
           .child(div().text_size(T.sm).text_color(O.mutedFg).child("Nothing needs you right now.")));
+    return div().id("needs-morph-frame").size_full().flex().justify_center().items_start().font_family(SANS).text_size(T.base).text_color(O.fg)
+      .child(div().id("needs-morph").relative().flex_none().w(on ? W : fromW).h(h).rounded(on ? 22 : 15)
+        .bg(NEUTRAL[900] + "f7").border(1).border_color(O.cardEdge).shadow_lg().overflow_hidden()
+        .transition("width", { duration: 260, easing: "ease-out" }).transition("height", { duration: 280, easing: "ease-out" })
+        .child(div().absolute().top(0).left(on ? 0 : Math.round((fromW - W) / 2)).transition("left", { duration: 260, easing: "ease-out" })
+          .opacity(on ? 1 : 0).transition("opacity", { duration: 200, easing: "ease-out" })
+          .child(content)));
   },
 
   // In the island: a flat row (no card or edge bar), the asker's line, the question, then the answers
