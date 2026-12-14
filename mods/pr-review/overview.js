@@ -311,7 +311,10 @@ export class Overview {
     const text = this.reply.value().trim();
     if (!text || !this.ticket) return;
     const bot = this.asker(this.ticket);
-    if (bot) exec(HC, ["send", bot, this.ticket.needs ? `Dylan's answer to "${this.ticket.needs.text}": ${text}` : `Dylan: ${text}`]);
+    const msg = this.ticket.needs ? `Dylan's answer to "${this.ticket.needs.text}": ${text}` : `Dylan: ${text}`;
+    // Parked (its bots put away while it waited): wake its shepherd with the reply.
+    if (this.ticket.parked) exec(`${ROOT}/bin/pipe`, ["wake", this.ticket.id, msg]);
+    else if (bot) exec(HC, ["send", bot, msg]);
     if (this.ticket.needs && !this.ticket.needs.auto) exec(`${ROOT}/bin/pipe`, ["clear", this.ticket.id]);
     this.reply.set_value("");
   }

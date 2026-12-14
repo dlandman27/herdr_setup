@@ -933,13 +933,29 @@ def cmd_recheck(args):
                 else:
                     set_stage(k, to, note)
             shep = (t.get("agents") or {}).get("shepherd")
-            if not paused and shep and bot_running(shep, live):
+            if not paused and t.get("parked") and verdict in ("merged", "changes"):
+                try:
+                    wake_ticket(t["id"], {"merged": f"{t['id']}'s PRs to main are merged; it's at {st.get(to, {}).get('label', to)}.",
+                                          "changes": f"a reviewer asked for changes on {t['id']}'s PR to main; address them."}[verdict])
+                except SystemExit as e:
+                    print(f"pipe: wake {t['id']}: {e}", file=sys.stderr)
+            elif not paused and t.get("parked") and verdict == "approved":
+                with ticket(t["id"]) as k:
+                    if k.get("parked"):
+                        k["parked"]["waiting"] = "Dylan"
+            elif not paused and shep and bot_running(shep, live):
                 send(shep, {"merged": f"Board recheck: {t['id']}'s PRs to main are merged (by hand, on GitHub). It's at {st.get(to, {}).get('label', to)} now; carry on from there"
                                       + (" (a library: publish the release, then mark it released)." if to == "shipping" else "."),
                                   "approved": f"Board recheck: {t['id']}'s PRs to main are approved. It's at ready to merge (Dylan merges).",
                                   "changes": f"Board recheck: a reviewer asked for changes on {t['id']}'s PR to main. It's at changes requested; address them.",
                                   "blocked": f"Board recheck: {t['id']} is approved but must not merge until " + ", ".join(f"{b['id']} ({b['label']})" for b in waiting)
                                              + " are released. It's at blocked until others release; it moves on by itself when they are."}[verdict])
+        # Parked, and CI went red or the PR conflicts: wake it to fix that (it doesn't change stage).
+        if not dry and t.get("parked") and t.get("stage") != "paused" and verdict in ("failing", "conflict"):
+            try:
+                wake_ticket(t["id"], f"{t['id']}'s PR to main " + ("has failing checks; fix them." if verdict == "failing" else "has merge conflicts; rebase it."))
+            except SystemExit as e:
+                print(f"pipe: wake {t['id']}: {e}", file=sys.stderr)
         out.append({"id": t["id"], "verdict": verdict, "from": stage, "to": to if moved else None, "paused": paused, "blockers": waiting,
                     "prs": prs, "checked_at": now()})
     # A dry check is saved too (what GitHub says, and where each ticket would move), so the notch can
@@ -1776,6 +1792,116 @@ def cmd_pull(args):
     print(json.dumps(pull_project(name, dry=dry or "--off" in flags), indent=2))
 
 
+# ── parking ─────────────────────────────────────────────────────────────────
+# A ticket only waiting on a person (reviewers, Dylan, its blockers, a release) doesn't need its bots
+# running: the sweep retires them with their sessions kept ("parked"), so the slots go to new work, and
+# wakes the shepherd (its saved session, with what happened) when there's something to do.
+
+PARK_STAGES = {"awaiting-approvals": "review", "tested-awaiting-approval": "review", "ready-to-merge": "Dylan",
+               "blocked-by-release": "its blockers", "ready-for-prod": "a release"}
+PARK_AFTER_MIN = 10  # in the stage this long first (the shepherd finishes what it was saying)
+
+
+def park_reason(t, live=None):
+    """Why this ticket could park now (what it's waiting on), or None."""
+    stage = t.get("stage")
+    if stage not in PARK_STAGES or t.get("parked"):
+        return None
+    live = set(live_terminals()) if live is None else live
+    running = {r: a for r, a in (t.get("agents") or {}).items() if bot_running(a, live)}
+    if not running:
+        return None
+    needs = t.get("needs") or {}
+    if needs and not needs.get("auto"):
+        return None  # a bot asked Dylan something: keep it up to hear the answer
+    if stage == "ready-for-prod" and ({"release", "monitor"} & set(running)):
+        return None  # a release is running
+    since = next((h["at"] for h in reversed(t.get("history") or []) if h.get("stage") == stage), t.get("updated"))
+    if since and datetime.now(timezone.utc) - parse_time(since) < timedelta(minutes=PARK_AFTER_MIN):
+        return None
+    # Still watching CI on its PRs to main: not idle.
+    if stage in ("awaiting-approvals", "tested-awaiting-approval"):
+        for p in t.get("prs") or []:
+            if p.get("base") in ("main", "master"):
+                s = pr_status(p["url"])
+                if s and s.get("checks") == "running":
+                    return None
+    waiting = PARK_STAGES[stage]
+    if stage == "blocked-by-release":
+        ids = [b["id"] for b in blockers_of(t)]
+        waiting = ", ".join(ids) if ids else waiting
+    return waiting
+
+
+def park_ticket(i, waiting, dry=False):
+    t = read(i)
+    live = set(live_terminals())
+    roles = [r for r, a in (t.get("agents") or {}).items() if bot_running(a, live)]
+    if dry:
+        return roles
+    for r in roles:
+        try:
+            cmd_retire([i, r])
+        except SystemExit:
+            pass
+    with ticket(i) as k:
+        k["parked"] = {"since": now(), "waiting": waiting, "stage": k.get("stage"), "roles": roles}
+    pull_soon()
+    return roles
+
+
+def wake_ticket(i, why):
+    """Bring a parked ticket's shepherd back (its saved session), told why; the rest it restarts if needed."""
+    t = read(i)
+    with ticket(i) as k:
+        k.pop("parked", None)
+    sess = (t.get("sessions") or {}).get("shepherd") or {}
+    addr = (t.get("agents") or {}).get("shepherd")
+    if addr and bot_running(addr):
+        send(addr, why)
+        return addr
+    room_for_bot(f"{i}'s shepherd")
+    work = os.path.expanduser(config().get("work_dir", "~/Documents/projects/chalkboard"))
+    first = (f"You were parked while {i} waited ({t.get('stage')}); the board woke you: {why} "
+             f"Check where things stand (`pipe show {i}`, your PRs) and carry on.") if sess.get("id") else f"/shepherd {i}"
+    new = resume_in(addr, sess.get("cwd") or work, sess.get("id"), first, f"{i.lower()}-shepherd")
+    with ticket(i) as k:
+        k.setdefault("agents", {})["shepherd"] = new
+    return new
+
+
+def park_idle(dry=False):
+    if not dry and not config().get("park", False):
+        return []  # off until turned on (config "park": true)
+    live = set(live_terminals())
+    out = []
+    for t in all_tickets():
+        w = park_reason(t, live)
+        if w:
+            out.append({"id": t["id"], "waiting": w, "roles": park_ticket(t["id"], w, dry)})
+    return out
+
+
+def cmd_park(args):
+    """park [ID] [--dry]             retire the bots of tickets only waiting on a person (sessions kept); ID: that one now"""
+    dry = "--dry" in args
+    ids = [norm_id(a) for a in args if not a.startswith("--")]
+    if ids:
+        t = read(ids[0])
+        w = PARK_STAGES.get(t.get("stage"), "Dylan")
+        print(json.dumps({"id": ids[0], "waiting": w, "roles": park_ticket(ids[0], w, dry)}))
+        return
+    print(json.dumps(park_idle(dry), indent=2))
+
+
+def cmd_wake(args):
+    """wake ID [WHY]                 bring a parked ticket's shepherd back, with why"""
+    if not args:
+        die("usage: pipe wake ID [why]")
+    i = norm_id(args[0])
+    print(json.dumps({"id": i, "shepherd": wake_ticket(i, " ".join(args[1:]) or "Dylan woke you from the board.")}))
+
+
 def cmd_retire(args):
     """retire ID ROLE [--keep]       end a bot (its session id is kept so it can be resumed)"""
     o, rest = opts(args, [])
@@ -1809,7 +1935,12 @@ def cmd_sweep(args):
         for i in release_gate():
             print(f"{i}: its blockers are released → ready to merge")
         save_priorities()
-        # The pull queue's backstop: any project with room starts its next ticket.
+        # Tickets only waiting on a person give up their bots (parked), then the pull queue fills the slots.
+        try:
+            for x in park_idle():
+                print(f"{x['id']}: parked (waiting on {x['waiting']})")
+        except Exception as e:
+            print(f"pipe: park: {e}", file=sys.stderr)
         try:
             pull_all()
         except Exception as e:  # never let the queue stop the sweep
@@ -2930,7 +3061,7 @@ def cmd_help(args=None):
 COMMANDS = {
     "stages": cmd_stages, "start": cmd_start, "set": cmd_set, "note": cmd_note, "need": cmd_need,
     "clear": cmd_clear, "field": cmd_field, "pr": cmd_pr, "agent": cmd_agent, "spawn": cmd_spawn,
-    "kickoff": cmd_kickoff, "pull": cmd_pull, "retire": cmd_retire, "draft": cmd_draft, "copy": cmd_copy, "linear": cmd_linear, "sync": cmd_sync, "sweep": cmd_sweep, "pause": cmd_pause, "revive": cmd_revive, "revive-queen": cmd_revive_queen, "alive": cmd_alive, "agents": cmd_agents, "inbox": cmd_inbox, "approvals": cmd_approvals, "recheck": cmd_recheck, "fix": cmd_fix, "priority": cmd_priority, "merge": cmd_merge, "blockers": cmd_blockers, "block": cmd_block, "explain": cmd_explain, "open": cmd_open, "scout": cmd_scout, "sim": cmd_sim, "mobile-test": cmd_mobile_test, "report": cmd_report, "research": cmd_research, "track": cmd_track, "timeline": cmd_timeline, "answer": cmd_answer, "whoami": cmd_whoami, "session": cmd_session, "resume": cmd_resume, "milestone": cmd_milestone, "release-plan": cmd_release_plan, "captain": cmd_captain, "issue": cmd_issue, "project": cmd_project, "hive": cmd_hive, "config": cmd_config, "memory": cmd_memory, "queen": cmd_queen,
+    "kickoff": cmd_kickoff, "pull": cmd_pull, "park": cmd_park, "wake": cmd_wake, "retire": cmd_retire, "draft": cmd_draft, "copy": cmd_copy, "linear": cmd_linear, "sync": cmd_sync, "sweep": cmd_sweep, "pause": cmd_pause, "revive": cmd_revive, "revive-queen": cmd_revive_queen, "alive": cmd_alive, "agents": cmd_agents, "inbox": cmd_inbox, "approvals": cmd_approvals, "recheck": cmd_recheck, "fix": cmd_fix, "priority": cmd_priority, "merge": cmd_merge, "blockers": cmd_blockers, "block": cmd_block, "explain": cmd_explain, "open": cmd_open, "scout": cmd_scout, "sim": cmd_sim, "mobile-test": cmd_mobile_test, "report": cmd_report, "research": cmd_research, "track": cmd_track, "timeline": cmd_timeline, "answer": cmd_answer, "whoami": cmd_whoami, "session": cmd_session, "resume": cmd_resume, "milestone": cmd_milestone, "release-plan": cmd_release_plan, "captain": cmd_captain, "issue": cmd_issue, "project": cmd_project, "hive": cmd_hive, "config": cmd_config, "memory": cmd_memory, "queen": cmd_queen,
     "show": cmd_show, "ls": cmd_ls, "archive": cmd_archive, "repo": cmd_repo, "help": cmd_help,
 }
 

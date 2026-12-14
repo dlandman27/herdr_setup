@@ -1,17 +1,18 @@
 {
-  "_doc": "linear_sync: when true, `pipe set` also moves the Linear status for the stage (stages.json: In Progress, Code Review, Ready for QA, In QA, Ready for Production, in Release, Done), never reopening a Done or Canceled issue; `pipe sync` catches up every ticket in flight. project: each queen's limits (max_active: tickets in flight at once, the fallback; lanes: the pull queue's slots per project, build and qa, counting only tickets whose bots are running (pipe pull); days in one stage before it checks on the shepherd). work_dir: where bots start (a folder Claude Code already trusts, so they don't stop on its trust prompt). max_bots: how many pipeline bots may run at once; pipe won't start more (and won't start any while the guard says memory is tight).",
+  "_doc": "linear_sync: when true, `pipe set` also moves the Linear status for the stage (stages.json: In Progress, Code Review, Ready for QA, In QA, Ready for Production, in Release, Done), never reopening a Done or Canceled issue; `pipe sync` catches up every ticket in flight. project: each queen's limits (max_active: tickets in flight at once, the fallback; lanes: the pull queue's slots per project, build and qa, counting only tickets whose bots are running (pipe pull); days in one stage before it checks on the shepherd). work_dir: where bots start (a folder Claude Code already trusts, so they don't stop on its trust prompt). max_bots: how many pipeline bots may run at once; pipe won't start more (and won't start any while the guard says memory is tight). park: retire the bots of tickets only waiting on a person (reviews, Dylan, blockers, a release), sessions kept, and wake the shepherd when there's something to do (pipe park / pipe wake; the sweep does it).",
   "user": "Dylan",
   "linear_sync": true,
   "project": {
     "max_active": 2,
     "stuck_days": 2,
     "lanes": {
-      "build": 2,
+      "build": 3,
       "qa": 2
     }
   },
   "work_dir": "~/Documents/projects/chalkboard",
   "linear_team": "Platform",
   "notion_parent": "https://app.notion.com/p/3bb094e7b5d480308c55d16079d948a9",
-  "max_bots": 12
+  "max_bots": 12,
+  "park": true
 }

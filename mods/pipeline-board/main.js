@@ -895,7 +895,8 @@ export default class PipelineBoard extends View {
         id: t.id, title: t.title ?? issue?.title ?? "", url: t.url ?? issue?.url, phase: again.phase ?? phase, stage: t.stage,
         label: `${(this.deploysAlpha(t) ? DEPLOY_LABEL[t.stage] : null) ?? st.label ?? t.stage}${again.rework ? " · rework" : ""}`, you: Boolean(t.needs), needs: t.needs?.text, note: t.note, since,
         service: t.service ?? t.repo, prs: t.prs ?? [], draft: t.draft, linearStatus: issue?.state?.name,
-        agent, botDown: agents.length > 0 && !agent && t.stage !== "released", tracked: true,
+        // (Parked: its bots were put away on purpose while it waits on a person; not "down".)
+        agent, botDown: agents.length > 0 && !agent && t.stage !== "released" && !t.parked, tracked: true,
         flag: t.stage === "paused" || t.stage === "blocked" ? t.stage : null,
         robot: t.robots?.shepherd, raw: t, live, project: issue?.project?.name ?? inPlan.get(t.id)?.name ?? null, milestone: issue?.projectMilestone?.name ?? inPlan.get(t.id)?.milestone ?? null,
         stuck: t.stage === "released" ? null : Object.entries(t.agents ?? {})
@@ -5564,7 +5565,9 @@ export default class PipelineBoard extends View {
     const hover = this.cardHover === c.id;
     const armed = Date.now() < (this.armed?.[c.id] ?? 0);
     const need = c.raw?.needs ?? {};
-    const action = c.botDown && c.tracked && c.phase !== "shipped"
+    const action = c.raw?.parked && !c.you
+      ? this.button(t, `wake-${c.id}`, "Wake", (cx) => cx.spawn(async (cx) => { await exec(PIPE, ["wake", c.id]).catch(() => null); this.reload?.(cx); cx.notify(); }))
+      : c.botDown && c.tracked && c.phase !== "shipped"
       ? (this.reviving?.has(c.id) ? null : this.button(t, `revive-${c.id}`, "Revive", (cx) => this.revive(c, cx), null, "primary"))
       : c.stage === "ready-to-ship"
       ? this.button(t, `ship-${c.id}`, armed ? "Click again to release" : "Release", (cx) => this.ship(c, cx), null, armed ? "danger" : "primary")
@@ -5621,6 +5624,7 @@ export default class PipelineBoard extends View {
       const who = c.stuck?.robot ?? c.robot;
       const doing = c.stuck
         ? [c.stuck.status === "error" ? "stopped on an error" : "waiting in its session", c.stuck.status === "error" ? O.failed : O.validating]
+        : c.raw?.parked ? [`Parked · waiting on ${c.raw.parked.waiting ?? "you"}${c.raw.parked.since ? ` · ${ago(c.raw.parked.since)}` : ""}`, O.mutedFg]
         : c.botDown ? ["bot not running", O.failed]
         : c.tracked ? [`${ACTIVITY[activityOf(c.stage)].icon} ${c.label}`, color]
         : [c.label ?? c.linearStatus ?? "Not started", O.mutedFg];
@@ -5727,7 +5731,9 @@ export default class PipelineBoard extends View {
       // which held the ask on the board for a minute.
       await exec(PIPE, ["clear", c.id]);
       cx.notify();
-      if (to) await sendBot(to, `Dylan's answer to "${need}": ${text}`);
+      // Parked (its bots put away while it waited on you): wake its shepherd with the answer.
+      if (c.raw?.parked) await exec(PIPE, ["wake", c.id, `Dylan's answer to "${need}": ${text}`]).catch(() => null);
+      else if (to) await sendBot(to, `Dylan's answer to "${need}": ${text}`);
     });
   }
 
@@ -5752,7 +5758,9 @@ export default class PipelineBoard extends View {
     const need = c.raw?.needs?.text ?? "";
     cx.spawn(async (cx) => {
       await exec(PIPE, ["clear", c.id]);
-      if (c.agent) await sendBot(c.agent, `Dylan marked this done on the board: "${need}". Carry on from there (check it yourself if you need to).`);
+      const msg = `Dylan marked this done on the board: "${need}". Carry on from there (check it yourself if you need to).`;
+      if (c.raw?.parked) await exec(PIPE, ["wake", c.id, msg]).catch(() => null);
+      else if (c.agent) await sendBot(c.agent, msg);
       cx.notify();
     });
   }
