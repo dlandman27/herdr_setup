@@ -1438,12 +1438,12 @@ export default class PipelineBoard extends View {
     // Dragging a place: a press on its heading (or rail icon) arms it; moving 5px picks it up, and the
     // place under the pointer shows a line where it will land; letting go there moves it.
     const drag = this.navDrag;
-    const grab = (key) => (el) => el.on_mouse_down("left", (e) => { this.navDrag = { key, x0: e.position.x, y0: e.position.y, moving: false, over: null, after: false }; });
+    const grab = (key) => (el) => el.on_mouse_down("left", (e) => { this.navDrag = { key, x0: e.position.x, y0: e.position.y, moving: false, over: null, after: false, t0: Date.now() }; });
     // { horizontal: true } for a row (the icon header): before/after and the 5px pick-up go by x, not y.
     const dropZone = (key, { horizontal = false } = {}) => (el) => el.on_mouse_move((e, cx) => {
       const d = this.navDrag;
       if (!d) return;
-      if (!d.moving && Math.abs(horizontal ? e.position.x - (d.x0 ?? e.position.x) : e.position.y - d.y0) < 5) return;
+      if (!d.moving && Math.abs(horizontal ? e.position.x - (d.x0 ?? e.position.x) : e.position.y - d.y0) < 10) return;
       const after = horizontal ? (e.local_position?.x ?? 0) > (e.bounds?.width ?? 0) / 2
         : (e.local_position?.y ?? 0) > (e.bounds?.height ?? 0) / 2;
       if (d.moving && d.over === key && d.after === after) return;
@@ -1459,6 +1459,8 @@ export default class PipelineBoard extends View {
       const d = this.navDrag;
       this.navDrag = null;
       if (!d?.moving) return;
+      // Let go where it started: not a move, so the click goes through (a tap that wobbled was swallowed).
+      if (!d.over || d.over === d.key) { cx.notify(); return; }
       // The click that ends a drag isn't a click on whatever it ended over.
       this.navDragJust = true;
       this.navDragT = cx.timer.after(60, () => { this.navDragJust = false; });
@@ -1470,7 +1472,13 @@ export default class PipelineBoard extends View {
       }
       cx.notify();
     };
-    const dragging = () => Boolean(this.navDrag?.moving || this.navDragJust);
+    // Only a real move (onto another place) holds clicks back; a drag that lost its let-go (it ended off the
+    // nav) is dropped after 4s, so the icons never stay stuck.
+    const dragging = () => {
+      if (this.navDrag && Date.now() - (this.navDrag.t0 ?? 0) > 4000) this.navDrag = null;
+      const d = this.navDrag;
+      return Boolean((d?.moving && d.over && d.over !== d.key) || this.navDragJust);
+    };
     const count = (n, alert) => (n ? div().flex_none().min_w(18).h(18).px(5).rounded_full().flex().items_center().justify_center()
       .bg(alert ? O.needs : O.fg + "14").text_size(T.xs).font_semibold().text_color(alert ? "#ffffff" : O.mutedFg).child(String(n)) : null);
 
