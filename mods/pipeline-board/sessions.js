@@ -520,7 +520,8 @@ function emptyChats(view, cx, card, folders) {
     .child(v_flex().w_full().min_h_full().items_center().justify_center().px(24).py(32)
       .child(v_flex().w_full().max_w(640).gap(14)
         .child(v_flex().gap(4).items_center().pb(8)
-          .child(svg("mods/pipeline-board/icons/chat.svg").size(26).text_color(accent))
+          // Herdr's ram, grainy and fading out toward its chin (icons/ram-grain*.png, made from apps/herdr-icon).
+          .child(image(`mods/pipeline-board/icons/ram-grain${isLight() ? "-light" : ""}.png`).w(96).h(89))
           .child(div().pt(6).text_size(T.xl + 4).font_semibold().text_color(O.fg).child("What are we working on?"))
           .child(div().text_size(T.sm).text_color(O.mutedFg).child(view.sessError ? `Couldn't start it: ${view.sessError}` : "Start a chat.")))
         .child(compose)
