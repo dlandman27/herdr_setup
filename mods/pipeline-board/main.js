@@ -1513,6 +1513,12 @@ export default class PipelineBoard extends View {
           : v_flex().gap(2).children(rows.length ? rows : [div().px(12).py(8).text_size(T.sm).text_color(O.mutedFg).child("It's all on the page.")]);
       return { listed, body };
     };
+    // Search, under the places on the rail (as Linear's nav has it): opens ⌘K's search.
+    const searchIcon = (id) => div().id(id).size(32).flex_none().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
+      .tooltip("Search (⌘K)").hover((st) => st.bg(O.fg + "12"))
+      .on_hover((h) => { if (h) run("layout.peek_close"); })
+      .on_click((_e, cx) => { cx.stop_propagation(); openPalette(); })
+      .child(svg("mods/workspace-chrome/search.svg").size(16).text_color(O.fg + "b3"));
     // The rail's icon (hovering the rail opens the whole nav over the page, so no menu of its own).
     const railIcon = (key, icon, n, alert, onClick) => div().id(`nav-${key}`).size(32).relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
       // On an icon, the hover panel lists that place; on the rail between icons, the place you're on.
@@ -1588,6 +1594,7 @@ export default class PipelineBoard extends View {
           .children((this.navTint = tintOf(key), inside[key]().slice(0, 12).map((r) => r.pl(10))))
           .when(inside[key]().length > 12, (el) => el.child(div().px(10).py(4).text_size(T.xs).text_color(O.mutedFg)
             .child(`and ${inside[key]().length - 12} more: open the panel`)))), dropLine(key, true)].filter(Boolean)))
+      .child(searchIcon("nav-search"))
       // Settings, at the bottom of the rail too.
       .child(div().flex_1().min_h(12))
       // The Live area (the focus timer), just above Settings.
@@ -1636,6 +1643,7 @@ export default class PipelineBoard extends View {
             .when(Boolean(dropBar(key, false)), (el) => el.child(dropBar(key, false)))
             .when(Boolean(dropBar(key, true)), (el) => el.child(dropBar(key, true))), on);
         }))
+        .child(searchIcon("navi-search"))
         .child(div().flex_1().min_h(12))
         // Hovered open: a pin keeps it open (the nav at its full width).
         .when(peek, (el) => el.child(div().id("navi-pin").size(32).rounded(R.md).flex().items_center().justify_center().cursor_pointer().tooltip("Keep open")
