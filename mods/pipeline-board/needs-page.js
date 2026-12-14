@@ -84,9 +84,10 @@ export const needsPageMethods = {
     if (this.needsMenuId != null) closeOverlay(this.needsMenuId);
     // Lined up on the island (top bar: 4px gap, then the pill 30 tall in the middle of the 40px bar), so the
     // menu can grow out of the pill: it starts at the pill's size and spot (fromW) and morphs to its own.
-    const W = 540, at = this.topW ? { x: Math.round(this.topW / 2 - W / 2), y: 9 } : undefined;
+    // (Hung from the header's bottom edge, 44px down; 14px wider each side for the curled corners.)
+    const W = 540, at = this.topW ? { x: Math.round(this.topW / 2 - W / 2 - 14), y: 44 } : undefined;
     const H = Math.min(600, 64 + Math.max(1, n) * 260);
-    this.needsMenuId = openOverlay({ mod: "pipeline-board", kind: "popup", frame: "none", width: W, height: H, linger: 260,
+    this.needsMenuId = openOverlay({ mod: "pipeline-board", kind: "popup", frame: "none", width: W + 28, height: H, linger: 280,
       ...(at ? { at } : {}), props: { part: "pane", scope: "needs", page: "needs", needsMenu: true, maxH: H, fromW: Math.round((this.islW ?? 160) + 20) } });
   },
 
@@ -137,14 +138,7 @@ export const needsPageMethods = {
         : v_flex().w_full().items_center().justify_center().gap(4).p(20)
           .child(div().font_semibold().child("All clear"))
           .child(div().text_size(T.sm).text_color(O.mutedFg).child("Nothing needs you right now.")));
-    return div().id("needs-morph-frame").size_full().flex().justify_center().items_start().font_family(SANS).text_size(T.base).text_color(O.fg)
-      .child(div().id("needs-morph").relative().flex_none().w(on ? W : fromW).h(h).rounded(on ? 22 : 15)
-        // (The window's own background, the one picked in Settings: a gradient's falls back to the page black.)
-        .bg(SOLIDS[this.appBackdrop?.()] ?? O.page).border(1).border_color(O.cardEdge).shadow_lg().overflow_hidden()
-        .transition("width", { duration: 260, easing: "ease-out" }).transition("height", { duration: 280, easing: "ease-out" })
-        .child(div().absolute().top(0).left(on ? 0 : Math.round((fromW - W) / 2)).transition("left", { duration: 260, easing: "ease-out" })
-          .opacity(on ? 1 : 0).transition("opacity", { duration: 200, easing: "ease-out" })
-          .child(content)));
+    return this.islandDrawer("needs-morph", { W, fromW, h: Math.min(maxH, this.nmH ?? 0), on: on && Boolean(this.nmH), content });
   },
 
   // Shut the dropdown from here: shrink it back into the pill, then close it.

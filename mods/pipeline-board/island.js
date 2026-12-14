@@ -127,8 +127,9 @@ export const islandMethods = {
   // the Needs you menu does).
   openIslandInfo() {
     if (this.islInfoId != null) { try { closeOverlay(this.islInfoId); } catch {} }
-    const W = 300, at = this.topW ? { x: Math.round(this.topW / 2 - W / 2), y: 9 } : undefined;
-    this.islInfoId = openOverlay({ mod: "pipeline-board", kind: "popup", frame: "none", width: W, height: 220, linger: 260,
+    // (Hung from the header's bottom edge, 44px down; 14px wider each side for the curled corners.)
+    const W = 300, at = this.topW ? { x: Math.round(this.topW / 2 - W / 2 - 14), y: 44 } : undefined;
+    this.islInfoId = openOverlay({ mod: "pipeline-board", kind: "popup", frame: "none", width: W + 28, height: 220, linger: 280,
       ...(at ? { at } : {}), props: { part: "pane", islandInfo: true, fromW: Math.round((this.islW ?? 140) + 20) } });
   },
 
@@ -163,12 +164,22 @@ export const islandMethods = {
             .child(div().truncate().text_size(T.xs).text_color(O.mutedFg).child(p.name)))
           .when(w.temp != null, (el) => el.child(div().text_size(22).font_semibold().text_color(O.fg).child(`${Math.round(w.temp)}°`)))
         : div().text_size(T.sm).text_color(O.mutedFg).child("Set your city in Settings to see the weather here."));
-    const h = on && this.iiH ? this.iiH : 30;
-    return div().id("isl-info-frame").size_full().flex().justify_center().items_start().font_family(SANS)
-      .child(div().id("isl-morph").relative().flex_none().w(on ? W : fromW).h(h).rounded(on ? 22 : 15)
-        .bg(SOLIDS[this.appBackdrop?.()] ?? O.page).border(1).border_color(O.cardEdge).shadow_lg().overflow_hidden()
-        .transition("width", { duration: 260, easing: "ease-out" }).transition("height", { duration: 280, easing: "ease-out" })
-        .child(div().absolute().top(0).left(on ? 0 : Math.round((fromW - W) / 2)).transition("left", { duration: 260, easing: "ease-out" })
-          .opacity(on ? 1 : 0).transition("opacity", { duration: 200, easing: "ease-out" }).child(content)));
+    return this.islandDrawer("isl-morph", { W, fromW, h: this.iiH ?? 0, on: on && Boolean(this.iiH), content });
+  },
+
+  // The island's drawer: hangs from the header's bottom edge, the same colour as the window behind the
+  // header, its top flat and its top corners curling up into the header (concave fillets), its bottom
+  // round. It grows down (and out from the pill's width) when it opens and slides back up when it shuts.
+  islandDrawer(id, { W, fromW, h, on, content }) {
+    const R0 = 14, bg = SOLIDS[this.appBackdrop?.()] ?? O.page;
+    const w = on ? W : fromW;
+    const ease = (el, props) => props.reduce((e, p) => e.transition(p, { duration: p === "height" ? 280 : 260, easing: "ease-out" }), el);
+    const fillet = (side) => svg(`mods/pipeline-board/icons/fillet-${side}.svg`).size(R0).text_color(bg).absolute().top(0)
+      .when(side === "l", (el) => el.left(-R0)).when(side === "r", (el) => el.right(-R0));
+    return div().id(`${id}-frame`).size_full().flex().justify_center().items_start().font_family(SANS)
+      .child(ease(div().id(`${id}-hang`).relative().flex_none().w(w), ["width"])
+        .child(fillet("l")).child(fillet("r"))
+        .child(ease(div().id(id).relative().w_full().h(on ? h : 0).rounded_b(18).bg(bg).shadow_lg().overflow_hidden(), ["height"])
+          .child(ease(div().absolute().top(0).left(on ? 0 : Math.round((fromW - W) / 2)).opacity(on ? 1 : 0), ["left", "opacity"]).child(content))));
   },
 };
