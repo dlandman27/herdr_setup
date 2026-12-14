@@ -204,7 +204,7 @@ export class Overview {
         .child(div().flex_none().w(14).text_size(T.sm).text_color(color).child(mark))
         .child(div().flex_1().min_w(0).text_size(T.sm).line_height(1.5).text_color(t.foreground).child(x)))) : div();
     const page = this.props.page;
-    return v_flex().id("changed").gap(12).p(16).rounded(R.lg).bg(page ? N[900] : "#ffffff08").when(page, (el) => el.border(1).border_color(O.cardEdge))
+    return v_flex().id("changed").gap(12).p(16).rounded(R.lg).bg(page ? O.page : "#ffffff08").when(page, (el) => el.border(1).border_color(O.cardEdge))
       .child(h_flex().gap(8).items_center()
         .when(Boolean(e?.risk?.level) && !e?.error, (el) => {
           const rc = { low: O.ready, medium: O.review, high: O.failed }[e.risk.level] ?? t.muted;
@@ -314,7 +314,8 @@ export class Overview {
         .child(div().flex_1().text_size(T.sm).font_semibold().text_color(t.foreground).child(String(title)))
         .when(Boolean(right), (el) => el.child(right)))
       .child(body);
-    return v_flex().id(id).gap(12).p(16).rounded(R.lg).bg(N[900]).border(1).border_color(O.cardEdge)
+    // (On the page, black boxes on its grey, as the board's lanes; in a panel, grey on black.)
+    return v_flex().id(id).gap(12).p(16).rounded(R.lg).bg(this.props.page ? O.page : N[900]).border(1).border_color(O.cardEdge)
       .child(h_flex().gap(10).items_center().min_h(20)
         .child(div().flex_1().text_size(T.xs).font_semibold().text_color(t.dim).child(String(title).toUpperCase()))
         .when(Boolean(right), (el) => el.child(right)))
@@ -862,7 +863,7 @@ export class Overview {
       return root.overflow_y_scrollbar().child(v_flex().w_full()
         .children(this.header(t))
         .child(v_flex().px(16).py(12).gap(14).children([...main.slice(0, n),
-          v_flex().p(16).gap(20).rounded(R.lg).bg(N[900]).border(1).border_color(O.cardEdge).children(this.sidebar(t)), ...main.slice(n)])));
+          v_flex().p(16).gap(20).rounded(R.lg).bg(this.props.page ? O.page : N[900]).border(1).border_color(O.cardEdge).children(this.sidebar(t)), ...main.slice(n)])));
     }
     // As a page, the title goes in the main column, which is centred (Linear's issue page).
     return root
