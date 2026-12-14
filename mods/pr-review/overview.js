@@ -210,48 +210,60 @@ export class Overview {
   }
 
   // What changed: the summary, the changes by area, risks and how to verify.
+  // What changed, Linear style: a quiet line of facts (risk, size, lines, when) with Explain again as an icon,
+  // the summary as plain prose, the risk's reason in a soft callout, the changes as a ruled list (area, then
+  // what), and Risks / To verify side by side.
   changed(t, k) {
     const e = this.explain;
-    const PURPLE = "#a371f7";
-    const add = (e?.prs ?? []).reduce((n, p) => n + (p.add ?? 0), 0), del = (e?.prs ?? []).reduce((n, p) => n + (p.del ?? 0), 0);
-    const list = (title, items, mark, color) => (items ?? []).length ? v_flex().gap(5)
-      .child(div().text_size(T.xs).font_semibold().text_color(t.dim).child(title))
-      .children(items.map((x, i) => h_flex().id(`${title}-${i}`).gap(8).items_start()
-        .child(div().flex_none().w(14).text_size(T.sm).text_color(color).child(mark))
-        .child(div().flex_1().min_w(0).text_size(T.sm).line_height(1.5).text_color(t.foreground).child(x)))) : div();
     const page = this.props.page;
-    return v_flex().id("changed").gap(12).p(16).rounded(R.lg).bg(page ? O.page : "#ffffff08").when(page, (el) => el.border(1).border_color(O.cardEdge))
-      .child(h_flex().gap(8).items_center()
-        .when(Boolean(e?.risk?.level) && !e?.error, (el) => {
-          const rc = { low: O.ready, medium: O.review, high: O.failed }[e.risk.level] ?? t.muted;
-          return el.child(div().id("risk-pill").px(8).h(20).rounded_full().flex().items_center().bg(rc + "26").text_size(T.xs).font_semibold().text_color(rc)
-            .tooltip(e.risk.why ?? "").child(`${e.risk.level[0].toUpperCase()}${e.risk.level.slice(1)} risk`));
-        })
-        .when(Boolean(e?.size) && !e?.error, (el) => el.child(div().px(7).h(18).rounded_full().flex().items_center().bg(t.hover).text_size(T.xs).text_color(t.muted).child(e.size)))
-        .when(Boolean(e?.prs) && !e?.error, (el) => el
-          .child(div().font_family(MONO).text_size(T.xs).text_color(O.ready).child(`+${add}`))
-          .child(div().font_family(MONO).text_size(T.xs).text_color(O.failed).child(`−${del}`)))
-        .child(div().flex_1())
-        .when(Boolean(e?.at), (el) => el.child(div().text_size(T.xs).text_color(t.dim).child(`written ${ago(e.at)}`)))
-        .when(!this.explaining, (hd) => hd.child(h_flex().id("explain-btn").gap(6).items_center().px(10).h(26).rounded_full().cursor_pointer()
-          .when(!page, (el) => el.bg(PURPLE + "26").hover((st) => st.bg(PURPLE + "40")))
-          .when(page, (el) => el.border(1).border_color(O.input).hover((st) => st.bg(O.muted)))
-          .on_click((_e, cx) => { cx.stop_propagation(); this.explainNow(cx, Boolean(e)); })
-          .child(div().text_size(T.sm).font_medium().text_color(page ? O.fg : PURPLE)
-            .child(e ? "Explain again" : "Explain the PRs")))))
+    const ok = Boolean(e) && !e.error && !this.explaining;
+    const add = (e?.prs ?? []).reduce((n, p) => n + (p.add ?? 0), 0), del = (e?.prs ?? []).reduce((n, p) => n + (p.del ?? 0), 0);
+    const riskColor = { low: O.ready, medium: O.review, high: O.failed }[e?.risk?.level] ?? O.mutedFg;
+    const label = (text) => div().text_size(T.xs).font_semibold().text_color(O.mutedFg).child(text.toUpperCase());
+    const chip = (id, kids, tip = null) => h_flex().id(id).h(22).px(8).gap(5).items_center().rounded(R.sm).border(1).border_color(O.border)
+      .text_size(T.xs).text_color(O.mutedFg).when(Boolean(tip), (el) => el.tooltip(tip)).children(kids);
+    const items = (title, list, mark) => v_flex().flex_1().min_w(0).gap(8)
+      .child(label(title))
+      .children((list ?? []).map((x, i) => h_flex().id(`${title}-${i}`).gap(10).items_start()
+        .child(div().pt(6).flex_none().child(mark))
+        .child(div().flex_1().min_w(0).text_size(T.sm).line_height(1.55).text_color(O.fg).child(x))));
+    const head = h_flex().gap(6).items_center().flex_wrap()
+      .when(ok && Boolean(e.risk?.level), (el) => el.child(chip("risk-pill", [div().size(6).rounded_full().bg(riskColor),
+        div().text_color(O.fg).child(`${e.risk.level[0].toUpperCase()}${e.risk.level.slice(1)} risk`)], e.risk.why ?? null)))
+      .when(ok && Boolean(e.size), (el) => el.child(chip("size-pill", [div().child(e.size)])))
+      .when(ok && Boolean(e.prs), (el) => el.child(chip("lines-pill", [div().font_family(MONO).text_color(O.ready).child(`+${add}`), div().font_family(MONO).text_color(O.failed).child(`−${del}`)])))
+      .child(div().flex_1())
+      .when(Boolean(e?.at) && !this.explaining, (el) => el.child(div().text_size(T.xs).text_color(O.passive).child(`Written ${ago(e.at)}`)))
+      .when(!this.explaining && Boolean(e), (el) => el.child(div().id("explain-btn").size(26).flex_none().rounded(R.md).flex().items_center().justify_center()
+        .cursor_pointer().hover((st) => st.bg(O.hover)).tooltip("Explain again")
+        .on_click((_e, cx) => { cx.stop_propagation(); this.explainNow(cx, true); })
+        .child(svg("mods/pr-review/icons/refresh.svg").size(13).text_color(O.mutedFg))));
+    return v_flex().id("changed").gap(16).p(page ? 20 : 16).rounded(R.lg).bg(page ? O.page : "#ffffff08").when(page, (el) => el.border(1).border_color(O.cardEdge))
+      .child(head)
       .when(Boolean(this.explaining), (el) => el.child(this.reading()))
-      .when(!e && !this.explaining, (el) => el.child(div().text_size(T.sm).text_color(t.dim)
-        .child("A plain breakdown of what the PRs change, the risks and how to check it. Takes about 20 seconds.")))
+      // Not explained yet: what it'll do, and the button to start.
+      .when(!e && !this.explaining, (el) => el.child(h_flex().gap(12).items_center()
+        .child(div().flex_1().min_w(0).text_size(T.sm).line_height(1.5).text_color(O.mutedFg)
+          .child("A plain breakdown of what the PRs change, the risks and how to check it."))
+        .child(h_flex().id("explain-start").flex_none().h(28).px(12).gap(6).items_center().rounded(R.md).cursor_pointer()
+          .bg(O.primary).hover((st) => st.opacity(0.85))
+          .on_click((_e, cx) => { cx.stop_propagation(); this.explainNow(cx, false); })
+          .child(div().text_size(T.sm).font_medium().text_color(O.primaryFg).child("Explain the PRs")))))
       .when(!this.explaining && Boolean(e?.error), (el) => el.child(div().text_size(T.sm).text_color(O.failed).child(e.error)))
-      .when(!this.explaining && Boolean(e?.summary), (el) => el.child(div().text_size(T.base).line_height(1.55).child(e.summary)))
-      .when(!this.explaining && Boolean(e?.risk?.why), (el) => el.child(h_flex().gap(8).items_start()
-        .child(div().flex_none().text_size(T.xs).font_semibold().text_color({ low: O.ready, medium: O.review, high: O.failed }[e.risk.level] ?? t.muted).child(`${e.risk.level.toUpperCase()} RISK`))
-        .child(div().flex_1().min_w(0).text_size(T.sm).text_color(t.muted).line_height(1.5).child(e.risk.why))))
-      .when(!this.explaining && (e?.changes ?? []).length > 0, (el) => el.child(v_flex().gap(6).children(e.changes.map((c, i) =>
-        h_flex().id(`chg-${i}`).gap(12).items_start()
-          .child(div().w(190).flex_none().text_size(T.sm).font_medium().text_color(page ? O.working : "#5ab0ff").line_height(1.5).child(c.area))
-          .child(div().flex_1().min_w(0).text_size(T.sm).line_height(1.5).child(c.what))))))
-      .when(!this.explaining, (el) => el.child(list("RISKS", e?.risks, "!", O.review)).child(list("TO VERIFY", e?.verify, "✓", O.ready)));
+      .when(ok && Boolean(e.summary), (el) => el.child(div().text_size(T.base).line_height(1.65).text_color(O.fg).child(e.summary)))
+      // Why it's that risky: a soft callout in the risk's colour.
+      .when(ok && Boolean(e.risk?.why), (el) => el.child(div().px(12).py(10).rounded(R.md).bg(riskColor + "12").border_l(2).border_color(riskColor)
+        .text_size(T.sm).line_height(1.55).text_color(O.fg).child(e.risk.why)))
+      .when(ok && (e.changes ?? []).length > 0, (el) => el.child(v_flex().gap(8)
+        .child(label("Changes"))
+        .child(v_flex().rounded(R.md).border(1).border_color(O.border).overflow_hidden()
+          .children(e.changes.map((c, i) => h_flex().id(`chg-${i}`).gap(16).items_start().px(12).py(10)
+            .when(i > 0, (r) => r.border_t(1).border_color(O.border))
+            .child(div().w(170).flex_none().text_size(T.sm).font_medium().line_height(1.5).text_color(O.fg).child(c.area))
+            .child(div().flex_1().min_w(0).text_size(T.sm).line_height(1.5).text_color(O.mutedFg).child(c.what)))))))
+      .when(ok && ((e.risks ?? []).length > 0 || (e.verify ?? []).length > 0), (el) => el.child(h_flex().gap(20).items_start()
+        .when((e.risks ?? []).length > 0, (r) => r.child(items("Risks", e.risks, div().size(6).rounded_full().bg(O.review))))
+        .when((e.verify ?? []).length > 0, (r) => r.child(items("To verify", e.verify, div().size(10).rounded(R.xs).border(1).border_color(O.mutedFg).mt(-2))))));
   }
 
   fetchPrs(cx) {
