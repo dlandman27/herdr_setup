@@ -941,6 +941,9 @@ export default class PipelineBoard extends View {
     }
     this.zoneTake(cx);
     out ??= this.renderView(cx);
+    // The top bar's tabs follow the page straight away: the main copy notes where you are just after each
+    // draw (not only on its 700 ms check, which left the bar half a second behind a click).
+    if (props()?.part === "main") this.recentNowT = cx.timer.after(0, () => this.trackRecent());
     // The nav and the main page hold the remote's focus handle (and the nav its ↑/↓/Enter).
     // A click into an area selects it (the remote's next arrow goes from there).
     // (The right panel: its tab bar, and what's under it unless that's a web page, which draws itself.)
