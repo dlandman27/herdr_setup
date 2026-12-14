@@ -1617,36 +1617,37 @@ export default class PipelineBoard extends View {
       };
       setNavKb(kbItem);
       if (props()?.part === "sidebar" && shared("pipeline.navWide") !== true) setShared("pipeline.navWide", true);
-      // Drag an icon along the row to reorder the places (as in the list nav and the rail).
-      const head = h_flex().id("nav-icons").flex_none().px(6).pb(8).gap(2).items_center().flex_wrap()
+      // The places as a column of icons down the left (the collapsed rail's, in the same spot, so opening
+      // and shutting the sidebar doesn't move them); the place's list slides out beside it. Drag an icon
+      // up or down to reorder the places.
+      const head = v_flex().id("nav-icons").flex_none().w(40).h_full().pt(10).pb(10).gap(4).items_center()
         .on_mouse_up("left", (_e, cx) => endDrag(cx)).on_hover((h, cx) => { if (!h && this.navDrag) { this.navDrag = null; cx.notify(); } })
         .children(PLACES.map(([key, label, icon, n, alert, onClick]) => {
           const on = place === key;
-          return kbItem(`navi-${key}`, onClick, div().id(`navi-${key}`).size(36).relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer().tooltip(label)
-            .when(true, grab(key)).when(true, dropZone(key, { horizontal: true }))
+          return kbItem(`navi-${key}`, onClick, div().id(`navi-${key}`).size(32).flex_none().relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer().tooltip(label)
+            .when(true, grab(key)).when(true, dropZone(key))
             .when(drag?.moving && drag.key === key, (el) => el.opacity(0.5))
-            .when(on, (el) => el.bg(tintOf(key) + "1f").child(wavyOutline(36, 36, tintOf(key) + "d9", { r: 8, inset: 1.5, amp: 1, period: 9 })))
+            .when(on, (el) => el.bg(tintOf(key) + "1f").child(wavyOutline(32, 32, tintOf(key) + "d9", { r: 8, inset: 1.5, amp: 0.9, period: 8 })))
             .when(!on, (el) => el.hover((st) => st.bg(O.fg + "12")))
             .on_click((_e, cx) => { if (dragging()) return; onClick(); cx.notify(); })
-            .child(svg(`mods/${icon}.svg`).size(17).text_color(on ? tintOf(key) : O.fg + "b3"))
+            .child(svg(`mods/${icon}.svg`).size(16).text_color(on ? tintOf(key) : O.fg + "b3"))
             // Only Needs you carries a dot (something's waiting on you); the other places' counts are on their lists.
-            .when(key === "needs" && n > 0, (el) => el.child(div().absolute().top(3).right(3).child(ui.dot(O.needs, 6))))
+            .when(key === "needs" && n > 0, (el) => el.child(div().absolute().top(2).right(2).child(ui.dot(O.needs, 6))))
             .when(Boolean(dropBar(key, false)), (el) => el.child(dropBar(key, false)))
             .when(Boolean(dropBar(key, true)), (el) => el.child(dropBar(key, true))), on);
         }))
-        .child(div().flex_1())
+        .child(div().flex_1().min_h(12))
         // Hovered open: a pin keeps it open (the nav at its full width).
-        .when(peek, (el) => el.child(div().id("navi-pin").size(36).rounded(R.md).flex().items_center().justify_center().cursor_pointer().tooltip("Keep open")
+        .when(peek, (el) => el.child(div().id("navi-pin").size(32).rounded(R.md).flex().items_center().justify_center().cursor_pointer().tooltip("Keep open")
           .hover((st) => st.bg(O.fg + "12"))
           .on_click(() => { run("layout.resize", { id: "hive", px: Math.max(...(findNode(herdrLayout(), "hive")?.snap?.stops ?? [268])) }); run("layout.peek_close"); })
           .child(svg("mods/pipeline-board/icons/expand.svg").size(15).text_color(O.fg + "b3"))));
       // Settings, at the bottom (under the Live area), as in the rail.
-      const settingsLink = this.settingsHover(h_flex().id("navi-settings").h(34).px(10).gap(10).items_center().rounded(R.md).cursor_pointer()
-        .when(scope === "settings", (el) => el.bg(O.fg + "1f"))
-        .when(scope !== "settings", (el) => el.hover((st) => st.bg(O.hover)))
+      const settingsLink = this.settingsHover(div().id("navi-settings").size(32).flex_none().relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
+        .when(scope === "settings", (el) => el.bg(O.fg + "14").child(wavyOutline(32, 32, O.fg + "d9", { r: 8, inset: 1.5, amp: 0.9, period: 8 })))
+        .when(scope !== "settings", (el) => el.hover((st) => st.bg(O.fg + "12")))
         .on_click((_e, cx) => { go("settings", "settings"); cx.notify(); })
-        .child(svg("mods/workspace-chrome/settings.svg").size(16).flex_none().text_color(scope === "settings" ? O.fg : O.fg + "b3"))
-        .child(div().flex_1().text_size(T.base).font_semibold().text_color(O.fg + "e6").child("Settings")));
+        .child(svg("mods/workspace-chrome/settings.svg").size(16).text_color(scope === "settings" ? O.fg : O.fg + "b3")));
       const settingsRow = (() => {
         // (Registered after the list and the timer, below: it's last.)
         this.navSettings = { id: "navi-settings", go: () => go("settings", "settings"), on: scope === "settings" };
@@ -1655,7 +1656,7 @@ export default class PipelineBoard extends View {
       const title = PLACES.find(([k]) => k === place)?.[1] ?? (scope === "settings" ? "Settings" : "");
       this.navTint = tintOf(place);
       const { listed, body } = listOf(place);
-      const live = props()?.part !== "peek" ? this.liveArea() : null;
+      const live = props()?.part !== "peek" ? this.liveArea(true) : null;
       setNavKb(null);
       if (this.navNext) {
         this.navNext.push(this.navSettings);
@@ -1663,20 +1664,18 @@ export default class PipelineBoard extends View {
         // (A ⌘⌥↑/↓ heard above moves once every row is known.)
         if (this.navPend) { const d = this.navPend; this.navPend = 0; this.navMove(d); }
       }
-      return v_flex().id("nav").size_full().min_w(220).pt(12).text_color(O.fg)
-        // (No heading: the lit icon says which list this is. The rail's hover panel has no icons either:
-        // the rail beside it has them.)
-        .when(props()?.part !== "peek", (el) => el.child(head).child(div().flex_none().h(1).mx(8).mb(6).bg(O.border)))
-        .child((listed ? v_flex().id("nav-pane").flex_1().min_h(0).child(body)
-          : v_flex().id("nav-pane").flex_1().min_h(0).px(4).pb(8).overflow_y_scrollbar().child(body))
-          // Hovered open, picking something from the list shuts it.
-          .when(peek, (el) => el.on_mouse_up("left", (_e, cx) => { this.peekT = cx.timer.after(120, () => run("layout.peek_close")); })))
-        // The Live area (the focus timer), at the bottom.
-        // (Not in the rail's hover panel: the rail has its own clock.)
-        .when(props()?.part !== "peek", (el) => el.child(v_flex().flex_none().px(4).pb(10).gap(4)
-          // A line over the bottom section (the timer and Settings), apart from the list above.
-          .child(div().flex_none().h(1).mx(4).mb(4).bg(O.border))
-          .child(live).child(settingsRow)));
+      // The list: no heading (the lit icon says which list this is). The rail's hover panel is the list
+      // alone: the rail beside it has the icons.
+      const pane = (listed ? v_flex().id("nav-pane").flex_1().min_h(0).child(body)
+        : v_flex().id("nav-pane").flex_1().min_h(0).px(4).pb(8).overflow_y_scrollbar().child(body))
+        // Hovered open, picking something from the list shuts it.
+        .when(peek, (el) => el.on_mouse_up("left", (_e, cx) => { this.peekT = cx.timer.after(120, () => run("layout.peek_close")); }));
+      if (props()?.part === "peek") return v_flex().id("nav").size_full().min_w(220).pt(12).text_color(O.fg).child(pane);
+      // The rail (places; the focus timer and Settings at its foot), a hairline, then the list.
+      return h_flex().id("nav").size_full().min_w(220).text_color(O.fg)
+        .child(head.child(live ?? div()).child(settingsRow))
+        .child(v_flex().flex_none().h_full().py(10).child(div().flex_1().w(1).bg(O.border)))
+        .child(v_flex().flex_1().min_w(0).h_full().pt(12).pl(4).child(pane));
     }
     if (props()?.part === "sidebar" && shared("pipeline.navWide") !== false) setShared("pipeline.navWide", false);
     return v_flex().id("nav").size_full().min_w(220).pl(8).pr(4).pt(10).pb(10).gap(2).overflow_y_scrollbar().text_color(O.fg)
