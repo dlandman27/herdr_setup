@@ -8,7 +8,7 @@ import { readFile } from "fs/promises";
 import { div } from "gpui-kit";
 import { O, R, isLight } from "./look.js";
 import { squiggled } from "./squiggle.js";
-import { setPageKb } from "./ui.js";
+import { setPageKb, trackFocus } from "./ui.js";
 import { editLayout, hiveHidden, toggleHive } from "./main.js";
 import { rightTabs, activeWeb } from "./righttabs.js";
 import { openSession, archived } from "./sessions.js";
@@ -32,6 +32,17 @@ export const zoneNow = () => shared("pipeline.zone")?.zone ?? "main";
 let typingAt = 0;
 export const markTyping = () => { typingAt = Date.now(); };
 export function patchTextBoxes(base) {
+  // Every text box's state starts listening for focus as it's made (the focus ring, ui.js, shows it).
+  for (const name of ["InputState", "TextareaState"]) {
+    const S = base?.[name];
+    if (!S?.new || S.new.__hive) continue;
+    const made = S.new;
+    try {
+      const wrapped = (...a) => trackFocus(made.apply(S, a));
+      wrapped.__hive = true;
+      S.new = wrapped;
+    } catch {}
+  }
   for (const name of ["Input", "Textarea"]) {
     const C = base?.[name];
     if (!C?.new || C.new.__hive) continue;

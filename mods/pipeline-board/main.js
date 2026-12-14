@@ -1521,9 +1521,10 @@ export default class PipelineBoard extends View {
             .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(12).text_color(O.fg + "80"));
           // Its name as in Linear (whole), and Linear's icon in Linear's colour when it has one.
           const head = sub(`np-${slug}`, n, false, () => { this.projShut.delete(n); go(n, "overview"); }, chev, this.linearMark(n, 16) ?? this.scopeCircle(16, n)).tooltip(n);
-          if (!open) return [head];
-          return [head, ...[["overview", "Overview"], ["board", "Board"], ["agents", "Agents"], ["prs", "PRs"], ["releases", "Releases"]].map(([k, l]) =>
-            sub(`np-${slug}-${k}`, l, on && ((shared("pipeline.projTabs") ?? {})[n] ?? "overview") === k, () => go(n, k), null, ico(PAGE_ICONS[k] ?? "pr-review/icons/project")).pl(46))];
+          const pages = [["overview", "Overview"], ["board", "Board"], ["agents", "Agents"], ["prs", "PRs"], ["releases", "Releases"]].map(([k, l]) =>
+            sub(`np-${slug}-${k}`, l, on && ((shared("pipeline.projTabs") ?? {})[n] ?? "overview") === k, () => go(n, k), null, ico(PAGE_ICONS[k] ?? "pr-review/icons/project")).pl(46));
+          // (Its pages fade in and down as it opens, out and up as it shuts.)
+          return [head, ui.accordion(this, `proj-${slug}`, open, pages)].filter(Boolean);
         })
           : place === "needs" ? [["", "Everything"], ["bots", "Bots & queens"], ["sessions", "Claude sessions"]].map(([k, l]) =>
             sub(`nn-${k || "all"}`, l, (shared("pipeline.needsFilter") ?? "") === k, () => { setShared("pipeline.needsFilter", k); go("needs", "needs"); }))
@@ -1729,7 +1730,7 @@ export default class PipelineBoard extends View {
         .child(head.child(live ?? div()).child(settingsRow))
         .child(v_flex().flex_none().h_full().py(10).child(div().flex_1().w(1).bg(O.border)))
         // (Reviews, Chats and Tickets bring their own head, whose title lines up with the first icon.)
-        .child(v_flex().flex_1().min_w(0).h_full().pt(listed ? 0 : 10).pl(4).child(pane));
+        .child(this.enter(`nav:${place}`, v_flex().flex_1().min_w(0).h_full().pt(listed ? 0 : 10).pl(4).child(pane), { slot: "nav", dy: 0 }));
     }
     if (props()?.part === "sidebar" && shared("pipeline.navWide") !== false) setShared("pipeline.navWide", false);
     return v_flex().id("nav").size_full().min_w(220).pl(8).pr(4).pt(10).pb(10).gap(2).overflow_y_scrollbar().text_color(O.fg)
@@ -2963,7 +2964,24 @@ export default class PipelineBoard extends View {
     if (this.pageNext) { setPageKb(null); this.pageRows = this.pageNext; this.pageNext = null; }
     // Back on the board (not just redrawn while a session fills the centre): the centre holds a page again.
     if (props()?.part === "main" && shared("pipeline.center") && findNode(herdrLayout(), STACK)?.active === "board") setShared("pipeline.center", null);
-    return v_flex().flex_1().min_h(0).child(content);
+    // A new page settles in: fades up from 6px below (not on every redraw: only when the page changes).
+    const key = `${this.currentView?.() ?? ""}|${this.scopeOf?.() ?? ""}|${shared("pipeline.ticketOpen")?.at ?? ""}`;
+    return this.enter(`page:${key}`, v_flex().flex_1().min_h(0).child(content));
+  }
+
+  // An entrance (subtle): drawn see-through and 6px low the first time `key` shows, then faded up to its
+  // place a frame later; once in, it stays put until another key shows. `slot` keeps several apart (the page,
+  // the nav's list).
+  enter(key, el, { slot = "page", dy = 6 } = {}) {
+    this.entered ??= {};
+    const e = this.entered[slot];
+    if (!e || e.key !== key) {
+      this.entered[slot] = { key, on: false };
+      (this.enterT ??= {})[slot] = this.renderCx?.timer.after(16, (cx) => { const n = this.entered[slot]; if (n?.key === key) { n.on = true; cx.notify(); } });
+    }
+    const on = this.entered[slot].on;
+    return el.relative().opacity(on ? 1 : 0).top(on ? 0 : dy)
+      .transition("opacity", { duration: 200, easing: "ease-out" }).transition("top", { duration: 260, easing: "ease-out" });
   }
 
 
@@ -3749,7 +3767,7 @@ export default class PipelineBoard extends View {
     return v_flex().id("board-list").flex_1().min_h(0).px(narrow ? 10 : 20).pt(12).pb(132).overflow_y_scrollbar()
       .child(v_flex().w_full().p(6).gap(2).rounded(R.lg).bg(isLight() ? O.cardHover : NEUTRAL[900])
         .when(!groups.length, (el) => el.child(div().p(6).child(this.wavyEmpty("list-none", div().text_size(T.sm).text_color(O.mutedFg).child("No tickets on this board."), null, 72))))
-        .children(groups.flatMap(([col, cs]) => [head(col, cs.length), ...(this.listShut.has(col) ? [] : cs.map(row))])));
+        .children(groups.flatMap(([col, cs]) => [head(col, cs.length), ui.accordion(this, `lg-${col}`, !this.listShut.has(col), cs.map(row))].filter(Boolean))));
   }
 
   // The board's backdrop: a gradient image behind the lists, like a Trello board background.

@@ -468,7 +468,8 @@ export function sessionsPage(view, cx, { mode = "both" } = {}) {
             if (shut) next.delete(g); else next.add(g);
             setShared("pipeline.chatFold", [...next]);
           } }),
-          ...(shut ? [] : l.map(row))];
+          // (Folding fades the rows out and up; opening fades them in and down.)
+          ui.accordion(view, `chat-${g}`, !shut, l.map(row))].filter(Boolean);
       }))
       .when(earlierAll.length > earlierCap && !folded.has("Earlier"), (el) => el.child(h_flex().flex_none().justify_center().py(8)
         .child(ui.button("ss-earlier", `Show ${Math.min(40, earlierAll.length - earlierCap)} earlier`, { variant: "ghost", size: "xs",

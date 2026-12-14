@@ -47,15 +47,9 @@ const ISSUE_QUERY = `query($id: String!) { issue(id: $id) { identifier title des
   history(first: 30) { nodes { createdAt actor { name } botActor { name } fromState { name } toState { name }
     addedLabels { name } removedLabels { name } fromCycle { number } toCycle { number } } } } }`;
 // A text box's focus ring (as pipeline-board's ui.focusRing): a white edge fading in while you type in it.
-const RING_ON = new WeakMap();
+// (Its focus is noted where the box is made: Hive's patch does it for every box, into this shared map.)
+const RING_ON = (globalThis.__hiveRing ??= new WeakMap());
 function focusRing(state, r = R.md) {
-  if (state && !RING_ON.has(state)) {
-    RING_ON.set(state, false);
-    try {
-      state.on("focus", (_e, cx) => { RING_ON.set(state, true); cx.notify(); });
-      state.on("blur", (_e, cx) => { RING_ON.set(state, false); cx.notify(); });
-    } catch {}
-  }
   return div().absolute().top(-1).left(-1).right(-1).bottom(-1).rounded(r).border(1).border_color(O.fg + "66")
     .opacity(RING_ON.get(state) ? 1 : 0).transition("opacity", { duration: 220, easing: "ease-out" });
 }

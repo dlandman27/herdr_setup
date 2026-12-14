@@ -122,15 +122,43 @@ export const avatar = (face, size = 28) => div().size(size).flex_none().flex().i
 // colour can't animate; a ring laid over the box's edge can). Put it in the box (made relative), with the
 // box's corner radius. It listens to the box's own focus and blur (once per box; listeners add up, so the
 // box's other ones keep working).
-const RING_ON = new WeakMap();
+// (Listening has to start when the box is made, not while drawing: remote.js's patch calls trackFocus on
+// every InputState / TextareaState as it's made.)
+// (Kept on globalThis: the ticket view, a separate module, reads the same map.)
+const RING_ON = (globalThis.__hiveRing ??= new WeakMap());
+export function trackFocus(state) {
+  if (!state || RING_ON.has(state)) return state;
+  RING_ON.set(state, false);
+  try {
+    state.on("focus", (_e, cx) => { RING_ON.set(state, true); cx.notify(); });
+    state.on("blur", (_e, cx) => { RING_ON.set(state, false); cx.notify(); });
+  } catch {}
+  return state;
+}
 export function focusRing(state, r = R.md) {
-  if (state && !RING_ON.has(state)) {
-    RING_ON.set(state, false);
-    try {
-      state.on("focus", (_e, cx) => { RING_ON.set(state, true); cx.notify(); });
-      state.on("blur", (_e, cx) => { RING_ON.set(state, false); cx.notify(); });
-    } catch {}
-  }
   return div().absolute().top(-1).left(-1).right(-1).bottom(-1).rounded(r).border(1).border_color(O.fg + "66")
     .opacity(RING_ON.get(state) ? 1 : 0).transition("opacity", { duration: 220, easing: "ease-out" });
+}
+
+// An accordion's insides, animated: opening, its rows fade in and drop 6px into place; shutting, they fade
+// out and rise, then go. Pass the rows whether it's open or not (shutting still draws them while they fade).
+// `view` keeps each one's state (view.acc) and draws again when a step is due.
+export function accordion(view, key, open, kids, { gap = 2 } = {}) {
+  view.acc ??= {}; view.accT ??= {};
+  let s = view.acc[key];
+  if (!s) s = view.acc[key] = { open, on: open, gone: !open };
+  if (s.open !== open) {
+    s.open = open;
+    if (open) {
+      s.gone = false; s.on = false;
+      view.accT[key] = view.renderCx?.timer.after(16, (cx) => { if (view.acc[key]?.open) { view.acc[key].on = true; cx.notify(); } });
+    } else {
+      s.on = false;
+      view.accT[key] = view.renderCx?.timer.after(200, (cx) => { if (!view.acc[key]?.open) { view.acc[key].gone = true; cx.notify(); } });
+    }
+  }
+  if (!open && s.gone) return null;
+  return v_flex().id(`acc-${key}`).relative().w_full().gap(gap).opacity(s.on ? 1 : 0).top(s.on ? 0 : -6)
+    .transition("opacity", { duration: 180, easing: "ease-out" }).transition("top", { duration: 220, easing: "ease-out" })
+    .children(kids);
 }
