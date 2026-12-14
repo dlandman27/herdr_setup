@@ -90,7 +90,7 @@ export const allTicketsMethods = {
     const count = (f) => all.filter(f).length;
     const status = this.allT?.busy && !all.length ? "Reading tickets…" : !shown.length && !this.allT?.error ? (q ? "No ticket matches." : "No open tickets.") : null;
     return v_flex().id("tickets-nav").flex_1().min_h(0)
-      .child(navTop(navSearch("tn-search", this.allQ),
+      .child(navTop(navSearch("tn-search", this.allQ, { title: "Tickets" }),
         navTabs("tn-who", [["mine", "Mine", { count: count(mine) }], ["all", "Everyone", { count: all.length }]], who, setWho)))
       .child(navList("tickets-nav-list")
         .when(Boolean(this.allT?.error), (el) => el.child(navNote(`Couldn't read Linear: ${this.allT.error}`, { error: true })))

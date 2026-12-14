@@ -425,10 +425,10 @@ export function sessionsPage(view, cx, { mode = "both" } = {}) {
   };
 
   // New chat: pick where it runs (your recent sessions' folders), in a Popup.
-  const newBtn = Popup.new("ss-new-pop", div().id("ss-new").size(36).flex_none().rounded(R.md).bg(O.fg).flex().items_center().justify_center().cursor_pointer()
+  const newBtn = Popup.new("ss-new-pop", div().id("ss-new").size(28).flex_none().rounded_full().bg(O.fg).flex().items_center().justify_center().cursor_pointer()
     .tooltip(view.sessBusy === "new" ? "Starting…" : "New chat").hover((st) => st.opacity(0.9))
     .on_click((_e, cx) => { if (view.sessBusy !== "new") { view.newMenu = !view.newMenu; cx.notify(); } })
-    .child(div().text_size(20).text_color(NEUTRAL[950]).child(view.sessBusy === "new" ? "…" : "+"))).anchor("top_right")
+    .child(div().text_size(T.lg).text_color(NEUTRAL[950]).child(view.sessBusy === "new" ? "…" : "+"))).anchor("top_right")
     .when(Boolean(view.newMenu), (el) => el.content(v_flex().id("ss-new-menu").mt(6).w(320).p(6).gap(2)
       .rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg()
       .on_mouse_down_out((_e, cx) => { view.newMenu = false; cx.notify(); })
@@ -446,7 +446,7 @@ export function sessionsPage(view, cx, { mode = "both" } = {}) {
   const narrow = view.narrow?.();
 
   const inbox = (mode === "list" ? v_flex().id("ss-nav-list").w_full() : card().id("ss-inbox").when(!narrow, (el) => el.w(360).flex_none()).when(narrow, (el) => el.flex_1())).h_full().min_h(0)
-    .child(navTop(navSearch("ss-search", view.sessSearch, { action: newBtn }),
+    .child(navTop(navSearch("ss-search", view.sessSearch, { title: "Chats", action: newBtn }),
       navTabs("ss-filter", [["all", "All", { count: counts.all }], ["bots", "Bots", { count: counts.bots }], ["sessions", "Sessions", { count: counts.sessions }],
         ...(counts.archived || filter === "archived" ? [["archived", "Archived", { count: counts.archived }]] : [])],
         filter, (k, cx) => { view.chatFilter = k; cx.notify(); })))

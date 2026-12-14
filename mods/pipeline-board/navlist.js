@@ -16,30 +16,48 @@ export const setNavKb = (fn) => { kbHook = fn; };
 export const navKb = (id, go, el) => (kbHook && go ? kbHook(id, go, el) : el);
 
 // The search box: an icon, the field, × to clear it; `action` (a navAction) sits beside it.
-export function navSearch(id, state, { action = null } = {}) {
-  const box = h_flex().id(id).flex_1().min_w(0).h(36).px(10).gap(8).items_center().rounded(R.md).bg(O.fg + "0d").border(1).border_color(O.cardEdge)
+// The panel's head, as Linear's: the place's name, and small icon buttons on its right (search, then
+// `action`: refresh, new…). The search icon opens the box under the title (focused); it stays open
+// while it holds text, and its × empties and shuts it. Without a title: just the box (and the action).
+const SEARCH_OPEN = new Set();
+let focusT = null; // (kept: a timer whose handle is dropped is cancelled)
+export function navSearch(id, state, { action = null, title = null } = {}) {
+  const typed = Boolean(state?.value?.());
+  const open = !title || typed || SEARCH_OPEN.has(id);
+  const box = h_flex().id(id).flex_1().min_w(0).h(32).px(10).gap(8).items_center().rounded(R.md).bg(O.fg + "0d").border(1).border_color(O.cardEdge)
     .on_key_up((_e, cx) => cx.notify())
     .child(svg("mods/workspace-chrome/search.svg").size(14).flex_none().text_color(O.mutedFg))
     .child(state ? Input.new(state).flex_1().h_full().text_size(T.sm).text_color(O.fg) : div().flex_1())
-    .when(Boolean(state?.value?.()), (el) => el.child(div().id(`${id}-clear`).size(20).flex_none().rounded_full().flex().items_center().justify_center()
-      .cursor_pointer().text_color(O.mutedFg).hover((st) => st.bg(O.hover).text_color(O.fg))
-      .on_click((_e, cx) => { state.set_value?.(""); cx.notify(); })
+    .when(typed || Boolean(title), (el) => el.child(div().id(`${id}-clear`).size(20).flex_none().rounded_full().flex().items_center().justify_center()
+      .cursor_pointer().text_color(O.mutedFg).hover((st) => st.bg(O.hover).text_color(O.fg)).tooltip(title ? "Close search" : "Clear")
+      .on_click((_e, cx) => { state?.set_value?.(""); SEARCH_OPEN.delete(id); cx.notify(); })
       .child(svg("mods/workspace-chrome/x.svg").size(11))));
-  return h_flex().w_full().gap(8).items_center().child(box).when(Boolean(action), (el) => el.child(action));
+  if (!title) return h_flex().w_full().gap(8).items_center().child(box).when(Boolean(action), (el) => el.child(action));
+  const searchBtn = navAction(`${id}-open`, "workspace-chrome/search", "Search", (cx) => {
+    if (open && !typed) SEARCH_OPEN.delete(id);
+    else { SEARCH_OPEN.add(id); focusT = cx.timer.after(30, () => state?.focus?.()); }
+    cx.notify();
+  }, { on: open });
+  return v_flex().w_full().gap(10)
+    .child(h_flex().w_full().h(32).gap(4).items_center()
+      .child(div().flex_1().min_w(0).truncate().pl(4).text_size(T.lg).font_semibold().text_color(O.fg).child(title))
+      .child(searchBtn)
+      .when(Boolean(action), (el) => el.child(action)))
+    .when(open, (el) => el.child(box));
 }
 
-// A square button beside the search box, the box's size and look (refresh, a menu…).
-export const navAction = (id, icon, tip, onClick, { busy = false } = {}) => div().id(id).size(36).flex_none().rounded(R.md)
-  .bg(O.fg + "0d").border(1).border_color(O.cardEdge).flex().items_center().justify_center().cursor_pointer()
-  .hover((st) => st.bg(O.hover)).tooltip(tip).on_click((_e, cx) => onClick(cx))
-  .child(svg(`mods/${icon}.svg`).size(14).text_color(busy ? O.validating : O.mutedFg));
+// A small icon button in the panel's head (search, refresh, a menu…): no box until hovered.
+export const navAction = (id, icon, tip, onClick, { busy = false, on = false } = {}) => div().id(id).size(28).flex_none().rounded(R.md)
+  .flex().items_center().justify_center().cursor_pointer().when(on, (el) => el.bg(O.fg + "14"))
+  .hover((st) => st.bg(O.fg + "14")).tooltip(tip).on_click((_e, cx) => onClick(cx))
+  .child(svg(`mods/${icon}.svg`).size(15).text_color(busy ? O.validating : on ? O.fg : O.mutedFg));
 
 // Filter pills (scroll sideways when they don't fit).
 export const navTabs = (id, items, sel, onPick) => div().id(`${id}-scroll`).w_full().min_w(0).overflow_x_scroll()
   .child(ui.tabs(id, items, sel, onPick, { size: "xs" }).flex_none());
 
-// The top block: the search row, then the pills; a line under it.
-export const navTop = (search, filters = null) => v_flex().flex_none().p(10).gap(10).border_b(1).border_color(O.border)
+// The top block: the head (title and its buttons, the search when open), then the pills.
+export const navTop = (search, filters = null) => v_flex().flex_none().px(10).pt(10).pb(4).gap(10)
   .child(search).when(Boolean(filters), (el) => el.child(filters));
 
 // The scrolling list under it.

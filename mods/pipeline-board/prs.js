@@ -525,7 +525,7 @@ function listPane(view, lists, tab, sel) {
     }
   }
   return v_flex().id("prs-list").when(!view.prListFull, (el) => el.w(400).flex_none()).when(Boolean(view.prListFull), (el) => el.w_full()).h_full().min_h(0)
-    .child(navTop(navSearch("prs-search", view.prQ, { action: navAction("prs-refresh", "pr-review/icons/refresh", "Refresh", (cx) => loadBoard(view, cx, true), { busy: view.prBoardBusy }) }),
+    .child(navTop(navSearch("prs-search", view.prQ, { title: "Reviews", action: navAction("prs-refresh", "pr-review/icons/refresh", "Refresh", (cx) => loadBoard(view, cx, true), { busy: view.prBoardBusy }) }),
       navTabs("prs-tabs", [["created", "Created", { count: live(lists.created ?? []) }], ["review", "To review", { count: live(lists.review ?? []) }]],
         tab, (k, cx) => { view.prList = k; cx.notify(); })))
     .child(navList("prs-rows")
