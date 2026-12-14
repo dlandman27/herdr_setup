@@ -1514,7 +1514,7 @@ export default class PipelineBoard extends View {
       return { listed, body };
     };
     // The rail's icon (hovering the rail opens the whole nav over the page, so no menu of its own).
-    const railIcon = (key, icon, n, alert, onClick) => div().id(`nav-${key}`).size(46).relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
+    const railIcon = (key, icon, n, alert, onClick) => div().id(`nav-${key}`).size(32).relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
       // On an icon, the hover panel lists that place; on the rail between icons, the place you're on.
       // (Assistants has no list: hovering it shuts the hover panel rather than opening an empty one.)
       .when(key === "assistants" || key === "system", (el) => el.tooltip(key === "system" ? "System" : "Assistants"))
@@ -1524,11 +1524,11 @@ export default class PipelineBoard extends View {
         if (this.iconOver === key) this.iconOver = null;
         this.iconT = cx.timer.after(60, () => { if (!this.iconOver && this.railOver && shared("pipeline.peekPlace") != null) setShared("pipeline.peekPlace", null); });
       })
-      .when(place === key, (el) => el.bg(tintOf(key) + "1f").child(wavyOutline(46, 46, tintOf(key) + "d9", { r: 9, inset: 1.5, amp: 1.1, period: 10 })))
+      .when(place === key, (el) => el.bg(tintOf(key) + "1f").child(wavyOutline(32, 32, tintOf(key) + "d9", { r: 8, inset: 1.5, amp: 0.9, period: 8 })))
       .when(place !== key, (el) => el.hover((st) => st.bg(O.fg + "12")))
       .when(true, grab(key)).when(true, dropZone(key))
       .on_click((_e, cx) => { if (dragging()) return; onClick(); cx.notify(); })
-      .child(svg(`mods/${icon}.svg`).size(18).text_color(place === key ? tintOf(key) : O.fg + "b3"))
+      .child(svg(`mods/${icon}.svg`).size(16).text_color(place === key ? tintOf(key) : O.fg + "b3"))
       .when(key === "needs" && n > 0, (el) => el.child(div().absolute().top(3).right(3).child(ui.dot(alert ? O.needs : O.fg + "aa", 7))));
     // Collapsed (the rail): each place's icon; hovering it opens a small menu of what's inside (the
     // same rows as the open nav), so a sub-page is one click away without opening the panel.
@@ -1559,10 +1559,10 @@ export default class PipelineBoard extends View {
       if (this.railPeek) setShared("pipeline.peekOpenAt", Date.now());
       else if (shared("pipeline.peekPlace") != null) setShared("pipeline.peekPlace", null);
     }
-    if (compact) return v_flex().id("nav").size_full().items_center().gap(6).pt(14)
+    if (compact) return v_flex().id("nav").size_full().items_center().gap(4).pt(10)
       .on_mouse_up("left", (_e, cx) => endDrag(cx)).on_hover((h, cx) => { this.railOver = h; if (!h && this.navDrag) { this.navDrag = null; cx.notify(); } })
       .children(PLACES.flatMap(([key, label, icon, n, alert, onClick]) => [dropLine(key, false), (this.navIcons() && peekWidth()) ? railIcon(key, icon, n, alert, onClick) : HoverCard.new(`navm-${key}`).anchor("left_center").open_delay(120).close_delay(220)
-        .trigger(div().id(`nav-${key}`).size(46).relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
+        .trigger(div().id(`nav-${key}`).size(32).relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
           // The menu slides out and fades in a frame after it opens; leaving (unless onto the menu),
           // it slides back and fades while the card waits out its close delay.
           .on_hover((h, cx) => {
@@ -1571,12 +1571,12 @@ export default class PipelineBoard extends View {
             else this.navTimer = cx.timer.after(60, (cx) => { if (this.navIn !== key) { this.navUp[key] = false; cx.notify(); } });
           })
           // The place you're in: the selection box with its still wavy outline, as in the open nav.
-          .when(place === key, (el) => el.bg(tintOf(key) + "1f").child(wavyOutline(46, 46, tintOf(key) + "d9", { r: 9, inset: 1.5, amp: 1.1, period: 10 })))
+          .when(place === key, (el) => el.bg(tintOf(key) + "1f").child(wavyOutline(32, 32, tintOf(key) + "d9", { r: 8, inset: 1.5, amp: 0.9, period: 8 })))
           .when(place !== key, (el) => el.hover((st) => st.bg(O.fg + "12")))
           .when(true, grab(key)).when(true, dropZone(key))
           .on_click((_e, cx) => { if (dragging()) return; onClick(); cx.notify(); })
-          .child(svg(`mods/${icon}.svg`).size(18).text_color(place === key ? tintOf(key) : O.fg + "b3"))
-          .when(n > 0, (el) => el.child(div().absolute().top(3).right(3).child(ui.dot(alert ? O.needs : O.fg + "aa", 7)))))
+          .child(svg(`mods/${icon}.svg`).size(16).text_color(place === key ? tintOf(key) : O.fg + "b3"))
+          .when(n > 0, (el) => el.child(div().absolute().top(2).right(2).child(ui.dot(alert ? O.needs : O.fg + "aa", 6)))))
         .content(this.navIcons() ? railList(key, label, n, alert) : v_flex().id(`navmc-${key}`).relative().ml(8).w(260)
           .left((this.navUp ?? {})[key] ? 0 : -10).opacity((this.navUp ?? {})[key] ? 1 : 0)
           .transition("left", { duration: 200, easing: "ease-out" }).transition("opacity", { duration: 160, easing: "ease-out" })
@@ -1594,12 +1594,12 @@ export default class PipelineBoard extends View {
       .children([this.liveArea(true)].filter(Boolean))
       // (Hovering Settings doesn't slide the whole nav out: it shuts it, and cancels one on its way.)
       // Hovering Settings: a small menu to switch Light / Dark / System (and open Settings).
-      .child(this.settingsHover(div().id("nav-settings").size(46).relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
+      .child(this.settingsHover(div().id("nav-settings").size(32).relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
         .on_hover((h) => { if (h) run("layout.peek_close"); })
-        .when(scope === "settings", (el) => el.bg(O.fg + "14").child(wavyOutline(46, 46, O.fg + "d9", { r: 9, inset: 1.5, amp: 1.1, period: 10 })))
+        .when(scope === "settings", (el) => el.bg(O.fg + "14").child(wavyOutline(32, 32, O.fg + "d9", { r: 8, inset: 1.5, amp: 0.9, period: 8 })))
         .when(scope !== "settings", (el) => el.hover((st) => st.bg(O.fg + "12")))
         .on_click((_e, cx) => { go("settings", "settings"); cx.notify(); })
-        .child(svg("mods/workspace-chrome/settings.svg").size(18).text_color(scope === "settings" ? O.fg : O.fg + "b3"))))
+        .child(svg("mods/workspace-chrome/settings.svg").size(16).text_color(scope === "settings" ? O.fg : O.fg + "b3"))))
       .child(div().h(10));
 
     // The icon header ("pipeline.navStyle" not "list"): the places as a row of icons across the top
