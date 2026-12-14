@@ -40,7 +40,7 @@ import { remoteMethods, patchTextBoxes } from "./remote.js";
 import { liveMethods } from "./live.js";
 import { systemMethods } from "./system.js";
 import { quickLinksMethods } from "./quicklinks.js";
-import { setNavKb, navSearch, navTop, navList, navNote } from "./navlist.js";
+import { setNavKb, navSearch, navTop, navList, navNote, navRow, navTitle } from "./navlist.js";
 import { setPageKb } from "./ui.js";
 import { calendarMethods } from "./calendar.js";
 import { Overview as TicketOverview, prefetchIssue } from "./ticket/overview.js";
@@ -338,6 +338,8 @@ const PIE = { todo: "0", build: "25", alpha: "50", approval: "50", review: "50",
 const statusPie = (stage, size = 14, color = null) => stage === "shipped"
   ? image("mods/pipeline-board/icons/pie-done-rainbow.png").size(size).flex_none()
   : svg(`mods/pipeline-board/icons/pie-${PIE[stage] ?? "0"}.svg`).size(size).flex_none().text_color(color ?? COLUMN_COLOR[stage] ?? O.passive);
+// Settings' sections, as its side list shows them: General (appearance, clock, background), System, Bots.
+const SETTINGS_TABS = [["general", "General", "workspace-chrome/settings"], ["system", "System", "pipeline-board/icons/cpu"], ["bots", "Bots", "pipeline-board/icons/bot"]];
 const COLUMN_LABEL = { todo: "Todo", build: "Building", review: "Review & QA", beta: "On beta", release: "Releasing", shipped: "Shipped" };
 // Where a Linear status puts a ticket no agent has reported on.
 const BY_LINEAR = { Done: "shipped", Backlog: "todo", "Ready for QA": "beta", "in Release": "releasing", Todo: "todo", "In Progress": "build", "Code Review": "alpha", "In QA": "beta", "Ready for Production": "ready" };
@@ -1537,7 +1539,7 @@ export default class PipelineBoard extends View {
     // What a place lists in the nav: Chats' chats, Reviews' PRs, the projects, Needs you's filters, Tickets' pages.
     const listOf = (place) => {
       this.navTint = tintOf(place);
-        const listed = place === "agents" || place === "prs" || place === "tickets" || place === "projects";
+        const listed = place === "agents" || place === "prs" || place === "tickets" || place === "projects" || place === "settings";
         const pq = (this.projQ?.value?.() ?? "").trim().toLowerCase();
         const rows = place === "projects" ? names.filter((n) => !pq || n.toLowerCase().includes(pq)).flatMap((n) => {
           // Each project is an accordion of its pages: the one you're in opens by itself (unless you shut
@@ -1582,6 +1584,15 @@ export default class PipelineBoard extends View {
         const body = place === "agents" ? sessionsPage(this, this.renderCx, { mode: "list" })
           : place === "tickets" ? this.ticketsNav()
           : place === "prs" ? reviewsPage(this, this.renderCx, { mode: "list" })
+          // Settings as the other side lists: its title, then its sections (the page shows the one picked).
+          : place === "settings" ? v_flex().id("settings-nav").size_full().min_h(0)
+            .child(h_flex().flex_none().h(32).mx(10).mt(10).mb(4).pl(4).items_center().text_size(T.lg).font_semibold().text_color(O.fg).child("Settings"))
+            .child(navList("settings-list").children(SETTINGS_TABS.map(([k, l, ic]) => {
+              const on = (shared("pipeline.settingsTab") ?? "general") === k;
+              const pick = () => { setShared("pipeline.settingsTab", k); if (scope !== "settings") go("settings", "settings"); };
+              return navRow(`st-${k}`, { on, lead: svg(`mods/${ic}.svg`).size(14).text_color(on ? O.fg : O.mutedFg), go: pick })
+                .on_click((_e, cx) => { pick(); cx.notify(); }).child(navTitle(l, { on }));
+            })))
           // Projects as the other side lists: its title and search at the top, the projects under it.
           : place === "projects" ? v_flex().id("proj-nav").size_full().min_h(0)
             .child(navTop(navSearch("proj-search", this.projQ, { title: "Projects" })))
@@ -3672,6 +3683,8 @@ export default class PipelineBoard extends View {
       .child(this.weatherRow(90));
     // One section: its name and what it does on the left, its controls filling the rest.
     const narrow = this.narrow();
+    // Which of Settings' sections shows (picked in its side list).
+    const stab = shared("pipeline.settingsTab") ?? "general";
     const section = (sid, title, about, body) => (narrow ? v_flex().gap(10) : h_flex().gap(20).items_start())
       .id(`set-${sid}`).w_full().px(20).py(14).border_b(1).border_color(O.border)
       .child(v_flex().gap(2).when(!narrow, (el) => el.w(220).flex_none())
@@ -3683,16 +3696,16 @@ export default class PipelineBoard extends View {
       .child(v_flex().id("settings-frame").flex_1().min_h(0).rounded(R.box).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_hidden()
         .child(div().id("settings-scroll").flex_1().min_h(0).overflow_y_scrollbar()
           .child(v_flex().w_full()
-            .child(section("appearance", "Appearance", "System follows your Mac's Light or Dark appearance.", seg))
+            .when(stab === "general", (el) => el.child(section("appearance", "Appearance", "System follows your Mac's Light or Dark appearance.", seg))
             .child(section("clock", "Clock", "The time in the top bar's middle.", h_flex().gap(4).p(4).rounded(R.lg).bg(NEUTRAL[800]).self_start()
               .children([[true, "24-hour"], [false, "12-hour"]].map(([k, l]) => this.pageItem(`clk-${k ? 24 : 12}`, () => setShared("pipeline.clock24", k), h_flex().id(`clk-${k ? 24 : 12}`).h(32).px(14).items_center().rounded(R.md).cursor_pointer()
                 .text_size(T.base).font_medium()
                 .when(clock24() === k, (el) => el.bg(O.card).text_color(O.fg).shadow_sm()).when(clock24() !== k, (el) => el.text_color(O.mutedFg).hover((st) => st.text_color(O.fg)))
                 .on_click((_e, cx) => { setShared("pipeline.clock24", k); cx.notify(); }).child(l))))))
-            .child(section("background", "Background", "One background behind every place and board, one for each mode.", big))
-            .child(section("bots", "Bots", "How much runs at once. The cap counts every pipeline bot; each project's auto-pull starts a ticket only while its building lane has room (and there's room for its shepherd and builder under the cap).", this.botsBody()))
+            .child(section("background", "Background", "One background behind every place and board, one for each mode.", big)))
+            .when(stab === "bots", (el) => el.child(section("bots", "Bots", "How much runs at once. The cap counts every pipeline bot; each project's auto-pull starts a ticket only while its building lane has room (and there's room for its shepherd and builder under the cap).", this.botsBody())))
             // The Mac's memory, CPU, disk and battery, and what's using them (system.js).
-            .child(section("system", "System", "Your Mac right now, every 3 seconds while Settings is open. Quit asks first.", this.systemBody())))));
+            .when(stab === "system", (el) => el.child(section("system", "System", "Your Mac right now, every 3 seconds while Settings is open. Quit asks first.", this.systemBody()))))));
   }
 
   // Settings → Bots: the bot cap and the pull lanes, each a − n + stepper (pipe config).
