@@ -40,7 +40,7 @@ import { remoteMethods, patchTextBoxes } from "./remote.js";
 import { liveMethods } from "./live.js";
 import { systemMethods } from "./system.js";
 import { quickLinksMethods } from "./quicklinks.js";
-import { setNavKb } from "./navlist.js";
+import { setNavKb, navSearch, navTop, navList, navNote } from "./navlist.js";
 import { setPageKb } from "./ui.js";
 import { calendarMethods } from "./calendar.js";
 import { Overview as TicketOverview, prefetchIssue } from "./ticket/overview.js";
@@ -553,6 +553,9 @@ export default class PipelineBoard extends View {
     this.ovSearch = Object.fromEntries([["status", "Change status…"], ["priority", "Set priority…"], ["lead", "Set lead…"], ["members", "Add members…"]]
       .map(([k, ph]) => { const st = InputState.new({ placeholder: ph }); st.on("change", (_e, cx) => cx.notify()); return [k, st]; }));
     this.sessReply = wrapBox("Message this session (Enter to send)…", 1, 8, (cx) => this.sessSend?.(cx), (cx) => this.sessPaste?.(cx), (on, cx) => { this.sessFocus = on; if (on) this.zoneHere(); cx.notify(); });
+    // The nav's Projects list: its search (the head's search icon opens it).
+    this.projQ = InputState.new({ placeholder: "Search projects" });
+    this.projQ.on("change", (_e, cx) => cx.notify());
     // Chats with none open: the box that starts a new chat (sessions.js).
     this.newChatBox = wrapBox("Ask Ram anything… (Enter to start)", 2, 10, (cx) => this.newChatGo?.(cx));
     cx.bind_keys(CMD_KEYS);
@@ -1500,8 +1503,9 @@ export default class PipelineBoard extends View {
     // What a place lists in the nav: Chats' chats, Reviews' PRs, the projects, Needs you's filters, Tickets' pages.
     const listOf = (place) => {
       this.navTint = tintOf(place);
-        const listed = place === "agents" || place === "prs" || place === "tickets";
-        const rows = place === "projects" ? names.flatMap((n) => {
+        const listed = place === "agents" || place === "prs" || place === "tickets" || place === "projects";
+        const pq = (this.projQ?.value?.() ?? "").trim().toLowerCase();
+        const rows = place === "projects" ? names.filter((n) => !pq || n.toLowerCase().includes(pq)).flatMap((n) => {
           // Each project is an accordion of its pages: the one you're in opens by itself (unless you shut
           // it); the chevron opens or shuts any of them; the name goes to its Overview.
           this.projOpen ??= new Set(); this.projShut ??= new Set();
@@ -1543,6 +1547,10 @@ export default class PipelineBoard extends View {
         const body = place === "agents" ? sessionsPage(this, this.renderCx, { mode: "list" })
           : place === "tickets" ? this.ticketsNav()
           : place === "prs" ? reviewsPage(this, this.renderCx, { mode: "list" })
+          // Projects as the other side lists: its title and search at the top, the projects under it.
+          : place === "projects" ? v_flex().id("proj-nav").size_full().min_h(0)
+            .child(navTop(navSearch("proj-search", this.projQ, { title: "Projects" })))
+            .child(navList("proj-list").children(rows.length ? rows : [navNote(pq ? "No project matches." : "No projects yet.")]))
           : v_flex().gap(2).children(rows.length ? rows : [div().px(12).py(8).text_size(T.sm).text_color(O.mutedFg).child("It's all on the page.")]);
       return { listed, body };
     };
