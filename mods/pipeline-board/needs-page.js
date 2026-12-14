@@ -7,6 +7,7 @@ import { closeOverlay, exec, openOverlay, props, setShared, shared, home } from 
 import { projectSlug } from "./hive.js";
 import * as ui from "./ui.js";
 import { sessionNeedItem, sessionNeeds } from "./needs.js";
+import { CURL } from "./island.js";
 import { HIVE, JOB, PIPE, REVIEW, ago, linkify, queenIcon, SOLIDS } from "./main.js";
 import { openLink } from "./links.js";
 // hc by its full path: Herdr can start without the shell's PATH (~/.local/bin isn't on it).
@@ -85,9 +86,9 @@ export const needsPageMethods = {
     // Lined up on the island (top bar: 4px gap, then the pill 30 tall in the middle of the 40px bar), so the
     // menu can grow out of the pill: it starts at the pill's size and spot (fromW) and morphs to its own.
     // (Hung from the header's bottom edge, 44px down; 14px wider each side for the curled corners.)
-    const W = 540, at = this.topW ? { x: Math.round(this.topW / 2 - W / 2 - 14), y: 44 } : undefined;
+    const W = 540, at = this.topW ? { x: Math.round(this.topW / 2 - W / 2 - CURL), y: 44 } : undefined;
     const H = Math.min(600, 64 + Math.max(1, n) * 260);
-    this.needsMenuId = openOverlay({ mod: "pipeline-board", kind: "popup", frame: "none", width: W + 28, height: H, linger: 280,
+    this.needsMenuId = openOverlay({ mod: "pipeline-board", kind: "popup", frame: "none", width: W + 2 * CURL, height: H, linger: 280,
       ...(at ? { at } : {}), props: { part: "pane", scope: "needs", page: "needs", needsMenu: true, maxH: H, fromW: Math.round((this.islW ?? 160) + 20) } });
   },
 

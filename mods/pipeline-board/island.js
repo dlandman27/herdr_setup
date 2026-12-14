@@ -20,6 +20,8 @@ const short = (s, n) => { s = String(s ?? "").replace(/\s+/g, " ").trim(); retur
 const textW = (s) => Math.ceil(String(s).length * 6.9);
 
 // The clock: 24-hour unless Settings says 12 ("pipeline.clock24" false).
+// How far the drawer's top corners curl into the header (px).
+export const CURL = 24;
 export const clock24 = () => shared("pipeline.clock24") !== false;
 const DAYS = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -129,9 +131,9 @@ export const islandMethods = {
   // the Needs you menu does).
   openIslandInfo() {
     if (this.islInfoId != null) { try { closeOverlay(this.islInfoId); } catch {} }
-    // (Hung from the header's bottom edge, 44px down; 14px wider each side for the curled corners.)
-    const W = 300, at = this.topW ? { x: Math.round(this.topW / 2 - W / 2 - 14), y: 44 } : undefined;
-    this.islInfoId = openOverlay({ mod: "pipeline-board", kind: "popup", frame: "none", width: W + 28, height: 220, linger: 280,
+    // (Hung from the header's bottom edge, 44px down; CURL wider each side for the curled corners.)
+    const W = 300, at = this.topW ? { x: Math.round(this.topW / 2 - W / 2 - CURL), y: 44 } : undefined;
+    this.islInfoId = openOverlay({ mod: "pipeline-board", kind: "popup", frame: "none", width: W + 2 * CURL, height: 220, linger: 280,
       ...(at ? { at } : {}), props: { part: "pane", islandInfo: true, fromW: Math.round((this.islW ?? 140) + 20) } });
   },
 
@@ -184,7 +186,7 @@ export const islandMethods = {
     // While it's open the pill above hides: this copy says it's still here a few times a second (Herdr
     // doesn't tell the top bar when a popup closes, so a stale beat means it's gone).
     this.islBeatT ??= this.renderCx?.timer.every(400, () => setShared("pipeline.islandBeat", { at: Date.now(), id: props()?.overlay }));
-    const R0 = 14, bg = SOLIDS[this.appBackdrop?.()] ?? O.page;
+    const R0 = CURL, bg = SOLIDS[this.appBackdrop?.()] ?? O.page;
     const w = on ? W : fromW;
     const ease = (el, props) => props.reduce((e, p) => e.transition(p, { duration: p === "height" ? 280 : 260, easing: "ease-out" }), el);
     // (The curled corners sit in the drawer's own row, either side of it: placed outside it, the popup
