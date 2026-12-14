@@ -197,12 +197,12 @@ const SIDEBAR_W = 248;
 export const hiveHidden = () => Boolean(findNode(herdrLayout(), "hive")?.hidden);
 // The sidebar is never shut, only collapsed to its rail (48) or open (268): ⌘\ and the top bar's button switch
 // between the two (a hidden one, from before, comes back open).
-// The right panel's set widths: 1 narrow (its open stop, 380), 2 half the window, 3 two-thirds. Opens it if shut.
+// The right panel's set widths: 1 a third of the window, 2 half, 3 two-thirds. Opens it if shut.
 // (The window's width comes from the top bar, which spans it: pipeline.winW.)
 export const DOCK_WIDTHS = [[1, "Narrow", "⌘⌥1"], [2, "Half", "⌘⌥2"], [3, "Wide", "⌘⌥3"]];
 export const dockTo = (n) => {
   const W = shared("pipeline.winW") ?? 1440;
-  const px = n === 1 ? 380 : Math.round(W * (n === 2 ? 1 / 2 : 2 / 3));
+  const px = Math.round(W * (n === 1 ? 1 / 3 : n === 2 ? 1 / 2 : 2 / 3));
   if (findNode(herdrLayout(), "dock")?.hidden) run("layout.show", { id: "dock" });
   run("layout.resize", { id: "dock", px });
 };
@@ -881,7 +881,7 @@ export default class PipelineBoard extends View {
   boardCmd(c) {
     if (c === "sidebar") toggleHive();
     else if (c === "dock") setShared("pipeline.sideOp", { op: "toggle-right", at: Date.now() });
-    // ⌘⌥1 / ⌘⌥2 / ⌘⌥3 (keys.json: pipeline-board.dock-w1…): the right panel narrow, half the window, two-thirds.
+    // ⌘⌥1 / ⌘⌥2 / ⌘⌥3 (keys.json: pipeline-board.dock-w1…): the right panel a third, half or two-thirds of the window.
     else if (/^dock-w[123]$/.test(c)) dockTo(Number(c.slice(6)));
     // ⌘⌥ + arrows (keys.json: pipeline-board.zone-left…): the keyboard remote (remote.js).
     else if (c.startsWith("zone-")) this.zoneKey(c);
