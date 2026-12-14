@@ -399,9 +399,11 @@ export function sessionsPage(view, cx, { mode = "both" } = {}) {
     // (The nav lists' row: navlist.js.)
     // Every chat has a face (one you picked, its bot's, else a steel robot), a green dot while live;
     // clicking the face picks another.
-    const face = facePicker(view, s.id, view.sessionFace?.(s.id, 22, live) ?? blob(s.id, "working", 22));
-    return navRow(`ss-${s.id}`, { on, two: true, go: () => openSession({ ...s, title: titleFor(s) }), lead: div().relative().size(22).child(face)
-          .when(live, (el) => el.child(div().absolute().bottom(-2).right(-2).size(9).rounded_full().border(2).border_color(NEUTRAL[900]).bg(O.ready))) })
+    // The face sits in a round avatar (a soft disc behind it), the live dot on its edge.
+    const face = facePicker(view, s.id, view.sessionFace?.(s.id, 20, live) ?? blob(s.id, "working", 20));
+    return navRow(`ss-${s.id}`, { on, two: true, go: () => openSession({ ...s, title: titleFor(s) }), lead: div().relative().size(30).flex_none()
+          .child(div().size(30).rounded_full().bg(O.fg + "14").border(1).border_color(O.cardEdge).flex().items_center().justify_center().child(face))
+          .when(live, (el) => el.child(div().absolute().bottom(-1).right(-1).size(10).rounded_full().border(2).border_color(NEUTRAL[900]).bg(O.ready))) })
       .on_hover((h, cx) => { if (h ? view.chatHover !== s.id : view.chatHover === s.id) { view.chatHover = h ? s.id : null; cx.notify(); } })
       .on_click(() => openSession({ ...s, title: titleFor(s) }))
       .child(v_flex().flex_1().min_w(0).gap(1)
