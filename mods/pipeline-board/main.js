@@ -312,7 +312,7 @@ const COLUMN_OF = { todo: "todo", build: "build", alpha: "review", approval: "re
   ready: "release", preparing: "release", ship: "release", releasing: "release", shipped: "shipped" };
 const COLUMN_LABEL = { todo: "Todo", build: "Building", review: "Review & QA", beta: "On beta", release: "Releasing", shipped: "Shipped" };
 // Where a Linear status puts a ticket no agent has reported on.
-const BY_LINEAR = { Backlog: "todo", "Ready for QA": "beta", "in Release": "releasing", Todo: "todo", "In Progress": "build", "Code Review": "alpha", "In QA": "beta", "Ready for Production": "ready" };
+const BY_LINEAR = { Done: "shipped", Backlog: "todo", "Ready for QA": "beta", "in Release": "releasing", Todo: "todo", "In Progress": "build", "Code Review": "alpha", "In QA": "beta", "Ready for Production": "ready" };
 const CHANNEL = { sports: "#sports, today's Daily PR Review thread", "eng-release": "#eng-release" };
 
 export function ago(iso) {
@@ -762,7 +762,9 @@ export default class PipelineBoard extends View {
           this.key = r.stdout?.trim();
           if (!this.key) throw new Error("no key");
         }
-        const query = `{ viewer { assignedIssues(first: 100, filter: { state: { name: { in: ["Backlog", "Todo", "In Progress", "Code Review", "Ready for QA", "In QA", "Ready for Production", "in Release"] } } }) {
+        // Open issues, and those finished in the last 30 days (so shipped tickets keep their project and
+        // show in its Shipped list).
+        const query = `{ viewer { assignedIssues(first: 150, filter: { or: [{ state: { name: { in: ["Backlog", "Todo", "In Progress", "Code Review", "Ready for QA", "In QA", "Ready for Production", "in Release"] } } }, { completedAt: { gt: "${new Date(Date.now() - 30 * 86400000).toISOString()}" } }] }) {
           nodes { identifier title url priority state { name } updatedAt project { name } projectMilestone { name } } } } }`;
         const res = await fetch("https://api.linear.app/graphql", {
           method: "POST",
@@ -809,7 +811,10 @@ export default class PipelineBoard extends View {
     const { stages } = this.stages;
     const stagePhase = Object.fromEntries(Object.entries(stages ?? {}).map(([k, v]) => [k, v.phase]));
     const linear = new Map((this.linear?.issues ?? []).map((i) => [i.identifier, i]));
-    const live = liveBots();
+    // Each project's own ticket list (its plan) says which project a ticket is in when Linear's list
+    // doesn't (Done tickets drop out of it): without it a released ticket left its project's board.
+    const inPlan = new Map();
+    for (const [name, plan] of Object.entries(this.plans ?? {})) for (const x of plan?.tickets ?? []) if (!inPlan.has(x.id)) inPlan.set(x.id, { name, milestone: x.milestone ?? null });
     // Herdr's own status per session: a bot in "error" (e.g. its reply died on an API error) or
     // "blocked" (waiting on a prompt) can't raise a flag itself, so the board raises one for it.
     const statusOf = new Map([...terminals().map((k) => [k.address, k.status]), ...agents().map((a) => [a.address, a.status])]);
@@ -833,7 +838,7 @@ export default class PipelineBoard extends View {
         service: t.service ?? t.repo, prs: t.prs ?? [], draft: t.draft, linearStatus: issue?.state?.name,
         agent, botDown: agents.length > 0 && !agent && t.stage !== "released", tracked: true,
         flag: t.stage === "paused" || t.stage === "blocked" ? t.stage : null,
-        robot: t.robots?.shepherd, raw: t, live, project: issue?.project?.name ?? null, milestone: issue?.projectMilestone?.name ?? null,
+        robot: t.robots?.shepherd, raw: t, live, project: issue?.project?.name ?? inPlan.get(t.id)?.name ?? null, milestone: issue?.projectMilestone?.name ?? inPlan.get(t.id)?.milestone ?? null,
         stuck: t.stage === "released" ? null : Object.entries(t.agents ?? {})
           .map(([role, addr]) => ({ role, addr, robot: t.robots?.[role], status: statusOf.get(addr) }))
           .find((b) => live.has(b.addr) && (b.status === "error" || b.status === "blocked")) ?? null,
