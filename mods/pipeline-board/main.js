@@ -1532,7 +1532,7 @@ export default class PipelineBoard extends View {
         if (this.iconOver === key) this.iconOver = null;
         this.iconT = cx.timer.after(60, () => { if (!this.iconOver && this.railOver && shared("pipeline.peekPlace") != null) setShared("pipeline.peekPlace", null); });
       })
-      .when(place === key, (el) => el.bg(O.fg + "1a"))
+      .when(place === key, (el) => el.bg(O.fg + "26").border(1).border_color(O.fg + "2e"))
       .when(place !== key, (el) => el.hover((st) => st.bg(O.fg + "12")))
       .when(true, grab(key)).when(true, dropZone(key))
       .on_click((_e, cx) => { if (dragging()) return; onClick(); cx.notify(); })
@@ -1579,7 +1579,7 @@ export default class PipelineBoard extends View {
             else this.navTimer = cx.timer.after(60, (cx) => { if (this.navIn !== key) { this.navUp[key] = false; cx.notify(); } });
           })
           // The place you're in: the selection box with its still wavy outline, as in the open nav.
-          .when(place === key, (el) => el.bg(O.fg + "1a"))
+          .when(place === key, (el) => el.bg(O.fg + "26").border(1).border_color(O.fg + "2e"))
           .when(place !== key, (el) => el.hover((st) => st.bg(O.fg + "12")))
           .when(true, grab(key)).when(true, dropZone(key))
           .on_click((_e, cx) => { if (dragging()) return; onClick(); cx.notify(); })
@@ -1605,7 +1605,7 @@ export default class PipelineBoard extends View {
       // Hovering Settings: a small menu to switch Light / Dark / System (and open Settings).
       .child(this.settingsHover(div().id("nav-settings").size(32).relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
         .on_hover((h) => { if (h) run("layout.peek_close"); })
-        .when(scope === "settings", (el) => el.bg(O.fg + "1a"))
+        .when(scope === "settings", (el) => el.bg(O.fg + "26").border(1).border_color(O.fg + "2e"))
         .when(scope !== "settings", (el) => el.hover((st) => st.bg(O.fg + "12")))
         .on_click((_e, cx) => { go("settings", "settings"); cx.notify(); })
         .child(svg("mods/workspace-chrome/settings.svg").size(16).text_color(scope === "settings" ? O.fg : O.fg + "b3"))))
@@ -1636,7 +1636,7 @@ export default class PipelineBoard extends View {
           return kbItem(`navi-${key}`, onClick, div().id(`navi-${key}`).size(32).flex_none().relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer().tooltip(label)
             .when(true, grab(key)).when(true, dropZone(key))
             .when(drag?.moving && drag.key === key, (el) => el.opacity(0.5))
-            .when(on, (el) => el.bg(O.fg + "1a"))
+            .when(on, (el) => el.bg(O.fg + "26").border(1).border_color(O.fg + "2e"))
             .when(!on, (el) => el.hover((st) => st.bg(O.fg + "12")))
             .on_click((_e, cx) => { if (dragging()) return; onClick(); cx.notify(); })
             .child(svg(`mods/${icon}.svg`).size(16).text_color(on ? O.fg : O.fg + "b3"))
@@ -1654,7 +1654,7 @@ export default class PipelineBoard extends View {
           .child(svg("mods/pipeline-board/icons/expand.svg").size(15).text_color(O.fg + "b3"))));
       // Settings, at the bottom (under the Live area), as in the rail.
       const settingsLink = this.settingsHover(div().id("navi-settings").size(32).flex_none().relative().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
-        .when(scope === "settings", (el) => el.bg(O.fg + "1a"))
+        .when(scope === "settings", (el) => el.bg(O.fg + "26").border(1).border_color(O.fg + "2e"))
         .when(scope !== "settings", (el) => el.hover((st) => st.bg(O.fg + "12")))
         .on_click((_e, cx) => { go("settings", "settings"); cx.notify(); })
         .child(svg("mods/workspace-chrome/settings.svg").size(16).text_color(scope === "settings" ? O.fg : O.fg + "b3")));
