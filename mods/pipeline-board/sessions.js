@@ -14,6 +14,7 @@ import { wavyOutline, squiggled, railed, squiggleDots } from "./squiggle.js";
 import { navSearch, navTabs, navTop, navList, navHeading, navRow, navTitle, navMeta, navNote } from "./navlist.js";
 import { activityOf, activityRow, questionCard } from "./activity.js";
 import { blob, libFace, LIBRARY_IDS } from "./blob.js";
+import { markTyping } from "./remote.js";
 import { favicon } from "./righttabs.js"; // (a cycle, but only used while drawing)
 // hc by its full path: Herdr can start without the shell's PATH (~/.local/bin isn't on it).
 const HC = `${home()}/.local/bin/hc`;
@@ -504,7 +505,10 @@ function emptyChats(view, cx, card, folders) {
     .when(!busy, (el) => el.bg(accent).cursor_pointer().hover((st) => st.opacity(0.85)).on_click((_e, cx) => go(cx)))
     .when(busy, (el) => el.bg(O.muted))
     .child(svg("mods/pipeline-board/icons/arrow-up.svg").size(15).text_color(busy ? O.mutedFg : "#1c1917"));
+  // A press anywhere on the box (not just its text rows) types into it: noted as typing (so the page's
+  // own click doesn't take the keyboard back), and focused again once the click lands.
   const compose = v_flex().id("nc-box").w_full().gap(10).p(12).rounded(R.lg).bg(NEUTRAL[800]).border(1).border_color(O.cardEdge).shadow_md()
+    .cursor_text().on_mouse_down("left", () => markTyping()).on_click(() => { try { box?.focus?.(); } catch {} })
     .child(box ? Textarea.new(box).w_full().text_size(T.base).text_color(O.fg) : div())
     .child(h_flex().gap(8).items_center().child(chip).child(div().flex_1())
       .when(busy, (el) => el.child(div().text_size(T.sm).text_color(O.mutedFg).child("Starting…")))

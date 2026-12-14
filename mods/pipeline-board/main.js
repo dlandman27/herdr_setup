@@ -532,7 +532,7 @@ export default class PipelineBoard extends View {
       .map(([k, ph]) => { const st = InputState.new({ placeholder: ph }); st.on("change", (_e, cx) => cx.notify()); return [k, st]; }));
     this.sessReply = wrapBox("Message this session (Enter to send)…", 1, 8, (cx) => this.sessSend?.(cx), (cx) => this.sessPaste?.(cx), (on, cx) => { this.sessFocus = on; if (on) this.zoneHere(); cx.notify(); });
     // Chats with none open: the box that starts a new chat (sessions.js).
-    this.newChatBox = wrapBox("Ask Claude anything… (Enter to start)", 2, 10, (cx) => this.newChatGo?.(cx));
+    this.newChatBox = wrapBox("Ask Ram anything… (Enter to start)", 2, 10, (cx) => this.newChatGo?.(cx));
     cx.bind_keys(CMD_KEYS);
     this.trScroll ??= ScrollHandle.new();
     // The PRs for Reviews: the main board syncs them every couple of minutes (desk sync), then reads the list.
