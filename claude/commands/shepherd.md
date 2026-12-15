@@ -159,21 +159,26 @@ Check `pipe queen <ID>` each time you need one (she can start or stop). With no 
 
 ## The Platform review thread
 
-Every weekday at 9:00 the Daily PR Review Platform bot posts ":eyes: PR review thread @pd-platform"
-in #platform (`C0BM1L5F284`). When a ticket's PR to main is ready for review (not draft), post it in
-the **newest** of those threads, once:
+**Only when it's switched on:** run `pipe config post_reviews` first. `off` (the default): don't post
+anything, skip this whole section. Dylan turns it on himself.
 
-1. Already posted? `pipe show <ID>` → `review_posted` lists the PR URLs done; skip those.
+Every weekday at 9:00 the Daily PR Review Platform bot posts ":eyes: PR review thread @pd-platform"
+in #platform (`C0BM1L5F284`). When a ticket is waiting for review and its PR to main is ready (not
+draft), post it in the **newest** of those threads, once per PR per day:
+
+1. Already posted today? `pipe show <ID>` → `review_posted` (PR URLs) and `review_posted_at` (the
+   date): skip a PR posted today.
 2. Find the thread: Slack search, keywords `"PR review thread"`, filter `in:<#C0BM1L5F284>`,
    `include_bots: true`, sort by timestamp, newest first. Take the newest parent (from today if
    there is one; before 9am or on a weekend, the latest one).
 3. Read it (`slack_read_thread`, channel `C0BM1L5F284`, the parent's ts). If the PR link is already
    in it (anyone may have posted it), don't post again; just record it.
 4. Reply in that thread (`slack_send_message`, channel `C0BM1L5F284`, `thread_ts` = the parent's ts),
-   one line in Dylan's voice: `<PR link> · <ticket ID> <short title>` (e.g.
-   `https://github.com/ChalkboardHQ/chalkboard-adminpanel/pull/2752 · PLAT-1125 remove the banner CTA styling`).
-   Several PRs for one ticket: one line each, in one reply.
-5. Record it: `pipe field <ID> review_posted=<PR url>[,<PR url>]` and log it.
+   **just the PR link**, nothing else (Dylan: "just the link"). Several PRs for one ticket: one link
+   per line, in one reply. Never top-level, never anywhere else in Slack.
+5. Record it: `pipe field <ID> review_posted=<PR url>[,<PR url>]` and
+   `pipe field <ID> review_posted_at=<today's date, YYYY-MM-DD>`, and log it. Still waiting on a later
+   day: that day's thread gets it again (check its thread first, as in 3).
 
 Only PRs into `main` (or the repo's `main` in `pipe repo <repo>`), only once they're out of draft,
 and never alpha PRs, release PRs or someone else's ticket. If Slack fails, say so in your log and

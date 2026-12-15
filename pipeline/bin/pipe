@@ -462,7 +462,7 @@ def cmd_clear(args):
     print(f"{i}: cleared")
 
 
-FIELDS = {"title", "url", "repo", "service", "branch", "base", "worktree", "version", "release", "doc", "also_shipping", "announced", "review_posted"}
+FIELDS = {"title", "url", "repo", "service", "branch", "base", "worktree", "version", "release", "doc", "also_shipping", "announced", "review_posted", "review_posted_at"}
 
 
 def cmd_field(args):
@@ -3040,7 +3040,10 @@ def cmd_hive(args):
     print(json.dumps({k: h.get(k) for k in ("project", "phase", "needs", "docs")}))
 
 
-CONFIG_KEYS = {"notion_parent", "linear_team", "max_bots", "lane_build", "lane_qa"}
+CONFIG_KEYS = {"notion_parent", "linear_team", "max_bots", "lane_build", "lane_qa", "post_reviews"}
+# On/off switches. post_reviews: shepherds may post a waiting PR's link in today's #platform review thread
+# (off until Dylan turns it on: pipe config post_reviews on).
+CONFIG_BOOLS = {"post_reviews"}
 # Numbers (Settings → Bots): the bot cap, and each project's pull lanes (project.lanes).
 CONFIG_INTS = {"max_bots": (1, 40), "lane_build": (1, 10), "lane_qa": (1, 10)}
 
@@ -3051,11 +3054,18 @@ def cmd_config(args):
         die(f"usage: pipe config {'|'.join(sorted(CONFIG_KEYS))} [VALUE]")
     lane = {"lane_build": "build", "lane_qa": "qa"}.get(args[0])
     if len(args) == 1:
+        if args[0] in CONFIG_BOOLS:
+            print("on" if config().get(args[0]) else "off")
+            return
         print(lane_limits()[lane] if lane else config().get(args[0], ""))
         return
     with locked():
         c = config()
-        if args[0] in CONFIG_INTS:
+        if args[0] in CONFIG_BOOLS:
+            if args[1] not in ("on", "off"):
+                die(f"{args[0]} takes on or off")
+            c[args[0]] = args[1] == "on"
+        elif args[0] in CONFIG_INTS:
             lo, hi = CONFIG_INTS[args[0]]
             try:
                 n = int(args[1])

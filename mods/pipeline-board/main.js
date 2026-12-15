@@ -3799,6 +3799,16 @@ export default class PipelineBoard extends View {
       .child(step("max_bots", "Bot cap", "Pipeline bots running at once, across every project", 1, 40))
       .child(step("lane_build", "Building, per project", "Tickets auto-pull keeps in build at once", 1, 10))
       .child(step("lane_qa", "Review & QA, per project", "Tickets in review and QA at once", 1, 10))
+      // Allowed or not: shepherds posting a waiting PR's link in today's #platform PR review thread.
+      .child(h_flex().id("bc-post_reviews").gap(12).items_center().py(4)
+        .child(v_flex().flex_1().min_w(0)
+          .child(div().text_size(T.sm).font_medium().text_color(O.fg).child("Post PRs to the review thread"))
+          .child(div().text_size(T.xs).line_height(1.4).text_color(O.mutedFg).child("When a ticket is waiting for review, its shepherd replies with the PR link in today's :eyes: PR review thread in #platform (once a day per PR; never drafts or alpha PRs)")))
+        .child((() => { const on = Boolean(c.post_reviews);
+          return div().id("bc-post_reviews-sw").relative().w(30).h(18).flex_none().rounded_full().cursor_pointer().bg(on ? O.ready : O.fg + "26")
+            .tooltip(on ? "Allowed. Click to stop it" : "Off: nothing is posted. Click to allow it")
+            .when(c.post_reviews != null, (el) => el.on_click((_e, cx) => this.setBotCfg("post_reviews", on ? "off" : "on", cx)))
+            .child(div().absolute().top(2).left(on ? 14 : 2).size(14).rounded_full().bg("#ffffff").shadow_sm().transition("left", { duration: 160, easing: "ease-out" })); })()))
       .when(Boolean(this.botCfgErr), (el) => el.child(div().text_size(T.xs).text_color(O.failed).child(this.botCfgErr)));
   }
 
@@ -3809,19 +3819,21 @@ export default class PipelineBoard extends View {
         const r = await exec(PIPE, ["config", k]).catch(() => null);
         if (r?.code === 0) out[k] = Number(r.stdout.trim());
       }
+      const pr = await exec(PIPE, ["config", "post_reviews"]).catch(() => null);
+      if (pr?.code === 0) out.post_reviews = pr.stdout.trim() === "on";
       this.botCfg = out;
       cx.notify();
     });
   }
 
   setBotCfg(key, n, cx) {
-    this.botCfg = { ...(this.botCfg ?? {}), [key]: n };
+    this.botCfg = { ...(this.botCfg ?? {}), [key]: n === "on" ? true : n === "off" ? false : n };
     cx.notify();
     cx.spawn(async (cx) => {
       const r = await exec(PIPE, ["config", key, String(n)]).catch((e) => ({ code: 1, stderr: String(e) }));
       this.botCfgErr = r.code === 0 ? null : (r.stderr || "pipe config failed").trim().split("\n").pop();
       // A bigger cap or lane may let a project start its next ticket now.
-      if (r.code === 0 && key !== "lane_qa") exec(PIPE, ["pull", "--all"]).catch(() => null);
+      if (r.code === 0 && key !== "lane_qa" && key !== "post_reviews") exec(PIPE, ["pull", "--all"]).catch(() => null);
       cx.notify();
     });
   }
@@ -6116,6 +6128,8 @@ export default class PipelineBoard extends View {
             .children([count("✓", O.ready), count("⚠", O.review), count("✗", O.failed), count("⏳", O.passive)].filter(Boolean))
             .when(!people.length, (el) => el.child(div().text_color(O.passive).child("no reviewers"))))
           .child(div().flex_1())
+          .when(String(c.raw?.review_posted ?? "").split(",").includes(p.url), (el) => el.child(div().id(`rvp-${c.id}-${p.url}`).flex_none().text_color(O.mutedFg)
+            .tooltip(`Posted in the #platform PR review thread${c.raw?.review_posted_at ? ` (${c.raw.review_posted_at})` : ""}`).child("Posted")))
           .when(Boolean(s.isDraft), (el) => el.child(div().flex_none().text_color(O.passive).child("Draft")))
           .when(s.mergeable === "CONFLICTING", (el) => el.child(div().flex_none().font_semibold().text_color(O.failed).child("Conflict")))
           .when(Boolean(ck), (el) => el.child(div().id(`rvc-${c.id}-${p.url}`).flex_none().font_semibold().text_color(ck[1]).tooltip(String(ck[2] ?? "CI")).child(`CI ${ck[0]}`)));
