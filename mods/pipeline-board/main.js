@@ -5654,13 +5654,17 @@ export default class PipelineBoard extends View {
       : c.stuck?.status === "blocked" ? "a prompt in its terminal"
       : c.stuck?.status === "error" ? "its bot hit an error"
       : (c.stage === "starting" && !Object.keys(c.raw?.agents ?? {}).length && startedAgo > 20 * 60000) ? "no bot slot (cap)" : null;
+    const PRIO = { 1: "Urgent", 2: "High", 3: "Medium", 4: "Low" };
     const chips = [
+      c.phase === "todo" && PRIO[c.priority] ? chip(`cpri-${c.id}`, [svg(`mods/pr-review/icons/priority-${c.priority}.svg`).size(11).flex_none()
+        .text_color(c.priority === 1 ? O.needs : O.mutedFg), div().child(PRIO[c.priority])]) : null,
       c.you ? chip(`cny-${c.id}`, [div().size(6).rounded_full().bg(O.needs), div().text_color(O.fg).child("Needs you")], c.needs ?? "Waiting on your answer") : null,
       blocked ? chip(`cbl-${c.id}`, [div().size(6).rounded_full().bg(O.failed), div().text_color(O.fg).child("Blocked")], `Blocked: ${blocked}`) : null,
       c.milestone ? chip(`cms-${c.id}`, [svg("mods/pipeline-board/icons/milestone.svg").size(11).flex_none().text_color(O.mutedFg), div().child(milestoneShort(c.milestone))], c.milestone) : null,
       unblocks > 0 ? chip(`unb-${c.id}`, [svg("mods/pipeline-board/icons/zap.svg").size(11).flex_none().text_color(O.review), div().child(`Unblocks ${unblocks}`)],
         `On the critical path: ${this.prio[c.id].unblocks_ids.join(", ")} wait${unblocks === 1 ? "s" : ""} on it. Release it first.`) : null,
-      c.phase === "todo" && this.queuePos(c.id) > 0 ? chip(`qp-${c.id}`, [div().child(`Next ${this.queuePos(c.id)}`)], "Auto-pull starts this when a build slot frees up") : null,
+      // (An untracked Todo card says its place in the queue on its bottom line instead.)
+      c.phase === "todo" && c.tracked && this.queuePos(c.id) > 0 ? chip(`qp-${c.id}`, [div().child(`Next ${this.queuePos(c.id)}`)], "Auto-pull starts this when a build slot frees up") : null,
       c.stage === "paused" ? chip(`pz-${c.id}`, [div().size(6).rounded_full().bg(O.validating), div().text_color(O.fg).child("Paused")]) : null,
       // The merge rule: standalone (merges itself when approved and green) or contingent (waits on something
       // not in prod; Dylan decides), and what it waits on.
@@ -5696,6 +5700,24 @@ export default class PipelineBoard extends View {
           .child(div().pt(1).flex_none().child(c.robot ? blob(c.robot, "waiting", 20) : ui.dot(O.needs, 8)))
           .child(div().flex_1().min_w(0).text_size(T.sm).line_height(1.4).text_color(O.fg).child(twoLines(this.stageAsk(c.raw) ?? c.needs ?? "Needs you", 110))))
         .when(answers.length > 0, (el) => el.child(h_flex().gap(6).flex_wrap().children(answers)));
+    } else if (c.phase === "todo" && !c.tracked) {
+      // Todo: why it isn't moving and what happens next. Blocked by something not done yet; or next in the
+      // pull queue (it starts when a build slot frees); or free to start now.
+      const pt = (this.plans?.[c.project]?.tickets ?? []).find((x) => x.id === c.id);
+      const by = pt?.blockedBy ?? [];
+      const where = (id) => { const k = (this.tickets ?? []).find((x) => x.id === id); return k ? (this.stages?.stages?.[k.stage]?.label ?? k.stage) : "not started"; };
+      const pos = this.queuePos(c.id);
+      const starting = this.starting.has(c.id);
+      const go = this.pipeError ? null : (cx) => this.start(c, cx);
+      const [text, tone, btn] = by.length ? [`Blocked by ${by[0]} · ${where(by[0])}${by.length > 1 ? ` +${by.length - 1}` : ""}`, O.mutedFg, ["Start anyway", null]]
+        : pos ? [`Next ${pos} · starts when a build slot frees`, O.fg + "b3", ["Start now", null]]
+        : ["Ready to start", O.fg + "b3", ["Start", "primary"]];
+      now = h_flex().gap(8).items_center().min_w(0).min_h(24).text_size(T.xs)
+        .child(statusPie("todo", 14, by.length ? O.passive : null))
+        .child(div().min_w(0).truncate().font_medium().text_color(tone).tooltip(by.length ? `Waits on ${by.map((b) => `${b} (${where(b)})`).join(", ")}` : null).child(text))
+        .child(div().flex_1())
+        .child(starting ? div().flex_none().text_color(O.passive).child("Starting…")
+          : this.button(t, `start-${c.id}`, btn[0], go, "pipe can't run from Herdr", btn[1]));
     } else {
       const who = c.stuck?.robot ?? c.robot;
       const doing = c.stuck
