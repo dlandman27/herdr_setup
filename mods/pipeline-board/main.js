@@ -1011,10 +1011,12 @@ export default class PipelineBoard extends View {
       this.framesLight = light;
       editLayout((tree) => {
         let changed = false;
-        for (const [id, bg] of [["dock-card", light ? "#ffffff" : "#171717"], ["agent-card", light ? "#ffffffe6" : "#171717e6"]]) {
+        // (A split right panel: its frame is the screen's background, the halves are the cards.)
+        const split = Boolean(shared("pipeline.rtSplit"));
+        for (const [id, bg] of [["dock-card", split ? O.page : light ? "#ffffff" : "#171717"], ["agent-card", light ? "#ffffffe6" : "#171717e6"]]) {
           const n = findNode(tree, id);
           if (!n) continue;
-          const border = { width: 1, color: light ? "#00000012" : "#ffffff0a" };
+          const border = { width: 1, color: id === "dock-card" && split ? O.page : light ? "#00000012" : "#ffffff0a" };
           if (n.background === bg && n.border?.color === border.color) continue;
           n.background = bg;
           if (!String(n.border?.color ?? "").startsWith("#f2b33d")) n.border = border;
@@ -2127,7 +2129,7 @@ export default class PipelineBoard extends View {
       if (card) {
         const bar = card.children.filter((n) => n.id === "dock-bar"), rest = card.children.filter((n) => n.id !== "dock-bar");
         const split = rest.find((n) => n.id === "dock-split");
-        const CARD = { background: "#171717", border: { width: 1, color: "#ffffff0a" }, radius: 18, shadow: "sm" };
+        const CARD = { background: isLight() ? "#ffffff" : "#171717", border: { width: 1, color: isLight() ? "#00000012" : "#ffffff0a" }, radius: 18, shadow: "sm" };
         const head = (w) => ({ id: `dock-head-${w}`, type: "block", size: { px: 34 }, content: { mod: "pipeline-board", props: { part: "paneHead", pane: w, side: "right" } } });
         if (split) {
           // Split: the panel's own card goes (the app's background shows), and the bar and each half are cards
