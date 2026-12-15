@@ -2264,8 +2264,11 @@ def brief():
             since = next((e["at"] for e in reversed(k.get("history") or []) if e.get("stage") == k.get("stage")), k.get("updated"))
             return {"id": k["id"], "title": k.get("title"), "stage": k.get("stage"), "label": st.get(k.get("stage") or "", {}).get("label"),
                     "since": since, "parked": (k.get("parked") or {}).get("waiting"), "kind": mk["kind"], "waits_on": mk["on"], "hold": mk["hold"],
-                    "needs": (k.get("needs") or {}).get("text"), "needs_at": (k.get("needs") or {}).get("at"), "note": k.get("note")}
-        out["projects"].append({
+                    "needs": (k.get("needs") or {}).get("text"), "needs_at": (k.get("needs") or {}).get("at"), "note": k.get("note"),
+                    "worktree_kept": k.get("worktree_kept") or None}
+        # Ended tickets whose worktree was kept (uncommitted or unpushed work): Dylan should know.
+        kept = [{"id": k["id"], "kept": k["worktree_kept"]} for k in mine if k.get("worktree_kept") and (k.get("stage") in RELEASED or any(x["id"] == k["id"] and x.get("done") for x in h.get("tickets") or []))]
+        out["projects"].append({"worktrees_kept": kept,
             "project": h.get("project"), "phase": h.get("phase"), "lead": h.get("lead"), "lead_running": bool(h.get("lead")) and bot_running(h["lead"], live),
             "paused": bool(h.get("paused")), "auto_pull": bool(h.get("auto_pull")), "pull_only": h.get("pull_only") or [], "first": h.get("first") or [], "holds": h.get("holds") or [],
             "milestones": [{k: m.get(k) for k in ("name", "done", "total", "in_beta")} for m in h.get("milestones") or []],
@@ -2523,8 +2526,11 @@ def cmd_sweep(args):
         subprocess.run([os.path.join(os.path.dirname(os.path.realpath(__file__)), "patch-chat")], capture_output=True, timeout=20)
     live = live_terminals()
     me = os.environ.get("HC_TERMINAL_ID")
+    # Ended: released here, or Done / Canceled in Linear (its project's plan says done) — its bots go and
+    # its worktrees with them (a full disk took Herdr down: 27 stale worktrees, ~9 GB).
+    done_in_linear = {x["id"] for h in all_hives() for x in h.get("tickets") or [] if x.get("done")}
     for t in all_tickets():
-        if t.get("stage") not in ("released", "in-app-release"):
+        if t.get("stage") not in ("released", "in-app-release") and t["id"] not in done_in_linear:
             continue
         # In the app train the release captain may still be shepherding the build out: leave release.
         roles = [r for r, a in (t.get("agents") or {}).items() if a in live and a != me
