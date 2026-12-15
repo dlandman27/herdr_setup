@@ -5539,16 +5539,15 @@ export default class PipelineBoard extends View {
       const kinds = ACTIVITY_ORDER.map((k) => [k, ordered.filter((c) => (c.tracked ? activityOf(c.stage) : "waiting") === k)]).filter(([, cs]) => cs.length);
       if (kinds.length < 2) return ordered.map((c) => this.card(t, c));
       return kinds.flatMap(([k, cs]) => [
-        h_flex().id(`act-${key}-${k}`).gap(6).items_center().px(2).pt(2)
-          .child(div().text_size(T.xs).text_color(O.mutedFg).child(`${ACTIVITY[k].icon} ${ACTIVITY[k].label}`))
-          .child(div().flex_1().h(1).bg(O.border))
+        // A quiet group label (Linear's): the word and its count, no icon or rule.
+        h_flex().id(`act-${key}-${k}`).gap(6).items_center().px(4).pt(6).pb(1)
+          .child(div().text_size(T.xs).font_medium().text_color(O.mutedFg).child(ACTIVITY[k].label))
           .child(div().text_size(T.xs).text_color(O.passive).child(String(cs.length))),
         ...cs.map((c) => this.card(t, c)),
       ]);
     };
-    const step = (ph, label, cs) => [h_flex().id(`step-${key}-${ph}`).gap(6).items_center().px(2).pt(2)
-      .child(div().text_size(T.xs).font_semibold().text_color(COLUMN_COLOR[ph] ?? O.mutedFg).child(label))
-      .child(div().flex_1().h(1).bg(O.border))
+    const step = (ph, label, cs) => [h_flex().id(`step-${key}-${ph}`).gap(6).items_center().px(4).pt(6).pb(1)
+      .child(div().text_size(T.xs).font_medium().text_color(O.mutedFg).child(label))
       .child(div().text_size(T.xs).text_color(O.passive).child(String(cs.length)))];
     // Releasing holds four steps: each keeps its own group (the first three by service, with Start or
     // Resume release on them; then what's going out now).
@@ -5912,7 +5911,7 @@ export default class PipelineBoard extends View {
         : c.raw?.parked ? [`Parked · waiting on ${c.raw.parked.waiting ?? "you"}${c.raw.parked.since ? ` · ${ago(c.raw.parked.since)}` : ""}`, O.mutedFg]
         // (Not running: its face goes red instead, with Revive beside; the line keeps saying where it is.)
         : c.botDown ? [c.label ?? c.stage, O.mutedFg]
-        : c.tracked ? [`${ACTIVITY[activityOf(c.stage)].icon} ${c.label}`, color]
+        : c.tracked ? [c.label, color]
         : [c.label ?? c.linearStatus ?? "Not started", O.mutedFg];
       now = h_flex().gap(8).items_center().min_w(0).min_h(24).text_size(T.xs)
         .child(c.stage === "shipping" ? svg("mods/pipeline-board/siren.svg").size(14).flex_none().text_color(O.failed).spin(700)
