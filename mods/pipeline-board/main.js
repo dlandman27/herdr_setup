@@ -1278,7 +1278,7 @@ export default class PipelineBoard extends View {
       this.healingLeft = true;
       this.renderCx.timer.after(0, () => { Promise.resolve(this.closeSide("left")).finally(() => { this.healingLeft = false; }); });
     }
-    if (props()?.part === "main") { this.tabOps(); this.publishPanel(); }
+    if (props()?.part === "main") { this.tabOps(); this.publishPanel(); this.swapOps(); }
     const op = shared("pipeline.sideOp");
     if (props()?.part === "main" && op?.at && op.at > (this.opSeen ?? this.bornAt ?? 0)) {
       this.opSeen = op.at;
@@ -2140,8 +2140,9 @@ export default class PipelineBoard extends View {
           card.children = [...bar, { id: "dock-panes", type: shared("pipeline.rtSplitDir") === "right" ? "row" : "column", padding: [6, 0],
             // (The 6px line between the halves is the gap; drag it to resize.)
             divider: { width: 6, color: "#00000000", hover: { color: "#ffffff40", width: 2, reach: 12, style: "handle" } },
-            children: [{ id: "dock-pa", type: "column", resizable: false, ...CARD, children: [head("a"), ...rest.filter((n) => n.id !== "dock-split")] },
-              { id: "dock-pb", type: "column", resizable: false, ...CARD, children: [head("b"), split] }] }];
+            // (swap: drag a half by its header onto the other: Herdr draws it and tells us, herdr.swap.)
+            children: [{ id: "dock-pa", type: "column", resizable: false, swap: "dock-panes", grip: 34, ...CARD, children: [head("a"), ...rest.filter((n) => n.id !== "dock-split")] },
+              { id: "dock-pb", type: "column", resizable: false, swap: "dock-panes", grip: 34, ...CARD, children: [head("b"), split] }] }];
         } else {
           Object.assign(card, { background: CARD.background, border: CARD.border, shadow: "sm" });
           card.children = [...bar, { id: "dock-panes", type: "column", resizable: false, children: rest }];

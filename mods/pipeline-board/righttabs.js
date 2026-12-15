@@ -272,6 +272,13 @@ export const rightTabsMethods = {
 
   // A half's header: pick it (tab clicks fill it), or close it (the other takes the whole panel).
   focusPane(which) { setShared(FOCUS, which); },
+  // A half dragged onto the other (Herdr's node drag, shared herdr.swap): they change places.
+  swapOps() {
+    const sw = shared("herdr.swap");
+    if (!sw?.at || sw.group !== "dock-panes" || sw.at <= (this.swapSeen ?? this.bornAt ?? 0)) return;
+    this.swapSeen = sw.at;
+    this.swapT = this.renderCx?.timer.after(0, () => this.swapPanes());
+  },
   // The halves change places (the picked one stays picked, now on the other side).
   swapPanes() {
     // (Once per press: a second swap straight after is the same press heard twice.)
