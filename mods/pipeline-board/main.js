@@ -328,12 +328,18 @@ const STANDUP_AFTER = { h: 10, m: 3 }, STANDUP_UNTIL = 12;
 export const LINEAR_KEYCHAIN = "herdr-linear";
 // The board's columns: six, not one per pipeline phase (ten was too long to read). Each card still
 // shows its exact stage; the pipeline's phases are unchanged. COLUMN_OF says where each phase goes.
-const COLUMNS = ["todo", "build", "review", "beta", "release", "shipped"];
-const COLUMN_OF = { todo: "todo", build: "build", alpha: "review", approval: "review", beta: "beta",
-  ready: "release", preparing: "release", ship: "release", releasing: "release", shipped: "shipped" };
+// (2026-12-15) Review & QA split into QA and Waiting on review; Held (gated by a dependency not in prod)
+// and Ready for prod (releasable now) get their own. Needs you and Blocked are states on the card.
+const COLUMNS = ["todo", "build", "qa", "review", "held", "beta", "ready", "release", "shipped"];
+const COLUMN_OF = { todo: "todo", build: "build", alpha: "qa", approval: "review", beta: "beta",
+  ready: "ready", preparing: "release", ship: "release", releasing: "release", shipped: "shipped" };
+// A tracked ticket's column by its exact stage (the phase alone lumps alpha QA with review, beta-verified with beta).
+const STAGE_COLUMN = { "changes-requested": "build", "review-alpha-pr": "review", "awaiting-approvals": "review", "tested-awaiting-approval": "review",
+  "ready-to-merge": "review", "blocked-by-release": "held", "deploying-alpha": "qa", "qa-alpha": "qa", "qa-alpha-failed": "qa", "alpha-verified": "qa",
+  "beta-verified": "ready", "ready-for-prod": "ready" };
 // Each stage as Linear draws a status: a ring filling up like a pie as the ticket moves along (empty at
 // Todo, a quarter Building, half in Review & QA, three-quarters on beta, nearly full releasing, a check shipped).
-const PIE = { todo: "0", build: "25", alpha: "50", approval: "50", review: "50", beta: "75",
+const PIE = { todo: "0", build: "25", alpha: "50", qa: "50", approval: "50", review: "50", held: "75", beta: "75",
   ready: "88", preparing: "88", ship: "88", releasing: "88", release: "88", shipped: "done" };
 // (Shipped's check is a still rainbow gradient: a picture, icons/pie-done-rainbow.png, as an svg takes one colour.)
 const statusPie = (stage, size = 14, color = null) => stage === "shipped"
@@ -341,7 +347,7 @@ const statusPie = (stage, size = 14, color = null) => stage === "shipped"
   : svg(`mods/pipeline-board/icons/pie-${PIE[stage] ?? "0"}.svg`).size(size).flex_none().text_color(color ?? COLUMN_COLOR[stage] ?? O.passive);
 // Settings' sections, as its side list shows them: General (appearance, clock, background), System, Bots.
 const SETTINGS_TABS = [["general", "General", "workspace-chrome/settings"], ["system", "System", "pipeline-board/icons/cpu"], ["bots", "Bots", "pipeline-board/icons/bot"]];
-const COLUMN_LABEL = { todo: "Todo", build: "Building", review: "Review & QA", beta: "On beta", release: "Releasing", shipped: "Shipped" };
+const COLUMN_LABEL = { todo: "Todo", build: "Building", qa: "QA", review: "Waiting on review", held: "Held", beta: "On beta", ready: "Ready for prod", release: "Releasing", shipped: "Shipped" };
 // Where a Linear status puts a ticket no agent has reported on.
 const BY_LINEAR = { Done: "shipped", Backlog: "todo", "Ready for QA": "beta", "in Release": "releasing", Todo: "todo", "In Progress": "build", "Code Review": "alpha", "In QA": "beta", "Ready for Production": "ready" };
 const CHANNEL = { sports: "#sports, today's Daily PR Review thread", "eng-release": "#eng-release" };
@@ -3844,7 +3850,7 @@ export default class PipelineBoard extends View {
       // left/right. The lists fit the height, so up/down does nothing here; each list scrolls itself.)
       .child(h_flex().id("columns").flex_1().min_h(0).w_full().items_start().gap(6).px(20).pt(16).pb(16).overflow_scroll()
         .on_size_change((size, cx) => { if (Math.abs((this.rowH ?? 0) - size.height) > 0.5) { this.rowH = size.height; cx.notify(); } })
-        .children(COLUMNS.map((col) => this.column(t, col, COLUMN_LABEL[col], this.sorted(list.filter((c) => COLUMN_OF[c.phase] === col)))))));
+        .children(COLUMNS.map((col) => this.column(t, col, COLUMN_LABEL[col], this.sorted(list.filter((c) => this.colOf(c) === col)))))));
   }
 
   // Board as a list, Linear style: a group per stage (its dot, name and count; click to fold it), each
@@ -3853,7 +3859,7 @@ export default class PipelineBoard extends View {
   listView(t, list, phases) {
     this.listShut ??= new Set();
     const narrow = this.narrow();
-    const groups = COLUMNS.map((col) => [col, this.sorted(list.filter((c) => COLUMN_OF[c.phase] === col))]).filter(([, cs]) => cs.length);
+    const groups = COLUMNS.map((col) => [col, this.sorted(list.filter((c) => this.colOf(c) === col))]).filter(([, cs]) => cs.length);
     const head = (col, n) => {
       const shut = this.listShut.has(col);
       const color = COLUMN_COLOR[col] ?? O.mutedFg;
@@ -3975,6 +3981,18 @@ export default class PipelineBoard extends View {
     if (!q) return true;
     const hay = `${c.id} ${c.title ?? ""} ${c.milestone ?? ""} ${c.service ?? ""} ${c.label ?? ""} ${(c.prs ?? []).map((p) => p.url).join(" ")}`.toLowerCase();
     return q.split(/\s+/).every((w) => hay.includes(w));
+  }
+
+  // A card's column: its exact stage when tracked (STAGE_COLUMN), held when it's past review but gated by a
+  // dependency not in prod (contingent on beta), else its phase's.
+  colOf(c) {
+    if (c.tracked) {
+      // Releasable but gated by a dependency not in prod (a blocker, a release hold): held, not ready.
+      if ((c.stage === "beta-verified" || c.stage === "ready-for-prod") && this.mergeKinds?.[c.id]?.kind === "contingent") return "held";
+      const byStage = STAGE_COLUMN[c.stage] ?? STAGE_COLUMN[c.raw?.paused_from];
+      if (byStage) return byStage;
+    }
+    return COLUMN_OF[c.phase] ?? "todo";
   }
 
   // The milestone filter: "" (all), a milestone's short name (M1…), or "none" (no milestone).
@@ -5530,7 +5548,7 @@ export default class PipelineBoard extends View {
     // Releasing holds four steps: each keeps its own group (the first three by service, with Start or
     // Resume release on them; then what's going out now).
     const body = key === "release"
-      ? [["ready", "Ready for prod"], ["preparing", "Preparing"], ["ship", "Ship"], ["releasing", "Going out"]].flatMap(([ph, label]) => {
+      ? [["preparing", "Preparing"], ["ship", "Ship"], ["releasing", "Going out"]].flatMap(([ph, label]) => {
           const cs = ordered.filter((c) => c.phase === ph);
           if (!cs.length) return [];
           return [...step(ph, label, cs), ...(ph === "releasing" ? cs.map((c) => this.card(t, c)) : this.byService(t, cs, ph))];
@@ -5627,7 +5645,17 @@ export default class PipelineBoard extends View {
       .border(1).border_color(O.border).font_family(SANS).text_size(T.xs).text_color(O.mutedFg)
       .when(Boolean(tip), (el) => el.tooltip(tip)).children(kids);
     const prs = (c.prs ?? []).slice(0, 3);
+    // Its state, when it needs one: Needs you (an open question or approval) and Blocked (why: a dead bot, a
+    // prompt in its terminal, an error, or no bot slot to start in).
+    const startedAgo = c.since ? Date.now() - new Date(c.since).getTime() : 0;
+    const blocked = !c.tracked || c.raw?.parked ? null
+      : c.botDown ? "bot not running"
+      : c.stuck?.status === "blocked" ? "a prompt in its terminal"
+      : c.stuck?.status === "error" ? "its bot hit an error"
+      : (c.stage === "starting" && !Object.keys(c.raw?.agents ?? {}).length && startedAgo > 20 * 60000) ? "no bot slot (cap)" : null;
     const chips = [
+      c.you ? chip(`cny-${c.id}`, [div().size(6).rounded_full().bg(O.needs), div().text_color(O.fg).child("Needs you")], c.needs ?? "Waiting on your answer") : null,
+      blocked ? chip(`cbl-${c.id}`, [div().size(6).rounded_full().bg(O.failed), div().text_color(O.fg).child("Blocked")], `Blocked: ${blocked}`) : null,
       c.milestone ? chip(`cms-${c.id}`, [svg("mods/pipeline-board/icons/milestone.svg").size(11).flex_none().text_color(O.mutedFg), div().child(milestoneShort(c.milestone))], c.milestone) : null,
       unblocks > 0 ? chip(`unb-${c.id}`, [svg("mods/pipeline-board/icons/zap.svg").size(11).flex_none().text_color(O.review), div().child(`Unblocks ${unblocks}`)],
         `On the critical path: ${this.prio[c.id].unblocks_ids.join(", ")} wait${unblocks === 1 ? "s" : ""} on it. Release it first.`) : null,
@@ -5708,7 +5736,7 @@ export default class PipelineBoard extends View {
         : tool(`pause-${c.id}`, "❚❚", "Pause its bots now", (cx) => pauseTicket(c.id).then(() => this.reload(cx)))))
       .when(Boolean(chat), (el) => el.child(tool(`chat-${c.id}`, "Chat", "Open this bot's chat", () => this.popChat(this.agentOf(c, chat)))));
 
-    this.kbPush(c, COLUMN_OF[c.phase] ?? "other");
+    this.kbPush(c, this.colOf(c));
     return v_flex().id(`card-${c.id}`).relative()
       // The keyboard's cursor: a ring drawn over the card (the card sets its own border).
       .when(this.kbRing(c), (el) => squiggled(el, `kb-card-${c.id}`, (this.kbSz ??= {}), O.fg + "e6", { r: R.md, inset: 1.5, amp: 1.1, period: 11 })).flex_none().px(12).pt(10).pb(12).gap(8).rounded(R.md).bg(isLight() ? NEUTRAL[900] : O.cardHover)
