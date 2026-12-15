@@ -1935,6 +1935,9 @@ def lane_limits():
     return {"build": int(lanes.get("build", p.get("max_active", 2))), "qa": int(lanes.get("qa", 2))}
 
 
+REVIEW_WAIT = {"awaiting-approvals", "tested-awaiting-approval", "changes-requested"}
+
+
 def pull_plan(h, ledger=None, pr=None):
     """What pull would do for hive `h`: lanes in use, room, and the ordered queue of startable tickets."""
     led = {x["id"]: x for x in (all_tickets() if ledger is None else ledger)}
@@ -1976,7 +1979,12 @@ def pull_plan(h, ledger=None, pr=None):
     cands.sort(key=lambda x: (first.index(x["id"]) if x["id"] in first else len(first), contingent(x), -score.get(x["id"], 0),
                               ms.index(x["milestone"]) if x.get("milestone") in ms else len(ms), milestone_rank(x.get("milestone")),
                               (x.get("priority") or 5), int(x["id"].split("-")[1])))
+    # Build less, finish more (Dylan, 2026-12-15): while review_cap or more of its tickets wait on review,
+    # nothing new starts; it picks up again once the pile drops below.
+    in_review = sorted(i for i in ids if (led.get(i) or {}).get("stage") in REVIEW_WAIT)
+    cap = int(config().get("review_cap", 6))
     return {"used": used, "limits": limits, "room": {k: max(0, limits[k] - len(v)) for k, v in used.items()},
+            "in_review": in_review, "review_cap": cap, "review_full": len(in_review) >= cap,
             "queue": [x["id"] for x in cands], "titles": {x["id"]: x.get("title") for x in cands}, "urls": {x["id"]: x.get("url") for x in cands}}
 
 
@@ -1996,6 +2004,8 @@ def _pull_project(name, dry=False):
     plan = pull_plan(h)
     started, why_not = [], None
     on = bool(h.get("auto_pull")) and not h.get("paused") and h.get("phase", "building") == "building"
+    if plan["review_full"]:
+        why_not = f"paused: {len(plan['in_review'])} tickets waiting on review (starts again below {plan['review_cap']})"
     if not dry and on:
         me = os.path.realpath(__file__)
         # A ticket needs two bots straight away (its shepherd, then a builder): only start one when there's
@@ -2003,7 +2013,7 @@ def _pull_project(name, dry=False):
         live = set(live_terminals())
         running = sum(1 for a in {a for t in all_tickets() for a in (t.get("agents") or {}).values()} if bot_running(a, live))
         cap = config().get("max_bots", 12)
-        for i in plan["queue"][:plan["room"]["build"]]:
+        for i in ([] if plan["review_full"] else plan["queue"][:plan["room"]["build"]]):
             if running + 2 > cap and not os.environ.get("PIPE_FORCE"):
                 why_not = f"waiting for bot room: {running} of {cap} bots running, a ticket needs 2"
                 break
@@ -2024,10 +2034,12 @@ def _pull_project(name, dry=False):
         h2 = read_hive(name) or h
         left = [i for i in plan["queue"] if i not in started]
         h2["queue"] = left[:8]
+        h2["review_pile"] = {"n": len(plan["in_review"]), "cap": plan["review_cap"], "full": plan["review_full"]}
         h2["lanes"] = {k: {"used": len(plan["used"][k]) + (len(started) if k == "build" else 0), "limit": plan["limits"][k]} for k in plan["limits"]}
         write_hive(h2)
     return {"project": h["project"], "auto_pull": on, "started": started, "why_not": why_not,
-            "lanes": {k: f"{len(plan['used'][k])}/{plan['limits'][k]}" for k in plan["limits"]}, "queue": plan["queue"][:8]}
+            "lanes": {k: f"{len(plan['used'][k])}/{plan['limits'][k]}" for k in plan["limits"]}, "queue": plan["queue"][:8],
+            "in_review": f"{len(plan['in_review'])}/{plan['review_cap']}"}
 
 
 def pull_all(dry=False):
@@ -3040,12 +3052,12 @@ def cmd_hive(args):
     print(json.dumps({k: h.get(k) for k in ("project", "phase", "needs", "docs")}))
 
 
-CONFIG_KEYS = {"notion_parent", "linear_team", "max_bots", "lane_build", "lane_qa", "post_reviews"}
+CONFIG_KEYS = {"notion_parent", "linear_team", "max_bots", "lane_build", "lane_qa", "post_reviews", "review_cap"}
 # On/off switches. post_reviews: shepherds may post a waiting PR's link in today's #platform review thread
 # (off until Dylan turns it on: pipe config post_reviews on).
 CONFIG_BOOLS = {"post_reviews"}
 # Numbers (Settings → Bots): the bot cap, and each project's pull lanes (project.lanes).
-CONFIG_INTS = {"max_bots": (1, 40), "lane_build": (1, 10), "lane_qa": (1, 10)}
+CONFIG_INTS = {"max_bots": (1, 40), "lane_build": (1, 10), "lane_qa": (1, 10), "review_cap": (1, 30)}
 
 
 def cmd_config(args):
@@ -3057,7 +3069,7 @@ def cmd_config(args):
         if args[0] in CONFIG_BOOLS:
             print("on" if config().get(args[0]) else "off")
             return
-        print(lane_limits()[lane] if lane else config().get(args[0], ""))
+        print(lane_limits()[lane] if lane else config().get(args[0], {"review_cap": 6}.get(args[0], "")))
         return
     with locked():
         c = config()

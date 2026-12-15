@@ -150,6 +150,11 @@ Check `pipe queen <ID>` each time you need one (she can start or stop). With no 
   head commit and green (`pipe merge-kind <ID>`); a **contingent** one never, unless Dylan answers "Merge
   early" (then `pipe hold` first). Never merge to `main` while `pipe blockers <ID>` lists anything unless Dylan
   said so. Never `master` or prod. Never force-push a branch you didn't create.
+- **Don't touch an approved PR** (Dylan, 2026-12-15): every push dismisses its approvals. Once a PR to
+  main has an approval, no rebase, no merge of main into it, no "tidy-up" commits, and tell its builder
+  the same. Only when the merge is actually blocked (a conflict, or the repo requires the branch to be
+  up to date and GitHub won't merge it) update it, and then say in its activity that the approvals need
+  redoing and why.
 - At most one builder and one QA bot per ticket. Don't let bots start agents.
 - Dylan's answers and board clicks win over your plan. "Dylan paused you" → stop at once: no commands,
   no messages to your bots, nothing, until "Dylan resumed you" (it may carry a correction: follow it).

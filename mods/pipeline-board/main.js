@@ -5618,13 +5618,18 @@ export default class PipelineBoard extends View {
   autoPullSwitch(name, plan, label = null) {
     const on = Boolean(plan?.auto_pull);
     const b = plan?.lanes?.build;
+    const rp = plan?.review_pile;
     return h_flex().id(`ap-switch-${projectSlug(name)}`).h(24).gap(8).items_center().cursor_pointer()
       .tooltip(on ? "Tickets start by themselves as build slots free up. Click to stop." : "Start the next ticket by itself whenever a build slot frees up")
       .on_click((_e, cx) => this.setAutoPull(name, !on, cx))
       .child(div().relative().w(30).h(18).flex_none().rounded_full().bg(on ? O.ready : O.fg + "26")
         .child(div().absolute().top(2).left(on ? 14 : 2).size(14).rounded_full().bg("#ffffff").shadow_sm().transition("left", { duration: 160, easing: "ease-out" })))
       .child(div().text_size(T.sm).font_medium().text_color(O.fg).child(label ?? (on ? "On" : "Off")))
-      .when(!label && Boolean(b), (el) => el.child(div().text_size(T.xs).text_color(O.passive).child(`building ${b.used}/${b.limit}`)));
+      .when(!label && Boolean(b) && !rp?.full, (el) => el.child(div().text_size(T.xs).text_color(O.passive).child(`building ${b.used}/${b.limit}`)))
+      // Paused by the review pile (6+ waiting on review): says so, and when it starts again.
+      .when(on && Boolean(rp?.full), (el) => el.child(div().id(`ap-pile-${projectSlug(name)}`).text_size(T.xs).text_color(O.review)
+        .tooltip(`Nothing new starts while ${rp.cap} or more tickets wait on review; it picks up again below ${rp.cap}`)
+        .child(`paused · ${rp.n} waiting on review`)));
   }
 
   // Which milestones auto-pull may start from: all, or just the ones picked ("only do milestone 0").
