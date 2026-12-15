@@ -5684,10 +5684,22 @@ export default class PipelineBoard extends View {
     const todoBy = c.phase === "todo" && !c.tracked ? ((this.plans?.[c.project]?.tickets ?? []).find((x) => x.id === c.id)?.blockedBy ?? []) : [];
     const top = h_flex().gap(6).items_center().min_w(0).h(22).text_size(T.sm).text_color(O.mutedFg).child(div().flex_none().child(c.id))
       .child(div().flex_1())
-      .when(todoBy.length > 0, (el) => el.child(h_flex().id(`tblk-${c.id}`).flex_none().h(22).px(8).gap(5).items_center().rounded_full()
-        .bg(O.review + "1f").border(1).border_color(O.review + "55").text_size(T.xs).font_semibold().text_color(O.review)
-        .tooltip(`Blocked by ${todoBy.join(", ")}`)
-        .child(svg("mods/pipeline-board/icons/lock.svg").size(11).flex_none()).child(todoBy.join(", "))))
+      // Blocked: a lock in a small amber disc; hovering it lists what it waits on and where each one is.
+      .when(todoBy.length > 0, (el) => el.child(HoverCard.new(`tblk-${c.id}`).anchor("top_right").open_delay(200).close_delay(200)
+        .trigger(div().id(`tblk-t-${c.id}`).size(22).flex_none().rounded_full().bg(O.review + "26").border(1).border_color(O.review + "66")
+          .flex().items_center().justify_center().child(svg("mods/pipeline-board/icons/lock.svg").size(11).text_color(O.review)))
+        .content(v_flex().id(`tblk-c-${c.id}`).mt(6).w(260).p(10).gap(6).rounded(R.lg).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg().text_color(O.fg)
+          .child(div().text_size(T.xs).font_semibold().text_color(O.mutedFg).child(`BLOCKED BY ${todoBy.length}`))
+          .children(todoBy.map((b) => {
+            const k = (this.tickets ?? []).find((x) => x.id === b);
+            const ph = k ? (this.stages?.stages?.[k.stage]?.phase ?? "build") : "todo";
+            const title = k?.title ?? (this.plans?.[c.project]?.tickets ?? []).find((x) => x.id === b)?.title ?? "";
+            return h_flex().id(`tblk-r-${c.id}-${b}`).gap(8).items_center().min_w(0)
+              .child(statusPie(ph, 12))
+              .child(div().flex_none().font_family(MONO).text_size(T.xs).text_color(O.fg).child(b))
+              .child(div().flex_1().min_w(0).truncate().text_size(T.xs).text_color(O.mutedFg).child(title))
+              .child(div().flex_none().text_size(T.xs).text_color(O.passive).child(k ? (this.stages?.stages?.[k.stage]?.label ?? k.stage) : "Not started"));
+          })))))
       .when(Boolean(faceEl), (el) => el.child(HoverCard.new(`botc-${c.id}`).anchor("top_right").open_delay(250).close_delay(200)
         .trigger(faceEl.on_hover((h, cx) => {
           this.botUp ??= {};
