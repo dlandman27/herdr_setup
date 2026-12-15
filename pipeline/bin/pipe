@@ -4,7 +4,7 @@
 The Herdr board (mods/pipeline-board), the ticket window (mods/pipeline-agents, pr-review)
 and every pipeline bot read and write tickets through this command. Run `pipe help`.
 """
-import contextlib, fcntl, html, io, json, os, re, shlex, subprocess, sys, time
+import contextlib, fcntl, hashlib, html, io, json, os, re, shlex, subprocess, sys, time
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 import glob as _glob, os as _os
@@ -2186,6 +2186,85 @@ def cmd_overseer(args):
         die("usage: pipe overseer start | status | wake [WHY] | session SID [CWD]")
 
 
+# ── watchdog ────────────────────────────────────────────────────────────────
+# The sweep's check on each in-flight ticket's bots (Queen of Hearts, 2026-12-15): a bot that's a bare shell
+# (Claude not running) is revived and noted; one stuck on Claude's folder-trust prompt goes to Dylan as a
+# Needs you item (never auto-accepted); a brief typed into the box but never sent (the screen unchanged since
+# the last sweep, the stage over 30 minutes old) gets one Enter.
+
+WATCH = os.path.join(ROOT, "watchdog.json")
+TRUST_RE = re.compile(r"Do you trust the files in this folder|trust this folder", re.I)
+
+
+def watchdog(dry=False):
+    try:
+        state = json.load(open(WATCH))
+    except (OSError, json.JSONDecodeError):
+        state = {}
+    live = set(live_terminals())
+    out = []
+    for t in all_tickets():
+        if t.get("stage") in RELEASED or t.get("stage") == "paused" or t.get("parked") or not t.get("agents"):
+            continue
+        since = next((h["at"] for h in reversed(t.get("history") or []) if h.get("stage") == t.get("stage")), t.get("updated"))
+        old = bool(since) and datetime.now(timezone.utc) - parse_time(since) > timedelta(minutes=30)
+        for role, addr in (t.get("agents") or {}).items():
+            key = f"{t['id']}:{role}"
+            if addr not in live:
+                continue  # gone entirely: the board shows it as not running (Revive)
+            if not bot_running(addr, live):
+                # A bare shell: bring it back (its saved session), at most once an hour.
+                if time.time() - state.get(key, {}).get("revived", 0) > 3600:
+                    out.append({"id": t["id"], "role": role, "what": "bare shell: revived"})
+                    if not dry:
+                        state.setdefault(key, {})["revived"] = time.time()
+                        try:
+                            revive_ticket(t["id"])
+                            cmd_hive_log_for(t["id"], f"Watchdog: {t['id']}'s {role} was a bare shell; revived it")
+                        except SystemExit as e:
+                            print(f"pipe: watchdog revive {t['id']}: {e}", file=sys.stderr)
+                continue
+            screen = (hc("read", addr).stdout or "")[-4000:]
+            if TRUST_RE.search(screen):
+                if not (t.get("needs") or {}).get("trust"):
+                    out.append({"id": t["id"], "role": role, "what": "trust prompt: asked Dylan"})
+                    if not dry:
+                        with ticket(t["id"]) as k:
+                            k["needs"] = {"text": f"{t['id']}'s {role} is stuck on Claude Code's \"Do you trust this folder?\" prompt. Open its terminal ({addr}) and choose.",
+                                          "at": now(), "trust": True, "from": addr}
+                continue
+            # The input box (the line starting ❯) still holding text, the screen the same as last sweep.
+            box = [l for l in screen.splitlines() if l.strip().startswith("❯")]
+            typed = bool(box) and bool(box[-1].strip()[1:].strip())
+            sig = hashlib.sha1(screen.encode()).hexdigest()
+            prev = state.get(key, {}).get("sig")
+            if typed and old and prev == sig and not state.get(key, {}).get("entered"):
+                out.append({"id": t["id"], "role": role, "what": "unsent brief: pressed Enter"})
+                if not dry:
+                    hc("keys", addr, "enter")
+                    state.setdefault(key, {})["entered"] = time.time()
+            if not dry:
+                state.setdefault(key, {})["sig"] = sig
+    if not dry:
+        with open(WATCH + ".tmp", "w") as f:
+            json.dump(state, f)
+        os.replace(WATCH + ".tmp", WATCH)
+    return out
+
+
+def cmd_hive_log_for(i, text):
+    """Log to the project a ticket is in (if any)."""
+    for h in all_hives():
+        if any(x["id"] == i for x in h.get("tickets") or []):
+            cmd_hive(["log", h["project"], text])
+            return
+
+
+def cmd_watchdog(args):
+    """watchdog [--dry]             check every in-flight ticket's bots: revive bare shells, flag trust prompts, send unsent briefs"""
+    print(json.dumps(watchdog("--dry" in args), indent=1))
+
+
 def cmd_retire(args):
     """retire ID ROLE [--keep]       end a bot (its session id is kept so it can be resumed)"""
     o, rest = opts(args, [])
@@ -2229,6 +2308,11 @@ def cmd_sweep(args):
                 print(f"{x['id']}: parked (waiting on {x['waiting']})")
         except Exception as e:
             print(f"pipe: park: {e}", file=sys.stderr)
+        try:
+            for x in watchdog():
+                print(f"{x['id']}: {x['role']}: {x['what']}")
+        except Exception as e:
+            print(f"pipe: watchdog: {e}", file=sys.stderr)
         try:
             overseer_tick()
         except Exception as e:
@@ -3354,7 +3438,7 @@ def cmd_help(args=None):
 COMMANDS = {
     "stages": cmd_stages, "start": cmd_start, "set": cmd_set, "note": cmd_note, "need": cmd_need,
     "clear": cmd_clear, "field": cmd_field, "pr": cmd_pr, "agent": cmd_agent, "spawn": cmd_spawn,
-    "kickoff": cmd_kickoff, "brief": cmd_brief, "overseer": cmd_overseer, "pull": cmd_pull, "park": cmd_park, "wake": cmd_wake, "retire": cmd_retire, "draft": cmd_draft, "copy": cmd_copy, "linear": cmd_linear, "sync": cmd_sync, "sweep": cmd_sweep, "pause": cmd_pause, "revive": cmd_revive, "revive-queen": cmd_revive_queen, "alive": cmd_alive, "agents": cmd_agents, "inbox": cmd_inbox, "approvals": cmd_approvals, "recheck": cmd_recheck, "fix": cmd_fix, "priority": cmd_priority, "merge": cmd_merge, "blockers": cmd_blockers, "merge-kind": cmd_merge_kind, "hold": cmd_hold, "release-check": cmd_release_check, "block": cmd_block, "explain": cmd_explain, "open": cmd_open, "scout": cmd_scout, "sim": cmd_sim, "mobile-test": cmd_mobile_test, "report": cmd_report, "research": cmd_research, "track": cmd_track, "timeline": cmd_timeline, "answer": cmd_answer, "whoami": cmd_whoami, "session": cmd_session, "resume": cmd_resume, "milestone": cmd_milestone, "release-plan": cmd_release_plan, "captain": cmd_captain, "issue": cmd_issue, "project": cmd_project, "hive": cmd_hive, "config": cmd_config, "memory": cmd_memory, "queen": cmd_queen,
+    "kickoff": cmd_kickoff, "watchdog": cmd_watchdog, "brief": cmd_brief, "overseer": cmd_overseer, "pull": cmd_pull, "park": cmd_park, "wake": cmd_wake, "retire": cmd_retire, "draft": cmd_draft, "copy": cmd_copy, "linear": cmd_linear, "sync": cmd_sync, "sweep": cmd_sweep, "pause": cmd_pause, "revive": cmd_revive, "revive-queen": cmd_revive_queen, "alive": cmd_alive, "agents": cmd_agents, "inbox": cmd_inbox, "approvals": cmd_approvals, "recheck": cmd_recheck, "fix": cmd_fix, "priority": cmd_priority, "merge": cmd_merge, "blockers": cmd_blockers, "merge-kind": cmd_merge_kind, "hold": cmd_hold, "release-check": cmd_release_check, "block": cmd_block, "explain": cmd_explain, "open": cmd_open, "scout": cmd_scout, "sim": cmd_sim, "mobile-test": cmd_mobile_test, "report": cmd_report, "research": cmd_research, "track": cmd_track, "timeline": cmd_timeline, "answer": cmd_answer, "whoami": cmd_whoami, "session": cmd_session, "resume": cmd_resume, "milestone": cmd_milestone, "release-plan": cmd_release_plan, "captain": cmd_captain, "issue": cmd_issue, "project": cmd_project, "hive": cmd_hive, "config": cmd_config, "memory": cmd_memory, "queen": cmd_queen,
     "show": cmd_show, "ls": cmd_ls, "archive": cmd_archive, "repo": cmd_repo, "help": cmd_help,
 }
 
