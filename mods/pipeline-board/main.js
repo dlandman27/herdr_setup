@@ -5756,19 +5756,23 @@ export default class PipelineBoard extends View {
           .child(div().flex_1())
           .when(Boolean(c.since), (el) => el.child(div().flex_none().font_family(MONO).child(ago(c.since)))));
     } else {
-      const who = c.stuck?.robot ?? c.robot;
+      const who = c.stuck?.robot ?? c.robot ?? (c.botDown ? Object.values(c.raw?.robots ?? {})[0] : null);
       const doing = c.stuck
         ? [c.stuck.status === "error" ? "stopped on an error" : "waiting in its session", c.stuck.status === "error" ? O.failed : O.validating]
         : c.raw?.parked ? [`Parked · waiting on ${c.raw.parked.waiting ?? "you"}${c.raw.parked.since ? ` · ${ago(c.raw.parked.since)}` : ""}`, O.mutedFg]
-        : c.botDown ? ["bot not running", O.failed]
+        // (Not running: its face goes red instead, with Revive beside; the line keeps saying where it is.)
+        : c.botDown ? [c.label ?? c.stage, O.mutedFg]
         : c.tracked ? [`${ACTIVITY[activityOf(c.stage)].icon} ${c.label}`, color]
         : [c.label ?? c.linearStatus ?? "Not started", O.mutedFg];
       now = h_flex().gap(8).items_center().min_w(0).min_h(24).text_size(T.xs)
         .child(c.stage === "shipping" ? svg("mods/pipeline-board/siren.svg").size(14).flex_none().text_color(O.failed).spin(700)
+          : who && c.botDown ? div().id(`bdown-${c.id}`).size(22).flex_none().rounded_full().bg(O.failed + "33").border(1).border_color(O.failed + "99")
+            .flex().items_center().justify_center().tooltip(`${who} isn't running: Revive brings it back`)
+            .child(div().opacity(0.6).child(blob(who, blobStatus({ running: false, waiting: false, stage: c.stage }), 16)))
           : who ? blob(who, blobStatus({ running: !c.botDown, waiting: false, status: c.stuck?.status, stage: c.stage }), 22)
           : statusPie(c.phase, 14))
-        .when(Boolean(who), (el) => el.child(div().flex_none().font_semibold().text_color(O.fg).child(who)))
-        .child(div().min_w(0).truncate().font_medium().text_color(doing[1]).child(`${who ? "· " : ""}${doing[0]}`))
+        .when(Boolean(who) && !c.botDown, (el) => el.child(div().flex_none().font_semibold().text_color(O.fg).child(who)))
+        .child(div().min_w(0).truncate().font_medium().text_color(doing[1]).child(`${who && !c.botDown ? "· " : ""}${doing[0]}`))
         .when(working, (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(10).flex_none().text_color(color).spin(900)))
         .child(div().flex_1())
         .when(Boolean(action), (el) => el.child(action))
