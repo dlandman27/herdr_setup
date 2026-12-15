@@ -302,7 +302,7 @@ const QUIET = 999999; // a herdr.seen turn no bot reaches: every finish counts a
 const RELEASE_PHASES = new Set(["ready", "preparing", "ship", "releasing"]);
 // What a ✋ stage asks, in the Needs you strip (the bot's note is context, shown in the ticket).
 // Repos that deploy alpha from the branch (repos.json alpha: "action") have no alpha PR.
-const STAGE_ASK = { "review-alpha-pr": "Review the alpha PR", "ready-to-ship": "Ready to release" };
+const STAGE_ASK = { "review-alpha-pr": "Review the alpha PR", "ready-to-ship": "Ready to release", "design-qa": "Design QA" };
 const DEPLOY_ASK = { "review-alpha-pr": "Review the changes, then deploy to alpha" };
 const DEPLOY_LABEL = { "review-alpha-pr": "Review + deploy to alpha" };
 // Stages whose card opens a review window instead of the session.
@@ -310,7 +310,7 @@ const DEPLOY_LABEL = { "review-alpha-pr": "Review + deploy to alpha" };
 // a deploy running, or it waiting (on a review, an approval, Dylan, its turn to ship).
 const ACTIVITY = {
   building: { label: "Building", icon: "⚒", stages: ["starting", "scoping", "building", "self-review", "changes-requested"] },
-  testing: { label: "Testing", icon: "✓", stages: ["testing-local", "ci-running", "ci-failing", "qa-alpha", "qa-alpha-failed", "qa-beta", "qa-beta-failed", "test-beta-build"] },
+  testing: { label: "Testing", icon: "✓", stages: ["testing-local", "design-qa", "ci-running", "ci-failing", "qa-alpha", "qa-alpha-failed", "qa-beta", "qa-beta-failed", "test-beta-build"] },
   deploying: { label: "Deploying", icon: "↗", stages: ["deploying-alpha", "deploying-beta", "shipping", "monitoring"] },
   waiting: { label: "Waiting", icon: "⏸", stages: [] },
 };
@@ -338,7 +338,7 @@ const COLUMNS = ["todo", "build", "qa", "review", "held", "beta", "ready", "rele
 const COLUMN_OF = { todo: "todo", build: "build", alpha: "qa", approval: "review", beta: "beta",
   ready: "ready", preparing: "release", ship: "release", releasing: "release", shipped: "shipped" };
 // A tracked ticket's column by its exact stage (the phase alone lumps alpha QA with review, beta-verified with beta).
-const STAGE_COLUMN = { "changes-requested": "build", "review-alpha-pr": "review", "awaiting-approvals": "review", "tested-awaiting-approval": "review",
+const STAGE_COLUMN = { "design-qa": "qa", "changes-requested": "build", "review-alpha-pr": "review", "awaiting-approvals": "review", "tested-awaiting-approval": "review",
   "ready-to-merge": "review", "blocked-by-release": "held", "deploying-alpha": "qa", "qa-alpha": "qa", "qa-alpha-failed": "qa", "alpha-verified": "qa",
   "beta-verified": "ready", "ready-for-prod": "ready" };
 // A release's steps (release-lead.md; the captain sets them with pipe release-step): named, each pending /

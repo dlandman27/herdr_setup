@@ -1,5 +1,5 @@
 {
-  "_doc": "Ticket stages for the pipeline. phase = board column. you = the stage waits on Dylan (shows in Needs you; `ask` is what the strip says). Stages without a phase (paused, blocked, waiting-game) keep the column of the last real stage. Backend: building \u2192 testing-local \u2192 ci-running \u2192 review-alpha-pr (you merge) \u2192 deploying-alpha \u2192 qa-alpha \u2192 awaiting-approvals \u2192 ready-to-merge (you) \u2192 deploying-beta \u2192 qa-beta \u2192 ready-for-prod \u2192 release. Mobile: building \u2192 testing-local (simulator) \u2192 ci-running \u2192 [qa-alpha via `cb deploy` if not flagged] \u2192 awaiting-approvals \u2192 ready-to-merge (you) \u2192 deploying-beta \u2192 test-beta-build (you) \u2192 in-app-release. linear_always: this stage moves the Linear status even with linear_sync off (Released \u2192 Done, so blocked tickets free up).",
+  "_doc": "Ticket stages for the pipeline. phase = board column. you = the stage waits on Dylan (shows in Needs you; `ask` is what the strip says). Stages without a phase (paused, blocked, waiting-game) keep the column of the last real stage. Backend: building \u2192 testing-local \u2192 [design-qa (you): adminpanel UI changes, run locally, before any push] \u2192 ci-running \u2192 review-alpha-pr (you merge) \u2192 deploying-alpha \u2192 qa-alpha \u2192 awaiting-approvals \u2192 ready-to-merge (you) \u2192 deploying-beta \u2192 qa-beta \u2192 ready-for-prod \u2192 release. Mobile: building \u2192 testing-local (simulator) \u2192 ci-running \u2192 [qa-alpha via `cb deploy` if not flagged] \u2192 awaiting-approvals \u2192 ready-to-merge (you) \u2192 deploying-beta \u2192 test-beta-build (you) \u2192 in-app-release. linear_always: this stage moves the Linear status even with linear_sync off (Released \u2192 Done, so blocked tickets free up).",
   "phases": [
     {
       "key": "todo",
@@ -66,6 +66,13 @@
       "label": "Testing locally",
       "linear": "In Progress",
       "stuck_hours": 4
+    },
+    "design-qa": {
+      "phase": "build",
+      "label": "Design QA",
+      "linear": "In Progress",
+      "you": true,
+      "ask": "Design QA: check it locally"
     },
     "self-review": {
       "phase": "build",

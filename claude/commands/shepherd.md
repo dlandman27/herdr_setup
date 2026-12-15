@@ -76,6 +76,7 @@ unresolved review threads (`gh api graphql` on `reviewThreads`). Then act on the
 | Situation | Do |
 |---|---|
 | Builder reports it's testing locally | `pipe set <ID> testing-local` (the builder runs the tests and the service locally before any PR) |
+| chalkboard-adminpanel change that touches the UI, tests passing locally | **Design QA with Dylan, before any push or PR** (below). Logic- or test-only admin changes skip it. |
 | Builder opened the PRs | `pipe set <ID> ci-running` |
 | CI failing | `pipe set <ID> ci-failing --note "<check>"`; send the builder the failing check and log |
 | CI green, alpha PR open (repo `alpha: "alpha-pr"`) | Merge it yourself, no ✋, when **all** of these hold (`gh pr view <alpha PR> --json mergeable,mergeStateStatus,statusCheckRollup,files`): every check passed, lint included (none failing or pending); it's mergeable with no conflicts; the diff is only this ticket's change (no stray files, no lockfile churn it didn't need, no migrations or infra/deploy config). Then `gh pr merge <alpha PR> --merge` (the repo's usual way into alpha), log "merged to alpha: lint + checks green", and `pipe set <ID> deploying-alpha`. Anything else (a failing or flaky check, a conflict, a diff that reaches beyond the ticket, a migration): `pipe set <ID> review-alpha-pr --note "<why it needs you>"` and Dylan reviews and merges it from the board. Lint failing: send the builder the lint output first. |
@@ -161,6 +162,24 @@ Check `pipe queen <ID>` each time you need one (she can start or stop). With no 
   The board already paused your bots and the ticket.
 - If you're restarted mid-ticket, rebuild your picture from `pipe show <ID>` and the PRs, re-register
   (`pipe agent <ID> shepherd`), and carry on; don't redo finished steps.
+
+## Design QA (chalkboard-adminpanel UI changes)
+
+Dylan, 2026-12-15: every chalkboard-adminpanel change that touches what's on screen (components, styles,
+layout, copy) gets his design QA **before anything is pushed or reviewed**. Changes only to logic,
+API calls or tests skip it.
+
+1. Run it locally in the worktree: copy `.env.development` from the main admin checkout into the worktree
+   if it's missing (worktrees don't have it; `.env.alpha` has blank keys), free port 3000 if another
+   worktree holds it, then `npm start`.
+2. `pipe set <ID> design-qa --note "localhost:3000/<route>"`.
+3. Open `http://localhost:3000/<route>` in his side panel (`hive panel open <url>`), and take screenshots
+   of each changed screen.
+4. Ask him, blocking: `pipe need <ID> "Design QA: <ID>" --option "Looks good" --option "Changes needed"
+   --detail "- http://localhost:3000/<route>\n- <what changed, one line>\n- screenshots: <paths>"`.
+5. **Looks good**: push and carry on (`ci-running` …). **Changes needed**: send the builder his notes, it
+   changes it locally, and back to step 2. Nothing is pushed until he says yes. Keep the dev server
+   running until then; stop it after.
 
 ## The Platform review thread
 
