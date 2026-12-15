@@ -1386,6 +1386,31 @@ def cmd_release_check(args):
         sys.exit(1)
 
 
+# ── release steps (release-lead.md's checklist, on the board) ───────────────
+RELEASE_STEPS = ["Safe to go out", "Only us", "Approval", "Announce", "Release run", "Prod rollout", "Deployed", "Watching", "Done"]
+STEP_STATES = {"pending", "active", "you", "done", "failed", "skipped"}
+
+
+def cmd_release_step(args):
+    """release-step ID N STATE [URL] [--note TEXT]   a release's step (0 Safe to go out … 8 Done) as pending | active |
+    you (waiting on Dylan) | done | failed | skipped; the captain sets them, every ticket in the release gets it"""
+    o, rest = opts(args, ["note"])
+    if len(rest) < 3 or not rest[1].isdigit() or not 0 <= int(rest[1]) < len(RELEASE_STEPS) or rest[2] not in STEP_STATES:
+        die(f"usage: pipe release-step PLAT-1 N STATE [URL] [--note TEXT]  (N 0–{len(RELEASE_STEPS) - 1}: {', '.join(f'{i} {s}' for i, s in enumerate(RELEASE_STEPS))}; STATE {'|'.join(sorted(STEP_STATES))})")
+    i, n, state = norm_id(rest[0]), int(rest[1]), rest[2]
+    url = rest[3] if len(rest) > 3 else None
+    # The same release's other tickets (same service, same captain) get the step too.
+    t = read(i)
+    cap = (t.get("agents") or {}).get("release")
+    group = [i] + [x["id"] for x in all_tickets() if x["id"] != i and cap and (x.get("agents") or {}).get("release") == cap]
+    for gid in group:
+        with ticket(gid) as k:
+            steps = k.setdefault("release_steps", {})
+            prev = steps.get(str(n)) or {}
+            steps[str(n)] = {"state": state, "url": url or prev.get("url"), "note": o.get("note") or prev.get("note"), "at": now()}
+    print(json.dumps({"tickets": group, "step": n, "name": RELEASE_STEPS[n], "state": state}))
+
+
 def cmd_blockers(args):
     """blockers ID                  what the ticket waits on that isn't released yet (JSON; empty: free to merge)"""
     if not args:
@@ -3617,7 +3642,7 @@ def cmd_help(args=None):
 COMMANDS = {
     "stages": cmd_stages, "start": cmd_start, "set": cmd_set, "note": cmd_note, "need": cmd_need,
     "clear": cmd_clear, "field": cmd_field, "pr": cmd_pr, "agent": cmd_agent, "spawn": cmd_spawn,
-    "kickoff": cmd_kickoff, "watchdog": cmd_watchdog, "brief": cmd_brief, "overseer": cmd_overseer, "pull": cmd_pull, "park": cmd_park, "wake": cmd_wake, "retire": cmd_retire, "draft": cmd_draft, "copy": cmd_copy, "linear": cmd_linear, "sync": cmd_sync, "sweep": cmd_sweep, "pause": cmd_pause, "revive": cmd_revive, "revive-queen": cmd_revive_queen, "alive": cmd_alive, "agents": cmd_agents, "inbox": cmd_inbox, "approvals": cmd_approvals, "recheck": cmd_recheck, "fix": cmd_fix, "priority": cmd_priority, "merge": cmd_merge, "blockers": cmd_blockers, "recommend": cmd_recommend, "snooze": cmd_snooze, "rule": cmd_rule, "merge-kind": cmd_merge_kind, "hold": cmd_hold, "release-check": cmd_release_check, "block": cmd_block, "explain": cmd_explain, "open": cmd_open, "scout": cmd_scout, "sim": cmd_sim, "mobile-test": cmd_mobile_test, "report": cmd_report, "research": cmd_research, "track": cmd_track, "timeline": cmd_timeline, "answer": cmd_answer, "whoami": cmd_whoami, "session": cmd_session, "resume": cmd_resume, "milestone": cmd_milestone, "release-plan": cmd_release_plan, "captain": cmd_captain, "issue": cmd_issue, "project": cmd_project, "hive": cmd_hive, "config": cmd_config, "memory": cmd_memory, "queen": cmd_queen,
+    "kickoff": cmd_kickoff, "watchdog": cmd_watchdog, "brief": cmd_brief, "overseer": cmd_overseer, "pull": cmd_pull, "park": cmd_park, "wake": cmd_wake, "retire": cmd_retire, "draft": cmd_draft, "copy": cmd_copy, "linear": cmd_linear, "sync": cmd_sync, "sweep": cmd_sweep, "pause": cmd_pause, "revive": cmd_revive, "revive-queen": cmd_revive_queen, "alive": cmd_alive, "agents": cmd_agents, "inbox": cmd_inbox, "approvals": cmd_approvals, "recheck": cmd_recheck, "fix": cmd_fix, "priority": cmd_priority, "merge": cmd_merge, "blockers": cmd_blockers, "release-step": cmd_release_step, "recommend": cmd_recommend, "snooze": cmd_snooze, "rule": cmd_rule, "merge-kind": cmd_merge_kind, "hold": cmd_hold, "release-check": cmd_release_check, "block": cmd_block, "explain": cmd_explain, "open": cmd_open, "scout": cmd_scout, "sim": cmd_sim, "mobile-test": cmd_mobile_test, "report": cmd_report, "research": cmd_research, "track": cmd_track, "timeline": cmd_timeline, "answer": cmd_answer, "whoami": cmd_whoami, "session": cmd_session, "resume": cmd_resume, "milestone": cmd_milestone, "release-plan": cmd_release_plan, "captain": cmd_captain, "issue": cmd_issue, "project": cmd_project, "hive": cmd_hive, "config": cmd_config, "memory": cmd_memory, "queen": cmd_queen,
     "show": cmd_show, "ls": cmd_ls, "archive": cmd_archive, "repo": cmd_repo, "help": cmd_help,
 }
 

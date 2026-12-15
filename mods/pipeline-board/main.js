@@ -341,6 +341,19 @@ const COLUMN_OF = { todo: "todo", build: "build", alpha: "qa", approval: "review
 const STAGE_COLUMN = { "changes-requested": "build", "review-alpha-pr": "review", "awaiting-approvals": "review", "tested-awaiting-approval": "review",
   "ready-to-merge": "review", "blocked-by-release": "held", "deploying-alpha": "qa", "qa-alpha": "qa", "qa-alpha-failed": "qa", "alpha-verified": "qa",
   "beta-verified": "ready", "ready-for-prod": "ready" };
+// A release's steps (release-lead.md; the captain sets them with pipe release-step): named, each pending /
+// active / you (waiting on Dylan) / done / failed / skipped, with a link and when.
+const RELEASE_STEPS = ["Safe to go out", "Only us", "Approval", "Announce", "Release run", "Prod rollout", "Deployed", "Watching", "Done"];
+const STEP_LOOK = { done: [O.ready, "✓"], active: [O.working, "●"], you: [O.needs, "!"], failed: [O.failed, "✕"], skipped: [O.passive, "–"], pending: [O.border, ""] };
+// The step it's on: the first not done or skipped (with its state), or null when none are set.
+export const releaseNow = (steps) => {
+  if (!steps || !Object.keys(steps).length) return null;
+  for (let i = 0; i < RELEASE_STEPS.length; i++) {
+    const s = steps[String(i)];
+    if (!s || !["done", "skipped"].includes(s.state)) return { i, name: RELEASE_STEPS[i], ...(s ?? { state: "pending" }) };
+  }
+  return { i: RELEASE_STEPS.length - 1, name: "Done", state: "done" };
+};
 // Each stage as Linear draws a status: a ring filling up like a pie as the ticket moves along (empty at
 // Todo, a quarter Building, half in Review & QA, three-quarters on beta, nearly full releasing, a check shipped).
 const PIE = { todo: "0", build: "25", alpha: "50", qa: "50", approval: "50", review: "50", held: "75", beta: "75",
@@ -4699,13 +4712,32 @@ export default class PipelineBoard extends View {
           .child(div().flex_1().min_w(0).truncate().font_family(MONO).text_size(T.md).font_semibold().child(svc))
           .children([...new Set(cs.map((c) => c.raw?.version).filter(Boolean))].map((v) => ui.badge(`v${String(v).replace(/^v/, "")}`, "outline")))
           .when(escalated, (el) => el.child(ui.badge("Alert", "needs"))))
-        // The step track: done steps filled, the current one lit, the rest faint.
-        .child(h_flex().gap(4).items_center().children(STEPS.flatMap(([k, l], i) => [
+        // The captain's named steps (when it has set them): each with its state, link and when; the one waiting
+        // on Dylan lit amber. Else the step track inferred from the stages.
+        .when(Boolean(releaseNow(lead.raw?.release_steps)), (el) => el.child(v_flex().gap(2).children(RELEASE_STEPS.map((name, i) => {
+          const s = lead.raw.release_steps[String(i)] ?? { state: "pending" };
+          const [col, mark] = STEP_LOOK[s.state] ?? STEP_LOOK.pending;
+          const cur = releaseNow(lead.raw.release_steps)?.i === i;
+          return h_flex().id(`lrstep-${svc}-${i}`).h(28).px(8).gap(10).items_center().rounded(R.sm)
+            .when(s.state === "you", (e2) => e2.bg(O.needs + "1a").border(1).border_color(O.needs + "55"))
+            .when(cur && s.state !== "you", (e2) => e2.bg(O.fg + "0a"))
+            .child(div().size(18).flex_none().rounded_full().border(1).border_color(col).when(s.state !== "pending", (e3) => e3.bg(col + "26"))
+              .flex().items_center().justify_center().text_size(10).font_bold().text_color(col).child(mark))
+            .child(div().w(110).flex_none().text_size(T.sm).font_medium().text_color(s.state === "pending" ? O.passive : O.fg).child(`${i}. ${name}`))
+            .child(div().flex_1().min_w(0).truncate().text_size(T.xs).text_color(s.state === "you" ? O.needs : O.mutedFg)
+              .child(s.state === "you" ? `Waiting on you${s.note ? `: ${s.note}` : ""}` : s.note ?? ""))
+            .when(Boolean(s.url), (e2) => e2.child(div().id(`lrstep-u-${svc}-${i}`).flex_none().text_size(T.xs).text_color(O.working).cursor_pointer()
+              .hover((st) => st.text_color(O.fg)).on_click((_e, cx) => { cx.stop_propagation();
+                if (/\/pull\/\d+/.test(s.url)) this.openPrHere(lead, { url: s.url }); else open(s.url); })
+              .child(/\/pull\/(\d+)/.test(s.url) ? `#${s.url.match(/\/pull\/(\d+)/)[1]}` : "Open")))
+            .when(s.state !== "pending" && Boolean(s.at), (e2) => e2.child(div().w(34).flex_none().text_right().font_family(MONO).text_size(T.xs).text_color(O.passive).child(ago(s.at))));
+        }))))
+        .when(!releaseNow(lead.raw?.release_steps), (el) => el.child(h_flex().gap(4).items_center().children(STEPS.flatMap(([k, l], i) => [
           ...(i ? [div().flex_1().h(2).rounded_full().bg(i <= idx ? O.ready + "aa" : O.border)] : []),
           h_flex().id(`lrs-${svc}-${k}`).flex_none().gap(5).items_center()
             .child(div().size(8).rounded_full().bg(i < idx ? O.ready : i === idx ? (escalated ? O.failed : O.working) : O.border))
             .child(div().text_size(T.xs).font_medium().text_color(i === idx ? O.fg : i < idx ? O.mutedFg : O.passive).child(l)),
-        ])))
+        ]))))
         // The captain: its face, what it's doing, Chat; or none running.
         .child(h_flex().gap(10).items_center().px(10).py(8).rounded(R.md).bg(O.fg + "08")
           .child(capUp ? blob(capName, blobStatus({ running: true, waiting: false, stage: lead.stage }), 22)
@@ -6016,6 +6048,9 @@ export default class PipelineBoard extends View {
       const doing = c.stuck
         ? [c.stuck.status === "error" ? "stopped on an error" : "waiting in its session", c.stuck.status === "error" ? O.failed : O.validating]
         : c.raw?.parked ? [`Parked · waiting on ${c.raw.parked.waiting ?? "you"}${c.raw.parked.since ? ` · ${ago(c.raw.parked.since)}` : ""}`, O.mutedFg]
+        // A release with named steps: the one it's on (amber when it's waiting on you).
+        : releaseNow(c.raw?.release_steps) ? (() => { const r = releaseNow(c.raw.release_steps);
+            return [`Step ${r.i} of 8 · ${r.name}${r.state === "you" ? " · waiting on you" : r.state === "failed" ? " · failed" : ""}`, r.state === "you" ? O.needs : r.state === "failed" ? O.failed : O.fg + "b3"]; })()
         // (Not running: its face goes red instead, with Revive beside; the line keeps saying where it is.)
         : c.botDown ? [c.label ?? c.stage, O.mutedFg]
         : c.tracked ? [c.label, color]

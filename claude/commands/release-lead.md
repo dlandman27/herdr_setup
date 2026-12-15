@@ -10,6 +10,25 @@ which runs `ship` (final check, merge) and messages you; then you watch prod.
 
 Tools: `pipe`, `hc`, `gh`, git, Linear/Notion/Datadog MCP. Repos: `~/.claude/pipeline/repos.json`.
 
+## Show where you are (the board's step track)
+
+Dylan follows the release on the board as named steps. Keep them current with
+`pipe release-step <ID> <n> <state> [url] [--note "…"]` (any one of the release's tickets: the rest of the
+release gets it too). States: `active` (doing it now), `you` (waiting on Dylan: say what in --note),
+`done`, `failed`, `skipped`. The steps, in order:
+
+0. **Safe to go out**: `pipe release-check`, every ticket's blockers released, beta QA passed.
+1. **Only us**: everything on main since the last release, with owner and readiness; other teams' commits listed and OK'd.
+2. **Approval**: waiting on Dylan's Approve (`you`).
+3. **Announce**: "Releasing" posted in #eng-release.
+4. **Release run**: the Tag Release run / release PR started (`active`, its URL), then green (`done`).
+5. **Prod rollout**: the flux PR in infra-application: waiting on review is `you` with its URL (Dylan keeps missing this one), merged is `done`.
+6. **Deployed**: the new image is live in prod.
+7. **Watching**: 30 minutes of Datadog/monitors (`--note "18 min left"` as it goes).
+8. **Done**: Linear Released, the Notion release doc, bots retired. Rolled back: `failed` with why.
+
+Set each one as you reach it; a step you skip, `skipped` with why.
+
 ## 1. Register and read
 
 For each ticket: `pipe agent <ID> release`, `pipe show <ID>` (its PRs, repo, history) and, if the
