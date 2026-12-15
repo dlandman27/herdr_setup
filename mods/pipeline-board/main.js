@@ -320,6 +320,9 @@ export const REVIEW = new Set(["review-alpha-pr", "ready-to-ship"]);
 // Bots skip Dylan's personal Claude mods (CLAUDE_CODE_PLUGIN_DIRS: helix spinner, dashboard, notepad…).
 const BOT_SETTINGS = `${home()}/.claude/pipeline/bot-settings.json`;
 export const BOT = ["claude", "--permission-mode", "auto", "--settings", BOT_SETTINGS];
+// The same, through a login shell: Herdr can start with a bare PATH, and claude lives in nvm's bin (the shell's
+// PATH), so a tab started with BOT alone found nothing and closed (Start release did nothing).
+export const BOT_SH = ["zsh", "-lic", 'exec "$@"', "zsh", ...BOT];
 const LINEAR_EVERY = 60 * 1000;
 // The #platform Async Standup posts at 10:00 on standup days: a few minutes later, a bot drafts
 // Dylan's reply (skills/standup) as a Slack draft in the thread, once a day.
@@ -5602,7 +5605,7 @@ export default class PipelineBoard extends View {
         .children([...new Set(cs.map((c) => c.raw?.version).filter(Boolean))].map((v) => this.chip(t, v)))
         .when(key === "ready" || cs.some((c) => !c.raw?.agents?.release || !c.live?.has(c.raw.agents.release)), (el) => el.child(this.releasing.has(service)
           ? div().text_size(T.xs).text_color(O.passive).child("Starting a captain…")
-          : this.button(t, `rel-${service}`, key === "ready" ? "Start release" : "Resume release", this.pipeError ? null : (cx) => this.release(service, cs, cx), "pipe can't run from Herdr", "primary"))))
+          : this.button(t, `rel-${key}-${service}`, key === "ready" ? "Start release" : "Resume release", this.pipeError ? null : (cx) => this.release(service, cs, cx), "pipe can't run from Herdr", "primary"))))
       .children(cs.map((c) => this.card(t, c))));
   }
 
@@ -6070,7 +6073,7 @@ export default class PipelineBoard extends View {
         const re = new RegExp(`\\b${c.id}\\b`, "i");
         const session = adopt ? agents().find((a) => !a.address.includes("/") && (re.test(a.tab_name ?? "") || re.test(a.title ?? ""))) : null;
         const task = adopt ? `/shepherd ${c.id} adopt${session ? ` session ${session.address}` : ""}` : `/shepherd ${c.id}`;
-        run("tab.new", { name: c.id, folder: WORK, argv: BOT, task });
+        run("tab.new", { name: c.id, folder: WORK, argv: BOT_SH, task });
         this.starting.delete(c.id);
       }
       cx.notify();
@@ -6090,7 +6093,7 @@ export default class PipelineBoard extends View {
       }
       const svc = service === "Unknown service" ? "unknown" : service;
       const resume = cards.some((c) => c.phase !== "ready");
-      run("tab.new", { name: `Release ${svc}`, folder: home(), argv: BOT, task: `/release-lead ${svc} ${cards.map((c) => c.id).join(" ")}${resume ? " resume" : ""}` });
+      run("tab.new", { name: `Release ${svc}`, folder: home(), argv: BOT_SH, task: `/release-lead ${svc} ${cards.map((c) => c.id).join(" ")}${resume ? " resume" : ""}` });
       this.releasing.delete(service);
       cx.notify();
     });
