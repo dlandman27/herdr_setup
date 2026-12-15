@@ -5,7 +5,7 @@
 // kept across restarts) come back as they were. + opens a New tab page: Side chat, Terminal, recent
 // chats and a search. ⌃1…⌃9 pick a tab. Mixed into PipelineBoard by main.js.
 import { div, image, svg } from "gpui-kit";
-import { Input, h_flex, v_flex } from "gpui-base";
+import { Input, Popup, h_flex, v_flex } from "gpui-base";
 import { exec, home, run, setShared, shared, terminals } from "herdr";
 import { readFile } from "fs/promises";
 
@@ -246,6 +246,30 @@ export const rightTabsMethods = {
     if (pane && (shared(FOCUS) ?? "a") !== pane) setShared(FOCUS, pane);
   },
 
+  // The tab bar's ⋯: split right / down (or close the split), copy a chat's ID, open it in the centre.
+  rtMenu(act, canWide, ask, icon) {
+    const open = Boolean(this.rtMenuOpen), split = shared(SPLIT), dir = shared(SPLIT_DIR) ?? "down";
+    const close = (cx) => { this.rtMenuOpen = false; cx.notify(); };
+    const item = (id, ic, label, onClick) => h_flex().id(`rtm-${id}`).h(32).px(8).gap(10).items_center().rounded(R.md).cursor_pointer()
+      .hover((h) => h.bg(O.hover)).on_click((_e, cx) => { onClick(); close(cx); })
+      .child(icon(ic)).child(div().flex_1().text_size(T.sm).text_color(O.fg).child(label));
+    const sid = act?.view.kind === "session" ? act.view.id : null;
+    const items = [
+      split && dir === "right" ? item("close-r", "pipeline-board/icons/split-right", "Close the split", () => ask("split", { dir: "right" }))
+        : item("split-r", "pipeline-board/icons/split-right", split ? "Split right instead" : "Split right", () => ask("split", { dir: "right" })),
+      split && dir === "down" ? item("close-d", "pipeline-board/icons/split", "Close the split", () => ask("split", { dir: "down" }))
+        : item("split-d", "pipeline-board/icons/split", split ? "Split down instead" : "Split down", () => ask("split", { dir: "down" })),
+      sid && /^[0-9a-f-]{8,}$/i.test(String(sid)) ? item("copy", "pipeline-board/icons/copy", "Copy chat ID", () => exec("/bin/sh", ["-c", `printf %s '${sid}' | /usr/bin/pbcopy`]).catch(() => null)) : null,
+      canWide ? item("wide", "pipeline-board/icons/expand", "Open in the centre", () => ask("wide")) : null,
+    ].filter(Boolean);
+    return Popup.new("rt-menu-pop", div().id("rt-menu").size(28).flex_none().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
+      .when(open, (el) => el.bg(O.hover)).hover((h) => h.bg(O.hover)).tooltip("Split and more")
+      .on_click((_e, cx) => { this.rtMenuOpen = !open; cx.notify(); })
+      .child(div().text_size(T.base).font_bold().text_color(O.mutedFg).child("⋯"))).anchor("top_right")
+      .when(open, (el) => el.content(v_flex().id("rt-menu-list").mt(6).w(220).p(6).gap(2).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg()
+        .on_mouse_down_out((_e, cx) => close(cx)).children(items)));
+  },
+
   // A half's header: pick it (tab clicks fill it), or close it (the other takes the whole panel).
   focusPane(which) { setShared(FOCUS, which); },
   closePane(which) {
@@ -343,6 +367,7 @@ export const rightTabsMethods = {
     const settle = !drag?.moving ? this.rtSettle : null;
     if (settle) shown = settle.order.map((k) => st.tabs.find((t) => t.key === k)).filter(Boolean);
     const live = drag?.moving ? drag : settle;
+    const tight = (this.rtTabsW ?? 9999) < st.tabs.length * 110 + 30;
     // While dragging, the row keeps its own order and each tab slides (an animated offset) from its own
     // spot to its spot in the new order; letting go saves the order (no animation then: nothing moves).
     const xs = (list) => { const at = {}; let x = 0; for (const t of list) { at[t.key] = x; x += wOf(t.key) + GAP; } return at; };
@@ -364,7 +389,11 @@ export const rightTabsMethods = {
       const fav = v.kind === "web" ? favicon(on && webNow()?.url ? webNow().url : v.url, this.renderCx) : null;
       // A segment of the pill: the one you're on a raised pill of its own, the rest muted until hovered.
       // (⌃n is in its tooltip.)
-      return slide(h_flex().id(`rt-${t.key}`).relative().h_full().flex_1().min_w(56).max_w(220).px(12).gap(8).items_center().rounded_full().cursor_pointer()
+      // Tight (the tabs don't fit with their names): the ones not on screen are just their icon.
+      const small = tight && !shownT && !float;
+      const base = small ? h_flex().id(`rt-${t.key}`).relative().h_full().w(32).flex_none().justify_center()
+        : h_flex().id(`rt-${t.key}`).relative().h_full().flex_1().min_w(tight ? 96 : 56).max_w(220).px(12).gap(8);
+      return slide(base.items_center().rounded_full().cursor_pointer()
         .tooltip(i < 9 ? `${titleOfTab(v)} · ⌃${i + 1}` : titleOfTab(v))
         // The page's chips (ui.tabs, List / Kanban): the one you're on a lighter pill with a faint outline,
         // the rest bare until hovered. Split: both shown tabs are selected, the picked half's the brighter.
@@ -386,10 +415,10 @@ export const rightTabsMethods = {
         .on_click((e, cx) => { if (this.rtDragJust) return; if (e.modifiers?.alt) ask("split", { key: t.key }); else ask("select", { key: t.key }); cx.notify(); })
         .child(face ? div().size(16).flex_none().rounded_full().overflow_hidden().child(face)
           : fav ? image(fav).size(14).flex_none().rounded(R.sm) : icon(ICON[v.kind] ?? "pipeline-board/icons/chat", on ? O.fg : O.mutedFg))
-        .child(div().flex_1().min_w(0).truncate().text_size(T.sm).font_medium().when(on, (el) => el.font_semibold()).text_color(on ? O.fg : O.mutedFg)
-          .child(on && v.kind === "web" && webNow()?.title ? webNow().title : titleOfTab(v)))
-        .when(Boolean(t.dot), (el) => el.child(div().size(7).flex_none().rounded_full().bg(O.needs)))
-        .when(!held && (on || this.rtHover === t.key), (el) => el.child(div().id(`rt-x-${t.key}`).size(18).flex_none().rounded(R.sm).flex().items_center().justify_center()
+        .when(!small, (el) => el.child(div().flex_1().min_w(0).truncate().text_size(T.sm).font_medium().when(shownT, (e2) => e2.font_semibold()).text_color(shownT ? O.fg : O.mutedFg)
+          .child(on && v.kind === "web" && webNow()?.title ? webNow().title : titleOfTab(v))))
+        .when(Boolean(t.dot), (el) => el.child(small ? div().absolute().top(3).right(3).size(6).rounded_full().bg(O.needs) : div().size(7).flex_none().rounded_full().bg(O.needs)))
+        .when(!small && !held && (shownT || this.rtHover === t.key), (el) => el.child(div().id(`rt-x-${t.key}`).size(18).flex_none().rounded(R.sm).flex().items_center().justify_center()
           .hover((h) => h.bg(O.hover)).on_click((_e, cx) => { cx.stop_propagation(); ask("close", { key: t.key }); cx.notify(); })
           .child(svg("mods/workspace-chrome/x.svg").size(11).text_color(O.mutedFg)))));
     };
@@ -413,24 +442,21 @@ export const rightTabsMethods = {
       .on_mouse_up("left", (_e, cx) => this.rtDrop(cx))
       // + right after the last tab (as ChatGPT has it); the panel's own buttons at the far end.
       .child(h_flex().id("rt-tabs").relative().flex_1().min_w(0).h(30).gap(2).items_center().overflow_x_scroll()
+        .on_size_change((size, cx) => { if (Math.abs((this.rtTabsW ?? 0) - size.width) > 4) { this.rtTabsW = size.width; cx.notify(); } })
         .children(st.tabs.map((t) => tab(t)))
         .child(div().id("rt-new").size(26).flex_none().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
           .hover((h) => h.bg(O.hover)).tooltip("New tab").on_click((_e, cx) => { ask("new"); cx.notify(); }).child(icon("pipeline-board/icons/plus")))
         .when(Boolean(live && st.tabs.some((t) => t.key === live.key)), (el) => el.child(tab(st.tabs.find((t) => t.key === live.key), true))))
       // (Where the width button was: split sideways. The widths are still ⌘⌥1–3.)
       // While a tab is dragged: two drop zones instead, to split it beside or below.
-      .when(!this.rtDrag?.moving, (el) => el
-        .child(btn("rt-split-r", "pipeline-board/icons/split-right", shared(SPLIT) && shared(SPLIT_DIR) === "right" ? "Close the split" : "Split right: another tab beside (or drag a tab here)", () => ask("split", { dir: "right" })))
-        .child(btn("rt-split", "pipeline-board/icons/split", shared(SPLIT) && (shared(SPLIT_DIR) ?? "down") === "down" ? "Close the split" : "Split down: another tab below (or drag a tab here)", () => ask("split", { dir: "down" }))))
+      // The panel's actions in one ⋯ menu (split, copy the chat's ID, open it in the centre): the bar is for tabs.
+      .when(!this.rtDrag?.moving, (el) => el.child(this.rtMenu(act, canWide, ask, icon)))
       .when(Boolean(this.rtDrag?.moving), (el) => el.children([["right", "split-right", "Split right"], ["down", "split", "Split down"]].map(([dir, ic, label]) =>
         h_flex().id(`rt-drop-${dir}`).h(30).px(10).gap(6).flex_none().items_center().rounded(R.md).border(1).border_dashed().border_color(O.fg + "40")
           .hover((h) => h.bg(O.fg + "1f").border_color(O.fg + "80"))
           .on_mouse_up("left", (_e, cx) => { const k = this.rtDrag?.key; this.rtDrag = null; cx.stop_propagation(); if (k) ask("split", { key: k, dir }); cx.notify(); })
           .child(icon(`pipeline-board/icons/${ic}`)).child(div().text_size(T.xs).text_color(O.fg).child(label)))))      // Split: a second tab under the one you're on (⌥-click a tab to put that one there).
       // Split below or beside (the one it's split already: closes it). ⌥-click a tab to show that one there.
-      // A chat's session id, to the clipboard.
-      .when(act?.view.kind === "session" && Boolean(act.view.id), (el) => el.child(copyIdBtn(this, act.view.id, 28)))
-      .when(Boolean(canWide), (el) => el.child(btn("rt-wide", "pipeline-board/icons/expand", "Open in the centre", () => ask("wide"))))
       // A document: just reload, and the address bar if you want to browse from it.
       .when(appWeb, (el) => el.child(btn("rt-doc-reload", "pipeline-board/icons/reload", "Reload", () => run("web.reload", { id: activeWeb() })))
         .child(btn("rt-doc-addr", "pipeline-board/icons/globe", "Show the address bar", () => ask("addr"))));
