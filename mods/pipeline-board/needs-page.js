@@ -133,9 +133,13 @@ export const needsPageMethods = {
       .child(h_flex().flex_none().h(38).px(14).gap(8).items_center().justify_center()
         .child(div().size(7).rounded_full().bg(n ? O.needs : O.passive))
         .child(div().text_size(T.sm).font_medium().text_color(n ? O.needs : O.mutedFg).child(n ? `${n} need${n === 1 ? "s" : ""} you` : "All clear")))
-      .child(n ? v_flex().id("needs-menu-list").w_full().max_h(maxH - 40).px(8).pb(8).gap(6).overflow_y_scrollbar()
-          .when(mine.length + hiveNeeds.length > 0, (el) => el.child(this.needsStrip(t, mine, hiveNeeds)))
-          .children(sess.map((x) => sessionNeedItem(this, x)))
+      // (A scroll area needs a definite height: the list is measured (nmLH) and the area set to it, up to the
+      // drawer's room; with only a max height it never scrolled.)
+      .child(n ? v_flex().id("needs-menu-list").w_full().h(Math.max(40, Math.min(this.nmLH ?? 200, maxH - 40))).overflow_y_scrollbar()
+          .child(v_flex().id("needs-menu-inner").w_full().flex_none().px(8).pb(8).gap(6)
+            .on_size_change((size, cx) => { if (Math.abs((this.nmLH ?? 0) - size.height) > 0.5) { this.nmLH = size.height; cx.notify(); } })
+            .when(mine.length + hiveNeeds.length > 0, (el) => el.child(this.needsStrip(t, mine, hiveNeeds)))
+            .children(sess.map((x) => sessionNeedItem(this, x))))
         : v_flex().w_full().items_center().justify_center().gap(4).p(20)
           .child(div().font_semibold().child("All clear"))
           .child(div().text_size(T.sm).text_color(O.mutedFg).child("Nothing needs you right now.")));
