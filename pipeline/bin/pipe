@@ -517,7 +517,9 @@ def cmd_pr(args):
     print(f"{i}: {url} ({kind} → {base})")
 
 
-def taken_robots(role):
+def taken_robots(role, but=None):
+    """Names held for `role`: only by tickets that still have that bot registered (not released, not
+    parked). A parked or retired ticket gives its names back (20 parked shepherds held every name)."""
     used = set()
     for n in os.listdir(TICKETS) if os.path.isdir(TICKETS) else []:
         if n.endswith(".json"):
@@ -526,7 +528,9 @@ def taken_robots(role):
                     t = json.load(f)
             except (OSError, json.JSONDecodeError):
                 continue
-            if t.get("stage") != "released" and t.get("robots", {}).get(role):
+            if t.get("id") == but or t.get("stage") in RELEASED or t.get("parked"):
+                continue
+            if (t.get("agents") or {}).get(role) and t.get("robots", {}).get(role):
                 used.add(t["robots"][role])
     return used
 
@@ -534,10 +538,11 @@ def taken_robots(role):
 def pick_robot(role, t):
     """A name for the ticket's bot: kept once given, else the first of its job's names that no ticket
     still in flight holds. Names never repeat while in use; out of names means add more (characters/build.py)."""
-    if t.get("robots", {}).get(role):
+    used = taken_robots(role, but=t.get("id"))
+    # Its old name back if nobody took it while it was parked; else a free one.
+    if t.get("robots", {}).get(role) and t["robots"][role] not in used:
         return t["robots"][role]
     pool = ROBOTS.get(role, ROBOTS["builder"])
-    used = taken_robots(role)
     for name in pool:
         if name not in used:
             return name
