@@ -5854,20 +5854,20 @@ export default class PipelineBoard extends View {
         else if (people.some((x) => x[1] === "✗")) left.push("changes requested");
         else if (people.some((x) => x[1] === "⚠")) left.push("re-approval (new commit)");
         else if (!ok) left.push(asked.length ? `waiting on ${asked.length} reviewer${asked.length === 1 ? "" : "s"}` : "needs a reviewer");
-        return v_flex().id(`rv-${c.id}-${p.url}`).gap(4).min_w(0)
-          .child(h_flex().gap(6).items_center().min_w(0).text_size(T.xs)
-            .child(h_flex().id(`rvl-${c.id}-${p.url}`).gap(4).items_center().min_w(0).cursor_pointer().text_color(O.fg).hover((st) => st.text_color(O.working))
-              .on_click((_e, cx) => { cx.stop_propagation(); open(p.url); })
-              .child(svg("mods/pr-review/icons/pr.svg").size(11).flex_none()).child(div().truncate().font_family(MONO).child(prLabel(p.url))))
-            .child(div().flex_1())
-            .when(Boolean(s.isDraft), (el) => el.child(div().flex_none().text_color(O.passive).child("Draft")))
-            .when(s.mergeable === "CONFLICTING", (el) => el.child(div().flex_none().font_semibold().text_color(O.failed).child("Conflict")))
-            .when(Boolean(ck), (el) => el.child(div().id(`rvc-${c.id}-${p.url}`).flex_none().font_semibold().text_color(ck[1]).tooltip(String(ck[2] ?? "CI")).child(`CI ${ck[0]}`))))
-          .when(people.length > 0, (el) => el.child(h_flex().gap(6).flex_wrap().children(people.map(([who, mark, col, what]) =>
-            h_flex().id(`rvp-${c.id}-${p.url}-${who}`).h(20).px(7).gap(4).items_center().rounded_full().border(1).border_color(O.border)
-              .text_size(T.xs).text_color(O.mutedFg).tooltip(`${who} ${what}`)
-              .child(div().font_bold().text_color(col).child(mark)).child(div().child(who))))))
-          .when(!people.length && !s.isDraft, (el) => el.child(div().text_size(T.xs).text_color(O.passive).child("No reviewers yet")));
+        // One line: the PR, counts of each kind of review (names on hover), conflict and CI.
+        const count = (mark, col) => { const n = people.filter((x) => x[1] === mark).length; return n ? div().flex_none().font_semibold().text_color(col).child(`${mark}${n}`) : null; };
+        const names = people.map(([who, , , what]) => `${who} ${what}`).join(" · ") || "No reviewers yet";
+        return h_flex().id(`rv-${c.id}-${p.url}`).gap(8).items_center().min_w(0).text_size(T.xs)
+          .child(h_flex().id(`rvl-${c.id}-${p.url}`).gap(4).items_center().min_w(0).cursor_pointer().text_color(O.mutedFg).hover((st) => st.text_color(O.fg))
+            .on_click((_e, cx) => { cx.stop_propagation(); open(p.url); })
+            .child(svg("mods/pr-review/icons/pr.svg").size(11).flex_none()).child(div().truncate().font_family(MONO).child(prLabel(p.url))))
+          .child(h_flex().id(`rvn-${c.id}-${p.url}`).gap(6).items_center().flex_none().tooltip(names)
+            .children([count("✓", O.ready), count("⚠", O.review), count("✗", O.failed), count("⏳", O.passive)].filter(Boolean))
+            .when(!people.length, (el) => el.child(div().text_color(O.passive).child("no reviewers"))))
+          .child(div().flex_1())
+          .when(Boolean(s.isDraft), (el) => el.child(div().flex_none().text_color(O.passive).child("Draft")))
+          .when(s.mergeable === "CONFLICTING", (el) => el.child(div().flex_none().font_semibold().text_color(O.failed).child("Conflict")))
+          .when(Boolean(ck), (el) => el.child(div().id(`rvc-${c.id}-${p.url}`).flex_none().font_semibold().text_color(ck[1]).tooltip(String(ck[2] ?? "CI")).child(`CI ${ck[0]}`)));
       };
       const blocks = list.map(block);
       const summary = c.raw?.parked && !left.length ? "Approved: the shepherd merges it" : left.length ? left[0][0].toUpperCase() + left[0].slice(1) : "Approved · ready to merge";
