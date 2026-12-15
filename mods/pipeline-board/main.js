@@ -5558,7 +5558,20 @@ export default class PipelineBoard extends View {
           if (!cs.length) return [];
           return [...step(ph, label, cs), ...(ph === "releasing" ? cs.map((c) => this.card(t, c)) : this.byService(t, cs, ph))];
         })
-      : key === "ready" || key === "preparing" || key === "ship" ? this.byService(t, ordered, key) : grouped();
+      : key === "ready" || key === "preparing" || key === "ship" ? this.byService(t, ordered, key)
+      : key === "shipped" ? (() => {
+          // Newest first; the last 7 days (at least 5), the rest behind "Show older".
+          const when = (c) => new Date([...(c.raw?.history ?? [])].reverse().find((h) => h.stage === "released" || h.stage === "in-app-release")?.at ?? c.since ?? 0).getTime();
+          const all = [...ordered].sort((a, b) => when(b) - when(a));
+          const recent = all.filter((c, i) => i < 5 || Date.now() - when(c) < 7 * 864e5);
+          const shown = this.shippedAll ? all : recent;
+          const more = all.length - recent.length;
+          return [...shown.map((c) => this.card(t, c)),
+            ...(more > 0 ? [h_flex().id("shipped-more").flex_none().justify_center().py(4)
+              .child(ui.button("shipped-more-btn", this.shippedAll ? "Show fewer" : `Show ${more} older`, { variant: "ghost", size: "xs",
+                onClick: (cx) => { this.shippedAll = !this.shippedAll; cx.notify(); } }))] : [])];
+        })()
+      : grouped();
     // A list runs the board's full height (as Linear's do), however few cards it holds; past that its cards scroll.
     // Lanes in black on the board's grey, no edge or shadow; its cards a grey lighter than both.
     return v_flex().w(COLUMN_W + 16).flex_none().min_h(0).rounded(R.lg).bg(O.page)
@@ -5620,7 +5633,30 @@ export default class PipelineBoard extends View {
     if (stale.length) this.loadPrs([...new Set(stale)].slice(0, 24), this.renderCx);
   }
 
+  // A shipped ticket, small: the rainbow check, its ID and title; under it when it went out and in what
+  // (service and version). A monitor still watching it shows amber, one that raised an alert red.
+  shippedCard(c) {
+    const out = [...(c.raw?.history ?? [])].reverse().find((h) => h.stage === "released" || h.stage === "in-app-release")?.at ?? c.since;
+    const health = c.stage === "escalated" ? [O.failed, "An alert fired after release"] : c.stage === "monitoring" ? [O.review, "Being watched after release"] : null;
+    const what = [c.service, c.raw?.version ? `v${String(c.raw.version).replace(/^v/, "")}` : null].filter(Boolean).join(" ");
+    this.kbPush(c, "shipped");
+    return v_flex().id(`card-${c.id}`).flex_none().px(12).py(8).gap(3).rounded(R.md).bg(isLight() ? NEUTRAL[900] : O.cardHover)
+      .border(1).border_color(O.cardEdge).cursor_pointer().hover((s) => s.bg(isLight() ? O.cardHover : NEUTRAL[800]))
+      .on_hover((h) => { if (h) prefetchIssue(c.id); })
+      .on_click(() => this.openTicket(c))
+      .child(h_flex().gap(8).items_center().min_w(0)
+        .child(statusPie("shipped", 12))
+        .child(div().flex_none().text_size(T.xs).text_color(O.mutedFg).child(c.id))
+        .child(div().min_w(0).truncate().text_size(T.sm).text_color(O.fg + "cc").child(c.title))
+        .child(div().flex_1())
+        .when(Boolean(health), (el) => el.child(div().id(`shh-${c.id}`).size(7).flex_none().rounded_full().bg(health[0]).tooltip(health[1]))))
+      .child(h_flex().gap(6).items_center().min_w(0).pl(20).text_size(T.xs).text_color(O.passive)
+        .child(div().flex_none().child(out ? `Shipped ${ago(out)} ago` : "Shipped"))
+        .when(Boolean(what), (el) => el.child(div().min_w(0).truncate().font_family(MONO).child(`· ${what}`))));
+  }
+
   card(t, c) {
+    if (this.colOf(c) === "shipped") return this.shippedCard(c);
     const color = statusColor(c);
     const working = c.tracked && color === O.working && Boolean(c.agent);
     const hover = this.cardHover === c.id;
