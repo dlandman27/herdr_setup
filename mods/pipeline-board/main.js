@@ -6110,7 +6110,8 @@ export default class PipelineBoard extends View {
       }
       const svc = service === "Unknown service" ? "unknown" : service;
       const resume = cards.some((c) => c.phase !== "ready");
-      run("tab.new", { name: `Release ${svc}`, folder: home(), argv: BOT_SH, task: `/release-lead ${svc} ${cards.map((c) => c.id).join(" ")}${resume ? " resume" : ""}` });
+      // (In the work folder Claude Code already trusts: started in home it stopped on "Do you trust this folder?".)
+      run("tab.new", { name: `Release ${svc}`, folder: WORK, argv: BOT_SH, task: `/release-lead ${svc} ${cards.map((c) => c.id).join(" ")}${resume ? " resume" : ""}` });
       this.releasing.delete(service);
       cx.notify();
     });
