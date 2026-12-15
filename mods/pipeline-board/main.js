@@ -3884,11 +3884,14 @@ export default class PipelineBoard extends View {
       .child(this.listView(t, list, phases)));
     return this.backdrop(v_flex().flex_1().min_h(0).w_full()
       .when(Boolean(head), (el) => el.child(head))
-      // (Scrollable both ways, not just sideways: a sideways-only area turns the wheel's up/down into
-      // left/right. The lists fit the height, so up/down does nothing here; each list scrolls itself.)
-      .child(h_flex().id("columns").flex_1().min_h(0).w_full().items_start().gap(6).px(20).pt(16).pb(16).overflow_scroll()
-        .on_size_change((size, cx) => { if (Math.abs((this.rowH ?? 0) - size.height) > 0.5) { this.rowH = size.height; cx.notify(); } })
-        .children(COLUMNS.map((col) => this.column(t, col, COLUMN_LABEL[col], this.sorted(list.filter((c) => this.colOf(c) === col)))))));
+      // The lists side by side, panned sideways by the board itself (a script can't move a scroll area): the
+      // trackpad's left/right, or grab the page and drag (like a canvas). Up/down stays with each list.
+      .child(this.panArea(div().id("columns").flex_1().min_h(0).w_full().relative().overflow_hidden()
+        .on_size_change((size, cx) => {
+          const ch = Math.abs((this.rowH ?? 0) - size.height) > 0.5 || Math.abs((this.colsW ?? 0) - size.width) > 0.5;
+          this.rowH = size.height; this.colsW = size.width; if (ch) cx.notify(); }),
+        h_flex().id("columns-in").absolute().top(0).bottom(0).left(-(this.panX ?? 0)).items_start().gap(6).px(20).pt(16).pb(16)
+          .children(COLUMNS.map((col) => this.column(t, col, COLUMN_LABEL[col], this.sorted(list.filter((c) => this.colOf(c) === col))))))));
   }
 
   // Board as a list, Linear style: a group per stage (its dot, name and count; click to fold it), each
@@ -5742,6 +5745,33 @@ export default class PipelineBoard extends View {
   }
 
 
+  // Pan the board sideways: how far it can go, then the area's handlers (wheel left/right; press and drag).
+  // A drag past a few pixels is a pan, so the card under the press doesn't open (openTicket checks panAt).
+  panArea(outer, inner) {
+    const contentW = COLUMNS.length * (COLUMN_W + 16) + 6 * (COLUMNS.length - 1) + 40;
+    const maxX = Math.max(0, contentW - (this.colsW ?? 0));
+    if ((this.panX ?? 0) > maxX) this.panX = maxX;
+    const to = (x, cx) => { const nx = Math.max(0, Math.min(maxX, x)); if (nx !== (this.panX ?? 0)) { this.panX = nx; cx.notify(); } };
+    const panning = Boolean(this.pan?.moved);
+    return outer.when(panning, (el) => el.cursor_grabbing())
+      .on_scroll_wheel((e, cx) => {
+        const dx = Math.abs(e.delta.x) > Math.abs(e.delta.y) ? e.delta.x : e.modifiers?.shift ? e.delta.y : 0;
+        if (dx) to((this.panX ?? 0) - dx, cx);
+      })
+      .on_mouse_down("left", (e) => { this.pan = { x0: e.position.x, p0: this.panX ?? 0, moved: false }; })
+      .on_mouse_move((e, cx) => {
+        if (!this.pan) return;
+        const d = e.position.x - this.pan.x0;
+        if (!this.pan.moved && Math.abs(d) < 5) return;
+        if (!this.pan.moved) { this.pan.moved = true; cx.notify(); }
+        this.panAt = Date.now(); // (the card under the press gets its click before this area's mouse-up)
+        to(this.pan.p0 - d, cx);
+      })
+      .on_mouse_up("left", (_e, cx) => { if (this.pan?.moved) { this.panAt = Date.now(); cx.notify(); } this.pan = null; })
+      .on_hover((on, cx) => { if (!on && this.pan) { if (this.pan.moved) this.panAt = Date.now(); this.pan = null; cx.notify(); } })
+      .child(inner);
+  }
+
   column(t, key, label, list) {
     const color = COLUMN_COLOR[key] ?? O.passive;
     const ordered = this.sortBy === "milestone" ? list : this.sortBy === "priority" ? this.byPriority(list)
@@ -6329,6 +6359,8 @@ export default class PipelineBoard extends View {
   // Opens on just the ticket; the ticket's Actions reopen it (same key, same place) with the session
   // and changes panes added or removed.
   openTicket(c, { session = false, diff: showDiff = false } = {}) {
+    if (Date.now() - (this.panAt ?? 0) < 300) return; // the end of a drag across the board, not a click
+
     remember({ key: `ticket:${c.id}`, kind: "ticket", title: c.title ? `${c.id} · ${c.title}` : c.id, icon: "pipeline-board/icons/ticket", open: { ticket: c.id } });
     const t = c.raw;
     const rules = this.repos[t?.repo] ?? {};
