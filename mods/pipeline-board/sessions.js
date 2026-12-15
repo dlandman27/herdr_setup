@@ -1041,6 +1041,18 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
     if (m.kind === "command") return h_flex().id(`tm-${i}`).w_full().justify_end()
       .child(div().id(`tmc-${i}`).px(10).py(5).rounded_full().bg(isLight() ? O.cardHover : NEUTRAL[800]).border(1).border_color(O.cardEdge)
         .font_family(MONO).text_size(T.sm).text_color(O.fg).tooltip(when(m.at) ? `You · ${when(m.at)}` : "You").child(m.text));
+    // A "!" shell command: a terminal line ($ and the command, mono, on the right like your messages);
+    // what it printed in a dark mono box under it.
+    if (m.kind === "shell") return h_flex().id(`tm-${i}`).w_full().justify_end()
+      .child(h_flex().id(`tms-${i}`).max_w(640).min_w(0).px(10).py(6).gap(8).items_start().rounded(R.md).bg(O.page).border(1).border_color(O.border)
+        .tooltip(when(m.at) ? `You ran · ${when(m.at)}` : "You ran")
+        .child(div().flex_none().font_family(MONO).text_size(T.sm).font_bold().text_color(O.ready).child("$"))
+        .child(div().min_w(0).font_family(MONO).text_size(T.sm).text_color(O.fg).child(m.text)));
+    if (m.kind === "shellout") {
+      const o = clip(m.text, key);
+      return v_flex().id(`tm-${i}`).w_full().min_w(0).max_w(760).self_end().px(12).py(8).rounded(R.md).bg(O.page).border(1).border_color(O.border)
+        .child(div().font_family(MONO).text_size(T.xs).line_height(1.5).text_color(O.mutedFg).child(o.text)).when(o.more, (el) => el.child(moreBtn(key)));
+    }
     if (m.kind === "output") {
       const o = clip(m.text, key);
       return v_flex().id(`tm-${i}`).w_full().min_w(0).max_w(760).px(12).py(8).rounded(R.md).bg(NEUTRAL[900]).border(1).border_color(O.border)

@@ -555,6 +555,15 @@ def command_entry(t):
         cargs = re.search(r"<command-args>(.*?)</command-args>", t, re.S)
         if not name: return ("skip", None)
         return ("command", (name.group(1).strip() + " " + (cargs.group(1).strip() if cargs else "")).strip())
+    # A "!" shell command and what it printed (Claude Code's shell mode).
+    if t.startswith("<bash-input>"):
+        m = re.search(r"<bash-input>(.*?)</bash-input>", t, re.S)
+        return ("shell", m.group(1).strip()) if m else ("skip", None)
+    if t.startswith("<bash-stdout>") or t.startswith("<bash-stderr>"):
+        out = "".join(re.findall(r"<bash-stdout>(.*?)</bash-stdout>", t, re.S)).strip()
+        err = "".join(re.findall(r"<bash-stderr>(.*?)</bash-stderr>", t, re.S)).strip()
+        body = ANSI.sub("", out + (("\n" if out and err else "") + err if err else "")).strip()
+        return ("shellout", body or "(no output)")
     if t.startswith("<local-command-stdout>") or t.startswith("<local-command-stderr>"):
         body = re.sub(r"</?local-command-std(out|err)>", "", t)
         body = ANSI.sub("", body).strip()
@@ -652,10 +661,10 @@ def cmd_transcript(args):
                 hide_out = cmd[1] in queued
                 if hide_out: queued.remove(cmd[1])
             if cmd[0] != "skip" and not (hide_out and cmd[0] in ("command", "output")):
-                msgs.append({"role": "user" if cmd[0] == "command" else "assistant", "kind": cmd[0], "text": cmd[1][:6000],
+                msgs.append({"role": "user" if cmd[0] in ("command", "shell") else "assistant", "kind": cmd[0], "text": cmd[1][:6000],
                              "at": (d.get("timestamp") or "")[:19] + "Z"})
             continue
-        if (not t.strip() and not any(isinstance(b, dict) and b.get("type") == "image" for b in (m.get("content") if isinstance(m.get("content"), list) else []))) or t.startswith("<local-command") or t.startswith("<command-") or t.startswith("<system-reminder>"): continue
+        if (not t.strip() and not any(isinstance(b, dict) and b.get("type") == "image" for b in (m.get("content") if isinstance(m.get("content"), list) else []))) or t.startswith("<local-command") or t.startswith("<command-") or t.startswith("<bash-") or t.startswith("<system-reminder>"): continue
         imgs = message_images(sid, d.get("timestamp") or "", m.get("content")) if isinstance(m.get("content"), list) else []
         msgs.append({"role": d["type"], "text": t[:6000], "at": (d.get("timestamp") or "")[:19] + "Z", **({"images": imgs} if imgs else {})})
     info = session_info(path)
