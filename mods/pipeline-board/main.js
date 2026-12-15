@@ -5641,7 +5641,10 @@ export default class PipelineBoard extends View {
 
     // Linear's card: the ID on top, the title, then a row of small outlined chips (milestone, what it
     // unblocks, its place in the pull queue, paused, its PRs), then what's happening now.
-    const top = h_flex().gap(6).items_center().min_w(0).h(18).text_size(T.sm).text_color(O.mutedFg).child(div().flex_none().child(c.id));
+    // The ID, and what it touches (its service / repo) at the right.
+    const top = h_flex().gap(6).items_center().min_w(0).h(18).text_size(T.sm).text_color(O.mutedFg).child(div().flex_none().child(c.id))
+      .child(div().flex_1())
+      .when(Boolean(c.service), (el) => el.child(div().min_w(0).truncate().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(c.service)));
     const chip = (id, kids, tip = null) => h_flex().id(id).flex_none().h(22).px(8).gap(5).items_center().rounded_full()
       .border(1).border_color(O.border).font_family(SANS).text_size(T.xs).text_color(O.mutedFg)
       .when(Boolean(tip), (el) => el.tooltip(tip)).children(kids);
@@ -5767,11 +5770,11 @@ export default class PipelineBoard extends View {
     }
 
     // The service and a Linear mismatch, quietly at the end.
-    const foot = (c.service || linearOff) ? h_flex().gap(6).items_center().min_w(0).h(18)
+    const foot = linearOff ? h_flex().gap(6).items_center().min_w(0).h(18)
       .child(div().flex_1())
       .when(Boolean(linearOff), (el) => el.child(div().id(`lin-${c.id}`).flex_none().text_size(T.xs).text_color(O.validating)
         .tooltip("Linear's status doesn't match this column").child(`Linear: ${linearOff}`)))
-      .when(Boolean(c.service) && !linearOff, (el) => el.child(div().min_w(0).truncate().font_family(MONO).text_size(T.xs).text_color(O.passive).child(c.service))) : null;
+      : null;
 
     // On hover, top right: Pause/Resume and Chat.
     const tool = (id, label, tip, onClick, on) => h_flex().id(id).flex_none().h(22).px(7).gap(4).items_center().rounded(R.sm)
