@@ -5686,8 +5686,8 @@ export default class PipelineBoard extends View {
       .child(div().flex_1())
       // Blocked: a lock in a small amber disc; hovering it lists what it waits on and where each one is.
       .when(todoBy.length > 0, (el) => el.child(HoverCard.new(`tblk-${c.id}`).anchor("top_right").open_delay(200).close_delay(200)
-        .trigger(div().id(`tblk-t-${c.id}`).size(22).flex_none().rounded_full().bg(O.review + "26").border(1).border_color(O.review + "66")
-          .flex().items_center().justify_center().child(svg("mods/pipeline-board/icons/lock.svg").size(11).text_color(O.review))
+        .trigger(div().id(`tblk-t-${c.id}`).size(22).flex_none().rounded_full().bg(O.failed + "26").border(1).border_color(O.failed + "66")
+          .flex().items_center().justify_center().child(svg("mods/pipeline-board/icons/lock.svg").size(11).text_color(O.failed))
           // (Eases in like the bot card: a beat after the pointer arrives, faded and 6px high, then in place.)
           .on_hover((h, cx) => {
             this.botUp ??= {};
