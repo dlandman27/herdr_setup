@@ -4702,81 +4702,93 @@ export default class PipelineBoard extends View {
       : c.phase === "preparing" ? ((c.prs ?? []).some((p) => p.base === "master" || (p.base === "main" && p.url.includes("infra-application"))) ? "pr" : "preparing") : "ready";
     const groups = new Map();
     for (const c of mine) { const k = c.service ?? "Unknown service"; groups.set(k, [...(groups.get(k) ?? []), c]); }
+    // The release's steps: the captain's (pipe release-step), else worked out from its stage, so every release
+    // reads the same way.
+    const stepsOf = (cs) => {
+      const set = cs.find((c) => releaseNow(c.raw?.release_steps))?.raw?.release_steps;
+      if (set) return set;
+      const c = cs.reduce((a, b) => (STEPS.findIndex(([k]) => k === stepOf(b)) > STEPS.findIndex(([k]) => k === stepOf(a)) ? b : a));
+      const at = c.stage === "escalated" ? [7, "failed"] : c.stage === "monitoring" ? [7, "active"] : c.stage === "shipping" ? [6, "active"]
+        : c.stage === "ready-to-ship" ? [2, "you"] : stepOf(c) === "pr" ? [4, "active"] : c.phase === "preparing" ? [1, "active"] : [0, "active"];
+      return Object.fromEntries(RELEASE_STEPS.map((_, i) => [String(i), { state: i < at[0] ? "done" : i === at[0] ? at[1] : "pending" }]));
+    };
     const block = ([svc, cs]) => {
-      const idx = Math.max(...cs.map((c) => STEPS.findIndex(([k]) => k === stepOf(c))));
+      const steps = stepsOf(cs), now = releaseNow(steps);
       const lead = cs.find((c) => c.raw?.agents?.release) ?? cs[0];
       const capAddr = lead.raw?.agents?.release;
       const capUp = capAddr && lead.live?.has(capAddr);
       const capName = lead.raw?.robots?.release ?? "Captain";
       const ag = capUp ? agents().find((a) => a.address === capAddr) : null;
       const doing = String(ag?.title ?? "").replace(/^[^A-Za-z0-9]+/, "").trim();
-      const prodPr = cs.flatMap((c) => c.prs ?? []).find((p) => p.base === "master" || (p.base === "main" && p.url.includes("infra-application")));
-      const ck = prodPr ? this.prCheck(prodPr.url) : null;
+      const version = [...new Set(cs.map((c) => c.raw?.version).filter(Boolean))][0];
       const shipper = cs.find((c) => c.stage === "ready-to-ship");
-      const notes = cs.flatMap((c) => (c.raw?.history ?? []).filter((h) => h.note).map((h) => ({ ...h, id: c.id }))).sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 3);
-      const escalated = cs.some((c) => c.stage === "escalated");
-      return ui.card(`lr-${svc}`).p(16).gap(12)
-        .child(h_flex().gap(10).items_center()
-          .child(svg("mods/pr-review/icons/service.svg").size(14).flex_none().text_color(O.mutedFg))
-          .child(div().flex_1().min_w(0).truncate().font_family(MONO).text_size(T.md).font_semibold().child(svc))
-          .children([...new Set(cs.map((c) => c.raw?.version).filter(Boolean))].map((v) => ui.badge(`v${String(v).replace(/^v/, "")}`, "outline")))
-          .when(escalated, (el) => el.child(ui.badge("Alert", "needs"))))
-        // The captain's named steps (when it has set them): each with its state, link and when; the one waiting
-        // on Dylan lit amber. Else the step track inferred from the stages.
-        .when(Boolean(releaseNow(lead.raw?.release_steps)), (el) => el.child(v_flex().gap(2).children(RELEASE_STEPS.map((name, i) => {
-          const s = lead.raw.release_steps[String(i)] ?? { state: "pending" };
-          const [col, mark] = STEP_LOOK[s.state] ?? STEP_LOOK.pending;
-          const cur = releaseNow(lead.raw.release_steps)?.i === i;
-          return h_flex().id(`lrstep-${svc}-${i}`).h(28).px(8).gap(10).items_center().rounded(R.sm)
-            .when(s.state === "you", (e2) => e2.bg(O.needs + "1a").border(1).border_color(O.needs + "55"))
-            .when(cur && s.state !== "you", (e2) => e2.bg(O.fg + "0a"))
-            .child(div().size(18).flex_none().rounded_full().border(1).border_color(col).when(s.state !== "pending", (e3) => e3.bg(col + "26"))
-              .flex().items_center().justify_center().text_size(10).font_bold().text_color(col).child(mark))
-            .child(div().w(110).flex_none().text_size(T.sm).font_medium().text_color(s.state === "pending" ? O.passive : O.fg).child(`${i}. ${name}`))
-            .child(div().flex_1().min_w(0).truncate().text_size(T.xs).text_color(s.state === "you" ? O.needs : O.mutedFg)
-              .child(s.state === "you" ? `Waiting on you${s.note ? `: ${s.note}` : ""}` : s.note ?? ""))
-            .when(Boolean(s.url), (e2) => e2.child(div().id(`lrstep-u-${svc}-${i}`).flex_none().text_size(T.xs).text_color(O.working).cursor_pointer()
-              .hover((st) => st.text_color(O.fg)).on_click((_e, cx) => { cx.stop_propagation();
-                if (/\/pull\/\d+/.test(s.url)) this.openPrHere(lead, { url: s.url }); else open(s.url); })
-              .child(/\/pull\/(\d+)/.test(s.url) ? `#${s.url.match(/\/pull\/(\d+)/)[1]}` : "Open")))
-            .when(s.state !== "pending" && Boolean(s.at), (e2) => e2.child(div().w(34).flex_none().text_right().font_family(MONO).text_size(T.xs).text_color(O.passive).child(ago(s.at))));
-        }))))
-        .when(!releaseNow(lead.raw?.release_steps), (el) => el.child(h_flex().gap(4).items_center().children(STEPS.flatMap(([k, l], i) => [
-          ...(i ? [div().flex_1().h(2).rounded_full().bg(i <= idx ? O.ready + "aa" : O.border)] : []),
-          h_flex().id(`lrs-${svc}-${k}`).flex_none().gap(5).items_center()
-            .child(div().size(8).rounded_full().bg(i < idx ? O.ready : i === idx ? (escalated ? O.failed : O.working) : O.border))
-            .child(div().text_size(T.xs).font_medium().text_color(i === idx ? O.fg : i < idx ? O.mutedFg : O.passive).child(l)),
-        ]))))
-        // The captain: its face, what it's doing, Chat; or none running.
-        .child(h_flex().gap(10).items_center().px(10).py(8).rounded(R.md).bg(O.fg + "08")
-          .child(capUp ? blob(capName, blobStatus({ running: true, waiting: false, stage: lead.stage }), 22)
-            : div().size(22).rounded_full().bg(O.failed + "33").border(1).border_color(O.failed + "99"))
-          .child(v_flex().flex_1().min_w(0)
-            .child(div().text_size(T.sm).font_medium().text_color(O.fg).child(capUp ? capName : "No captain running"))
-            .child(div().truncate().text_size(T.xs).text_color(O.mutedFg).child(capUp ? (doing || lead.label) : "Start the release to hand it to a captain")))
-          .when(Boolean(capUp), (el) => el.child(ui.button(`lr-chat-${svc}`, "Chat", { variant: "secondary", size: "xs",
-            onClick: () => this.popChat({ addr: capAddr, role: "release", who: capName, robot: capName, ticket: lead.id, project: name }) })))
-          .when(!capUp, (el) => el.child(ui.button(`lr-start-${svc}`, "Start release", { variant: "default", size: "xs", onClick: (cx) => { this.pipeError = null; this.release(svc, cs, cx); } }))))
-        // The release PR, and your button when it's your turn.
-        .when(Boolean(prodPr) || Boolean(shipper), (el) => el.child(h_flex().gap(8).items_center()
-          .when(Boolean(prodPr), (e2) => e2.child(h_flex().id(`lr-pr-${svc}`).gap(6).items_center().cursor_pointer().text_size(T.sm).text_color(O.mutedFg).hover((st) => st.text_color(O.fg))
-            .on_click((_e, cx) => { cx.stop_propagation(); this.openPrHere(lead, prodPr); })
-            .child(svg("mods/pr-review/icons/pr.svg").size(12)).child(div().font_family(MONO).child(prLabel(prodPr.url)))
-            .when(Boolean(ck), (e3) => e3.child(div().font_semibold().text_color(ck[1]).child(`CI ${ck[0]}`)))))
-          .child(div().flex_1())
-          .when(Boolean(shipper), (e2) => e2.child(this.button(null, `lr-ship-${svc}`, Date.now() < (this.armed?.[shipper.id] ?? 0) ? "Click again to release" : "Release",
-            (cx) => this.ship(shipper, cx), null, Date.now() < (this.armed?.[shipper.id] ?? 0) ? "danger" : "primary")))))
-        // What's in it.
-        .child(v_flex().gap(2).children(cs.map((c) => h_flex().id(`lr-t-${svc}-${c.id}`).gap(10).items_center().h(30).px(6).rounded(R.sm).cursor_pointer().hover((h) => h.bg(O.hover))
-          .on_click(() => this.openTicket(c))
-          .child(statusPie(c.phase, 12))
-          .child(div().w(80).flex_none().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(c.id))
-          .child(div().flex_1().min_w(0).truncate().text_size(T.sm).child(c.title))
-          .child(div().flex_none().text_size(T.xs).text_color(O.passive).child(c.label)))))
-        // The latest notes from its history.
-        .when(notes.length > 0, (el) => el.child(v_flex().gap(4).children(notes.map((h, i) => h_flex().id(`lr-n-${svc}-${i}`).gap(8).items_start()
-          .child(div().w(54).flex_none().font_family(MONO).text_size(T.xs).text_color(O.passive).child(ago(h.at)))
-          .child(div().flex_1().min_w(0).text_size(T.xs).line_height(1.45).text_color(O.mutedFg).child(`${h.id}: ${h.note}`))))));
+      const armedNow = shipper && Date.now() < (this.armed?.[shipper.id] ?? 0);
+      const notes = cs.flatMap((c) => (c.raw?.history ?? []).filter((h) => h.note).map((h) => ({ ...h, id: c.id }))).sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 5);
+      const cur = now ? steps[String(now.i)] ?? {} : {};
+      // One status for the whole release.
+      const [pill, pillCol] = now?.state === "you" ? ["Waiting on you", O.needs] : now?.state === "failed" ? ["Needs attention", O.failed]
+        : now?.i === 7 ? [`Watching${cur.note ? ` · ${cur.note}` : ""}`, O.working] : now?.i === 8 ? ["Shipped", O.ready]
+        : now?.i === 0 && !capUp ? ["Ready to start", O.mutedFg] : ["Going out", O.working];
+      const openUrl = (u) => (/\/pull\/\d+/.test(u) ? this.openPrHere(lead, { url: u }) : open(u));
+      const urlLabel = (u) => (/\/pull\/(\d+)/.test(u) ? `${u.match(/github\.com\/[^/]+\/([^/]+)/)?.[1] ?? "PR"} #${u.match(/\/pull\/(\d+)/)[1]}` : "Open");
+      const section = (title, body) => v_flex().flex_1().min_w(0).gap(8).child(div().text_size(T.xs).font_semibold().text_color(O.mutedFg).child(title)).child(body);
+      return v_flex().id(`lr-${svc}`).w_full().gap(18).p(20).rounded(R.lg).bg(O.page).border(1).border_color(O.cardEdge)
+        // 1. Header: the service and version, what's in it; the status; the captain.
+        .child(h_flex().gap(12).items_center()
+          .child(v_flex().flex_1().min_w(0).gap(2)
+            .child(h_flex().gap(8).items_end()
+              .child(div().truncate().text_size(T.xl).font_semibold().text_color(O.fg).child(svc))
+              .when(Boolean(version), (el) => el.child(div().pb(2).font_family(MONO).text_size(T.sm).text_color(O.mutedFg).child(`v${String(version).replace(/^v/, "")}`))))
+            .child(div().text_size(T.sm).text_color(O.mutedFg).child(`${cs.length} ticket${cs.length === 1 ? "" : "s"}${cs[0]?.project ? ` · ${cs[0].project}` : ""}`)))
+          .child(h_flex().flex_none().h(26).px(10).gap(6).items_center().rounded_full().bg(pillCol + "1f")
+            .child(div().size(7).rounded_full().bg(pillCol)).child(div().text_size(T.sm).font_medium().text_color(pillCol).child(pill)))
+          .child(div().id(`lr-cap-${svc}`).size(32).flex_none().rounded_full().border(1).border_color(capUp ? O.cardEdge : O.failed + "99").bg(capUp ? O.fg + "14" : O.failed + "26")
+            .flex().items_center().justify_center().tooltip(capUp ? `${capName}, the release captain${doing ? `: ${doing}` : ""}` : "No captain running")
+            .when(capUp, (el) => el.child(blob(capName, blobStatus({ running: true, waiting: false, stage: lead.stage }), 22)))))
+        // 2. The steps: dots on a line (hover one for its state, link and time); the current one named under it.
+        .child(v_flex().gap(8)
+          .child(h_flex().items_center().children(RELEASE_STEPS.flatMap((name, i) => {
+            const s = steps[String(i)] ?? { state: "pending" };
+            const [col] = STEP_LOOK[s.state] ?? STEP_LOOK.pending;
+            const isNow = now?.i === i;
+            const tip = `${i}. ${name}: ${s.state === "you" ? "waiting on you" : s.state}${s.note ? ` · ${s.note}` : ""}${s.at ? ` · ${ago(s.at)} ago` : ""}`;
+            return [...(i ? [div().flex_1().h(2).bg(s.state === "pending" ? O.border : O.ready + "88")] : []),
+              div().id(`lrd-${svc}-${i}`).size(isNow ? 14 : 10).flex_none().rounded_full().tooltip(tip)
+                .when(s.state === "pending", (el) => el.border(1).border_color(O.border))
+                .when(s.state !== "pending", (el) => el.bg(col))
+                .when(isNow, (el) => el.border(2).border_color(col + "66"))];
+          })))
+          .when(Boolean(now), (el) => el.child(h_flex().gap(8).items_center()
+            .child(div().text_size(T.sm).font_semibold().text_color(O.fg).child(`Step ${now.i} of 8 · ${now.name}`))
+            .when(Boolean(cur.note) && now.state !== "you", (e2) => e2.child(div().min_w(0).truncate().text_size(T.sm).text_color(O.mutedFg).child(cur.note)))
+            .child(div().flex_1())
+            .when(Boolean(cur.at), (e2) => e2.child(div().text_size(T.xs).text_color(O.passive).child(`${ago(cur.at)} ago`))))))
+        // 3. What needs you, only when something does: the step, why, and the buttons for it.
+        .when(now?.state === "you" || now?.state === "failed" || Boolean(shipper), (el) => {
+          const col = now?.state === "failed" ? O.failed : O.needs;
+          return el.child(h_flex().gap(14).items_center().p(14).rounded(R.md).bg(col + "14").border(1).border_color(col + "55")
+            .child(v_flex().flex_1().min_w(0).gap(2)
+              .child(div().text_size(T.base).font_semibold().text_color(O.fg).child(now?.state === "failed" ? `${now.name} failed` : shipper ? "Ready to release: your OK" : `Your turn: ${now.name}`))
+              .when(Boolean(cur.note), (e2) => e2.child(div().text_size(T.sm).line_height(1.4).text_color(O.fg + "cc").child(cur.note))))
+            .when(Boolean(cur.url), (e2) => e2.child(ui.button(`lr-open-${svc}`, urlLabel(cur.url), { variant: "secondary", size: "sm", onClick: () => openUrl(cur.url) })))
+            .when(Boolean(shipper), (e2) => e2.child(this.button(null, `lr-ship-${svc}`, armedNow ? "Click again to release" : "Release", (cx) => this.ship(shipper, cx), null, armedNow ? "danger" : "primary"))));
+        })
+        // 4. In this release, and its activity (the captain's notes), side by side.
+        .child(h_flex().gap(24).items_start()
+          .child(section("IN THIS RELEASE", v_flex().gap(2).children(cs.map((c) => h_flex().id(`lr-t-${svc}-${c.id}`).gap(8).items_center().h(28).px(6).rounded(R.sm)
+            .cursor_pointer().hover((h) => h.bg(O.hover)).on_click(() => this.openTicket(c))
+            .child(statusPie(c.phase, 12))
+            .child(div().flex_none().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(c.id))
+            .child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(O.fg + "cc").child(c.title))))))
+          .child(section("ACTIVITY", v_flex().gap(6)
+            .children(notes.map((h, i) => h_flex().id(`lr-n-${svc}-${i}`).gap(8).items_start()
+              .child(div().w(34).flex_none().font_family(MONO).text_size(T.xs).text_color(O.passive).child(ago(h.at)))
+              .child(div().flex_1().min_w(0).text_size(T.xs).line_height(1.45).text_color(O.mutedFg).child(h.note))))
+            .when(!notes.length, (e2) => e2.child(div().text_size(T.xs).text_color(O.passive).child("Nothing yet")))
+            .child(h_flex().pt(4).gap(6)
+              .when(Boolean(capUp), (e2) => e2.child(ui.button(`lr-chat-${svc}`, `Chat with ${capName}`, { variant: "ghost", size: "xs",
+                onClick: () => this.popChat({ addr: capAddr, role: "release", who: capName, robot: capName, ticket: lead.id, project: lead.project }) })))
+              .when(!capUp, (e2) => e2.child(ui.button(`lr-start-${svc}`, "Start release", { variant: "default", size: "xs", onClick: (cx) => { this.pipeError = null; this.release(svc, cs, cx); } })))))));
     };
     if (only != null) return v_flex().gap(12).children([...groups].map(block));
     return v_flex().gap(12)
@@ -4836,8 +4848,8 @@ export default class PipelineBoard extends View {
     const one = sel ? this.liveReleases(null, cards, sel) : null;
     const body = one ?? this.liveReleases(null, cards);
     return v_flex().flex_1().min_h(0).px(12).pt(4).pb(12)
-      .child(v_flex().id("rel-page").flex_1().min_h(0).p(20).gap(12).items_center().rounded(R.box).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_y_scrollbar()
-        .child(v_flex().w_full().max_w(900).gap(12).child(body ?? ui.emptyState("rel-none", "Nothing going out", "Releases show here once a ticket is ready for prod."))));
+      .child(v_flex().id("rel-page").flex_1().min_h(0).p(24).gap(16).items_center().rounded(R.box).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_y_scrollbar()
+        .child(v_flex().w_full().max_w(860).gap(16).child(body ?? ui.emptyState("rel-none", "Nothing going out", "Releases show here once a ticket is ready for prod."))));
   }
 
   releasesPane(name, plan, cards) {
