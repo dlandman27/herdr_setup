@@ -3799,7 +3799,8 @@ export default class PipelineBoard extends View {
         .child(div().text_size(T.sm).line_height(1.5).text_color(O.mutedFg).child(about)))
       .child(div().flex_1().min_w(0).child(body));
     // A full-size panel, like the chats (no title header: the nav says where you are).
-    return v_flex().flex_1().min_h(0).px(narrow ? 12 : 20).pt(8).pb(16)
+    // (The same frame as every other page: backdrop()'s 12px sides, 4px top and bottom.)
+    return v_flex().flex_1().min_h(0).px(12).py(4)
       .child(v_flex().id("settings-frame").flex_1().min_h(0).rounded(R.box).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_hidden()
         .child(div().id("settings-scroll").flex_1().min_h(0).overflow_y_scrollbar()
           .child(v_flex().w_full()
