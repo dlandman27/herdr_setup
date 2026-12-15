@@ -5616,7 +5616,7 @@ export default class PipelineBoard extends View {
         .children([...new Set(cs.map((c) => c.raw?.version).filter(Boolean))].map((v) => this.chip(t, v)))
         .when(key === "ready" || cs.some((c) => !c.raw?.agents?.release || !c.live?.has(c.raw.agents.release)), (el) => el.child(this.releasing.has(service)
           ? div().text_size(T.xs).text_color(O.passive).child("Starting a captain…")
-          : this.button(t, `rel-${key}-${service}`, key === "ready" ? "Start release" : "Resume release", this.pipeError ? null : (cx) => this.release(service, cs, cx), "pipe can't run from Herdr", "primary"))))
+          : this.button(t, `rel-${key}-${service}`, key === "ready" ? "Start release" : "Resume release", (cx) => { this.pipeError = null; this.release(service, cs, cx); }, null, "primary"))))
       .children(cs.map((c) => this.card(t, c))));
   }
 
@@ -5682,9 +5682,9 @@ export default class PipelineBoard extends View {
       : c.stage === "ready-to-ship"
       ? this.button(t, `ship-${c.id}`, armed ? "Click again to release" : "Release", (cx) => this.ship(c, cx), null, armed ? "danger" : "primary")
       : !c.tracked && c.linearState === "In Progress"
-        ? (this.starting.has(c.id) ? null : this.button(t, `adopt-${c.id}`, "Adopt", this.pipeError ? null : (cx) => this.start(c, cx, true), "pipe can't run from Herdr"))
+        ? (this.starting.has(c.id) ? null : this.button(t, `adopt-${c.id}`, "Adopt", (cx) => { this.pipeError = null; this.start(c, cx, true); }, null))
         : c.phase === "todo"
-          ? (this.starting.has(c.id) ? null : this.button(t, `start-${c.id}`, "Start", this.pipeError ? null : (cx) => this.start(c, cx), "pipe can't run from Herdr", "primary"))
+          ? (this.starting.has(c.id) ? null : this.button(t, `start-${c.id}`, "Start", (cx) => { this.pipeError = null; this.start(c, cx); }, null, "primary"))
           : null;
     // One tap into the chat of the bot on this stage (the one that asked, if it's asking).
     const chat = c.stuck?.addr ?? need.from ?? c.agent ?? null;
@@ -5833,7 +5833,8 @@ export default class PipelineBoard extends View {
       const where = (id) => { const k = (this.tickets ?? []).find((x) => x.id === id); return k ? (this.stages?.stages?.[k.stage]?.label ?? k.stage) : "not started"; };
       const pos = this.queuePos(c.id);
       const starting = this.starting.has(c.id);
-      const go = this.pipeError ? null : (cx) => this.start(c, cx);
+      // (Always clickable: a past pipe failure used to grey every Start out until a reload.)
+      const go = (cx) => { this.pipeError = null; this.start(c, cx); };
       // (Its blocker is at the top right; this row says what it touches, its place in the queue, and Start.)
       const btn = by.length ? ["Start anyway", null] : pos ? ["Start now", null] : ["Start", "primary"];
       now = h_flex().gap(8).items_center().min_w(0).min_h(24).text_size(T.xs)
@@ -6081,6 +6082,7 @@ export default class PipelineBoard extends View {
       if (r.code !== 0) {
         this.starting.delete(c.id);
         this.pipeError = (r.stderr || "pipe start failed").trim();
+        notify({ title: `Couldn't start ${c.id}`, body: this.pipeError.split("\n").pop(), level: "error" });
       } else {
         const re = new RegExp(`\\b${c.id}\\b`, "i");
         const session = adopt ? agents().find((a) => !a.address.includes("/") && (re.test(a.tab_name ?? "") || re.test(a.title ?? ""))) : null;
@@ -6101,7 +6103,8 @@ export default class PipelineBoard extends View {
         if (c.tracked) continue;
         const r = await exec(PIPE, ["start", c.id, "--title", c.title ?? "", "--url", c.url ?? "", ...(c.service ? ["--service", c.service] : [])]);
         const s = r.code === 0 ? await exec(PIPE, ["set", c.id, "ready-for-prod"]) : r;
-        if (s.code !== 0) { this.pipeError = (s.stderr || "pipe failed").trim(); this.releasing.delete(service); cx.notify(); return; }
+        if (s.code !== 0) { this.pipeError = (s.stderr || "pipe failed").trim(); this.releasing.delete(service);
+          notify({ title: `Couldn't start the ${service} release`, body: this.pipeError.split("\n").pop(), level: "error" }); cx.notify(); return; }
       }
       const svc = service === "Unknown service" ? "unknown" : service;
       const resume = cards.some((c) => c.phase !== "ready");
