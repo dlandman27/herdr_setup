@@ -28,6 +28,7 @@ import { focusRing } from "./ui.js"; // (a cycle, but only used on a click)
 const HC = `${home()}/.local/bin/hc`;
 
 const KEY = "pipeline.rightTabs";
+const SPLIT = "pipeline.rtSplit"; // the tab shown under the one you're on (a split panel), or null
 // The panel header's colour: lighter than the page under it.
 // The panel's tab header: a shade lighter than the panel in dark mode, darker in light.
 // The header is the panel's own grey (as the chat under it), not a lighter wash: Linear's flat bars.
@@ -162,15 +163,13 @@ export const rightTabsMethods = {
     this.rtShown = tab.key;
     const v = tab.view;
     setShared("pipeline.side.right", v);
-    const body = v.kind === "newtab" ? { mod: "pipeline-board", props: { part: "newtab", side: "right" } }
-      : v.kind === "term" ? { terminal: v.addr }
-      // Over9k's Preview (vendor/herunan): the iOS simulator streamed into the panel, its own device bar.
-      : v.kind === "sim" ? { mod: "over9k-preview" }
-      : v.kind === "calendar" ? { mod: "pipeline-board", props: { part: "calendar", side: "right" } }
-      : v.kind === "code" ? { mod: "pipeline-board", props: { part: "code", path: v.path, from: v.from, to: v.to, n: v.n, side: "right" } }
-      : v.kind === "diff" ? { mod: "pr-review", props: v.props }
-      : v.kind === "pr" ? { mod: "pipeline-board", props: { part: "pr", side: "right", url: v.url, repo: v.repo, number: v.number, title: v.title } }
-      : this.sideBlocks(v, "right").body;
+    // Split: a second tab under the first (its own block at the bottom of the panel).
+    let splitKey = shared(SPLIT) ?? null;
+    if (splitKey === tab.key || !st.tabs.some((t) => t.key === splitKey)) splitKey = null;
+    if ((shared(SPLIT) ?? null) !== splitKey) setShared(SPLIT, splitKey);
+    const sv = splitKey ? st.tabs.find((t) => t.key === splitKey).view : null;
+    const splitBody = sv ? (sv.kind === "web" ? { web: sv.url } : this.tabBody(sv)) : null;
+    const body = this.tabBody(v);
     let wasOpen = true;
     const wid = webBlock(v);
     return this.editRight((B, C, P, card) => {
@@ -183,6 +182,9 @@ export const rightTabsMethods = {
       if (!wid) C.content = body; else if (!C.content || C.content.web) C.content = { mod: "pipeline-board", props: { part: "newtab", side: "right" } };
       if (wid && !card.children.some((n) => n.id === wid)) card.children.push({ id: wid, type: "block", radius: 18, content: { web: v.url } });
       for (const n of card.children) if (n.id.startsWith("dock-web-")) n.hidden = n.id !== wid;
+      // The split's block: last in the panel (under the tab you're on), half its height; hidden with no split.
+      card.children = card.children.filter((n) => n.id !== "dock-split");
+      if (splitBody) card.children.push({ id: "dock-split", type: "block", radius: 18, content: splitBody });
       wasOpen = !P.hidden;
     }).then(() => {
       if (!wasOpen) run("layout.show", { id: "dock" });
@@ -190,9 +192,38 @@ export const rightTabsMethods = {
     });
   },
 
+  // What a tab shows: the block content for its view.
+  tabBody(v) {
+    return v.kind === "newtab" ? { mod: "pipeline-board", props: { part: "newtab", side: "right" } }
+      : v.kind === "term" ? { terminal: v.addr }
+      // Over9k's Preview (vendor/herunan): the iOS simulator streamed into the panel, its own device bar.
+      : v.kind === "sim" ? { mod: "over9k-preview" }
+      : v.kind === "calendar" ? { mod: "pipeline-board", props: { part: "calendar", side: "right" } }
+      : v.kind === "code" ? { mod: "pipeline-board", props: { part: "code", path: v.path, from: v.from, to: v.to, n: v.n, side: "right" } }
+      : v.kind === "diff" ? { mod: "pr-review", props: v.props }
+      : v.kind === "pr" ? { mod: "pipeline-board", props: { part: "pr", side: "right", url: v.url, repo: v.repo, number: v.number, title: v.title } }
+      : this.sideBlocks(v, "right").body;
+  },
+
+  // Split the panel: the tab under the one you're on (⌥-click a tab, or the split button: the last other
+  // tab). Again, or the button with a split open, closes it.
+  splitTab(key) {
+    const st = rightTabs();
+    const cur = shared(SPLIT) ?? null;
+    if (key == null) key = cur ? null : [...st.tabs].reverse().find((t) => t.key !== st.active)?.key ?? null;
+    else if (key === cur) key = null;
+    // The tab you're on into the split: the split one comes up top instead.
+    if (key && key === st.active) { if (!cur) return; setShared(KEY, { ...st, active: cur }); }
+    setShared(SPLIT, key);
+    if (!key && !cur) { this.addTab({ kind: "newtab", n: Date.now() }, { background: true }); return this.splitTab([...rightTabs().tabs].pop()?.key); }
+    return this.showRight();
+  },
+
   selectTab(key) {
     const st = rightTabs();
     if (!st.tabs.some((t) => t.key === key)) return;
+    // The split's tab picked: the two swap (the one you were on goes under).
+    if (key === shared(SPLIT) && st.active) setShared(SPLIT, st.active);
     setShared(KEY, { ...st, active: key });
     return this.showRight();
   },
@@ -208,8 +239,10 @@ export const rightTabsMethods = {
     let active = st.active;
     if (active === key) active = (tabs[Math.min(i, tabs.length - 1)] ?? null)?.key ?? null;
     setShared(KEY, { tabs, active });
+    const wasSplit = shared(SPLIT) === key;
+    if (wasSplit) setShared(SPLIT, null);
     if (!tabs.length) this.addTab({ kind: "newtab", n: Date.now() });
-    if (st.active === key && this.dockIsOpen()) this.showRight();
+    if ((st.active === key || wasSplit) && this.dockIsOpen()) this.showRight();
     else if (st.tabs[i].view.kind === "web") this.editRight(() => {}); // its page closes
   },
   newTab() {
@@ -262,7 +295,7 @@ export const rightTabsMethods = {
       // A segment of the pill: the one you're on a raised pill of its own, the rest muted until hovered.
       // (⌃n is in its tooltip.)
       return slide(h_flex().id(`rt-${t.key}`).relative().h_full().flex_1().min_w(56).max_w(220).px(12).gap(8).items_center().rounded_full().cursor_pointer()
-        .tooltip(i < 9 ? `${titleOfTab(v)} · ⌃${i + 1}` : titleOfTab(v))
+        .tooltip(`${i < 9 ? `${titleOfTab(v)} · ⌃${i + 1}` : titleOfTab(v)}${shared(SPLIT) === t.key ? " · in the split below" : ""} (⌥-click: show it in the split)`)
         // The page's chips (ui.tabs, List / Kanban): the one you're on a lighter pill with a faint outline,
         // the rest bare until hovered.
         .when(on, (el) => el.bg(O.fg + "24").border(1).border_color(O.fg + "33"))
@@ -279,7 +312,9 @@ export const rightTabsMethods = {
           .when(Boolean(settle), (e2) => e2.transition("left", { duration: 180, easing: "ease-out" })).w(wOf(t.key)).flex_none().bg(NEUTRAL[700]).border(1).border_color("#ffffff26").shadow_lg()
           // (Always under the pointer: its hover look would swap in the see-through hover colour.)
           .hover((h) => h.bg(NEUTRAL[700])))
-        .on_click((_e, cx) => { if (this.rtDragJust) return; ask("select", { key: t.key }); cx.notify(); })
+        .on_click((e, cx) => { if (this.rtDragJust) return; if (e.modifiers?.alt) ask("split", { key: t.key }); else ask("select", { key: t.key }); cx.notify(); })
+        // In the split (under the one you're on): an outline, and its tooltip says so.
+        .when(!on && shared(SPLIT) === t.key, (el) => el.border_color(O.fg + "40").border_dashed())
         .child(face ? div().size(16).flex_none().rounded_full().overflow_hidden().child(face)
           : fav ? image(fav).size(14).flex_none().rounded(R.sm) : icon(ICON[v.kind] ?? "pipeline-board/icons/chat", on ? O.fg : O.mutedFg))
         .child(div().flex_1().min_w(0).truncate().text_size(T.sm).font_medium().when(on, (el) => el.font_semibold()).text_color(on ? O.fg : O.mutedFg)
@@ -316,6 +351,8 @@ export const rightTabsMethods = {
       // Its width, one click to the next of the set widths (narrow, half, two-thirds; ⌘⌥1–3 go straight to one).
       .child(btn("rt-width", "workspace-chrome/panel-right", `Width: ${DOCK_WIDTHS.map(([, l, k]) => `${l} ${k}`).join(" · ")}`,
         () => { this.dockW = ((this.dockW ?? 1) % 3) + 1; dockTo(this.dockW); }))
+      // Split: a second tab under the one you're on (⌥-click a tab to put that one there).
+      .child(btn("rt-split", "pipeline-board/icons/split", shared(SPLIT) ? "Close the split" : "Split: show another tab below (⌥-click a tab to pick it)", () => ask("split")))
       // A chat's session id, to the clipboard.
       .when(act?.view.kind === "session" && Boolean(act.view.id), (el) => el.child(copyIdBtn(this, act.view.id, 28)))
       .when(Boolean(canWide), (el) => el.child(btn("rt-wide", "pipeline-board/icons/expand", "Open in the centre", () => ask("wide"))))
@@ -382,6 +419,7 @@ export const rightTabsMethods = {
     this.tabOpSeen = op.at;
     this.renderCx?.timer.after(0, () => {
       if (op.op === "select") this.selectTab(op.key);
+      else if (op.op === "split") this.splitTab(op.key ?? null);
       else if (op.op === "close") this.closeTab(op.key);
       else if (op.op === "new") this.newTab();
       // A document tab's address bar: on (the globe in its tab bar) or off again (× at the bar's end).
