@@ -450,7 +450,10 @@ export default class PipelineBoard extends View {
     if ((props()?.part === "newtab" || props()?.part === "calendar" || props()?.part === "pr") && props()?.side === "right") this.zoneFocus = cx.focus_handle();
     // The Needs you dropdown: its own handle, taken as it opens, so ↑/↓ walk it straight away.
     if (props()?.needsMenu) this.zoneFocus = cx.focus_handle();
-    if (props()?.part === "session") { this.sessReply = keepDraft(wrapBox("Message this session (Enter to send)…", 1, 8, (cx) => this.sessSend?.(cx), (cx) => this.sessPaste?.(cx), (on, cx) => { this.sessFocus = on; if (on) this.zoneHere(); cx.notify(); }), `sess:${props().session}`); this.trScroll = ScrollHandle.new(); cx.bind_keys(CMD_KEYS); }
+    if (props()?.part === "session") { this.sessReply = keepDraft(wrapBox("Message this session (Enter to send)…", 1, 8, (cx) => this.sessSend?.(cx), (cx) => this.sessPaste?.(cx), (on, cx) => { this.sessFocus = on; if (on) this.zoneHere(); cx.notify(); }), `sess:${props().session}`); this.trScroll = ScrollHandle.new(); cx.bind_keys(CMD_KEYS);
+      // Again once the / menu opens: the text box's own up/down bind to the same keys, and of two bindings
+      // the one installed last wins, so the menu's keys go in after it.
+      this.rebindCmdKeys = (cx) => cx.bind_keys(CMD_KEYS); }
     // A bot's side panel (beside its chat tab): its ticket, crew and history, from the ledger.
     if (props()?.agentPanel) {
       this.ap = props().agentPanel;
@@ -907,6 +910,7 @@ export default class PipelineBoard extends View {
 
   cardsBuild() {
     const { stages } = this.stages;
+    const live = liveBots();
     const stagePhase = Object.fromEntries(Object.entries(stages ?? {}).map(([k, v]) => [k, v.phase]));
     const linear = new Map((this.linear?.issues ?? []).map((i) => [i.identifier, i]));
     // Each project's own ticket list (its plan) says which project a ticket is in when Linear's list

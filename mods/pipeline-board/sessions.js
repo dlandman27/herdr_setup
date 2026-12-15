@@ -1100,10 +1100,18 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
   // Shell mode, as Claude Code's own box shows it: a message starting with ! turns the box pink and mono.
   const SHELL = "#f472b6";
   const shellMode = /^!/.test(typed);
+  // Command mode: a message starting with / turns the box blue (↑↓ pick from the menu, Tab completes).
+  const CMD = "#60a5fa";
+  const cmdMode = !shellMode && /^\//.test(typed);
+  const modeCol = shellMode ? SHELL : cmdMode ? CMD : null;
   // Escape hides the menu until the text changes; the selection resets when it does.
   if (view.cmdFor !== typed) { view.cmdFor = typed; view.cmdSel = 0; view.cmdHide = false; }
   const matches = view.cmdHide ? null : commandMatches(view, s.cwd, typed);
   const sel = Math.min(view.cmdSel ?? 0, Math.max(0, (matches?.length ?? 1) - 1));
+  if (cx && matches?.length && !view.cmdKeysBound && view.rebindCmdKeys) {
+    view.cmdKeysBound = true;
+    view.cmdKeysT = cx.timer.after(0, (cx) => view.rebindCmdKeys(cx));
+  }
   const complete = (c) => { view.sessReply.set_value?.(`${c.name} `); view.sessReply.focus?.(); };
   const send = (cx) => {
     const text = (view.sessReply?.value?.() ?? "").trim();
@@ -1176,7 +1184,7 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
     .on_size_change((size, cx) => { if (!view.composeTall && size.height > 40) { view.composeTall = true; view.composeTallAt = typed.length; cx.notify(); } })
     .child(elsewhere
       ? div().py(2).px(4).text_size(T.sm).text_color(O.mutedFg).child("Running in another terminal: /exit it there (or Continue here anyway) to chat here.")
-      : Textarea.new(view.sessReply).w_full().text_size(T.base).text_color(shellMode ? SHELL : O.fg).when(shellMode, (el) => el.font_family(MONO)));
+      : Textarea.new(view.sessReply).w_full().text_size(T.base).text_color(modeCol ?? O.fg).when(Boolean(modeCol), (el) => el.font_family(MONO)));
   const composeRow = tall
     ? v_flex().id("ss-compose").gap(8).p(10)
       .child(h_flex().w_full().px(4).child(field))
@@ -1210,9 +1218,10 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
     })
     .on_key_down(() => { view.ctrlSolo = null; })
     .children([cmdMenu, tray].filter(Boolean))
-    .when(shellMode, (el) => el.child(h_flex().px(14).pt(8).gap(6).items_center()
-      .child(div().font_family(MONO).text_size(T.xs).font_bold().text_color(SHELL).child("!"))
-      .child(div().text_size(T.xs).font_medium().text_color(SHELL).child("Shell mode · runs as a command in its terminal"))))
+    .when(Boolean(modeCol), (el) => el.child(h_flex().px(14).pt(8).gap(6).items_center()
+      .child(div().font_family(MONO).text_size(T.xs).font_bold().text_color(modeCol).child(shellMode ? "!" : "/"))
+      .child(div().text_size(T.xs).font_medium().text_color(modeCol)
+        .child(shellMode ? "Shell mode · runs as a command in its terminal" : "Command · ↑↓ to pick, Tab to complete, Enter to run"))))
     .child(composeRow);
   // Escape (no / menu open): stop the session mid-turn, as Esc does in its terminal; the box keeps focus for the next message.
   const interrupt = (cx) => {
@@ -1228,7 +1237,7 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
   };
   const composer = isSub ? null : ["up", "down", "tab", "escape"].reduce((el, k) => el.on_action(`hive_cmd_${k}`, (_e, cx) => cmdKey(k, cx)),
     squiggled(card, "compose", view.bubSz).child(ui.focusRing(view.sessReply, R.lg))
-      .when(shellMode, (el) => el.border_color(SHELL + "aa").bg(SHELL + "0d"))).on_action("hive_interrupt", (_e, cx) => (runningBox ? background(cx) : interrupt(cx)));
+      .when(Boolean(modeCol), (el) => el.border_color(modeCol + "aa").bg(modeCol + "0d"))).on_action("hive_interrupt", (_e, cx) => (runningBox ? background(cx) : interrupt(cx)));
   // What's running (the whole command or task): Esc sends it to the background (or the button); Stop stops the turn.
   const keyBtn = (bid, keys, word, onClick) => h_flex().id(bid).h(22).px(8).gap(5).items_center().rounded(R.md).cursor_pointer()
     .bg(O.muted).text_size(T.xs).text_color(O.mutedFg).hover((st) => st.bg(O.hover).text_color(O.fg))
