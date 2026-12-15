@@ -41,6 +41,7 @@ import { liveMethods } from "./live.js";
 import { systemMethods } from "./system.js";
 import { quickLinksMethods } from "./quicklinks.js";
 import { setNavKb, navSearch, navTop, navList, navNote, navRow, navTitle } from "./navlist.js";
+import { asksPage } from "./asks.js";
 import { setPageKb } from "./ui.js";
 import { calendarMethods } from "./calendar.js";
 import { Overview as TicketOverview, prefetchIssue } from "./ticket/overview.js";
@@ -597,6 +598,10 @@ export default class PipelineBoard extends View {
     // The board's search (its toolbar's search button): narrows the lists to matching tickets.
     this.boardQ = InputState.new({ placeholder: "Find a ticket: ID, title, PR, service…" });
     this.boardQ.on("change", (_e, cx) => cx.notify());
+    // The Asks page: its keyboard (↑/↓, 1–9, Enter, S, X) and the standing rule's words box.
+    if (!props()?.part || props().part === "main") this.asksFocus = cx.focus_handle();
+    this.asksRuleMatch = InputState.new({ placeholder: "Words it must mention (optional; blank: every ask of this kind)" });
+    this.asksRuleMatch.on("change", (_e, cx) => cx.notify());
     // The nav's Projects list: its search (the head's search icon opens it).
     this.projQ = InputState.new({ placeholder: "Search projects" });
     this.projQ.on("change", (_e, cx) => cx.notify());
@@ -1462,7 +1467,7 @@ export default class PipelineBoard extends View {
     const scope = this.scopeOf(), page = this.pageOf();
     const names = this.hiveNames();
     const go = (sc, pg) => setShared("pipeline.goScope", { scope: sc, page: pg, at: Date.now() });
-    const here = names.includes(scope) || scope === "unsorted" ? "projects" : scope === "all" ? (page === "assistants" || page === "system" ? page : "tickets") : scope;
+    const here = names.includes(scope) || scope === "unsorted" ? "projects" : scope === "all" ? (page === "assistants" || page === "system" || page === "asks" ? page : "tickets") : scope;
     // The rail's hover panel lists the place whose icon the pointer is on ("pipeline.peekPlace").
     // (Shutting, it keeps the list it had while it slides away.)
     const place = props()?.part !== "peek" ? here : peeking() || !this.peekLast ? (this.peekLast = shared("pipeline.peekPlace") ?? here) : this.peekLast;
@@ -1473,7 +1478,9 @@ export default class PipelineBoard extends View {
     const sessNeeds = sessionNeeds().length;
     const PLACES = [
       // (Needs you isn't a place: the top bar's pill opens what's waiting as a dropdown.)
-      ["tickets", "My issues", "pipeline-board/icons/ticket", sd.needCount ?? 0, (sd.needCount ?? 0) > 0, () => go("all", "board")],
+      ["tickets", "My issues", "pipeline-board/icons/ticket", 0, false, () => go("all", "board")],
+      // Asks: everything waiting on you, on its own page (the top bar's drawer is the quick look).
+      ["asks", "Asks", "pr-review/icons/status-review", sd.needCount ?? 0, (sd.needCount ?? 0) > 0, () => go("all", "asks")],
       ["prs", "Reviews", "pr-review/icons/pr", prs.length, false, () => go("prs", "review")],
       ["projects", "Projects", "pr-review/icons/project", names.length, false, () => go("projects", "projects")],
       ["agents", "Chats", "pipeline-board/icons/chat", agents.length, waitingAgents > 0, () => { setShared("pipeline.sessSel", null); go("agents", "running"); }],
@@ -1661,7 +1668,7 @@ export default class PipelineBoard extends View {
       .when(true, grab(key)).when(true, dropZone(key))
       .on_click((_e, cx) => { if (dragging()) return; onClick(); cx.notify(); })
       .child(svg(`mods/${icon}.svg`).size(16).text_color(place === key ? O.fg : O.fg + "b3"))
-      .when(key === "needs" && n > 0, (el) => el.child(div().absolute().top(3).right(3).child(ui.dot(alert ? O.needs : O.fg + "aa", 7))));
+      .when(key === "asks" && n > 0, (el) => el.child(div().absolute().top(3).right(3).child(ui.dot(alert ? O.needs : O.fg + "aa", 7))));
     // Collapsed (the rail): each place's icon; hovering it opens a small menu of what's inside (the
     // same rows as the open nav), so a sub-page is one click away without opening the panel.
     // The rail has no list, unless hovering it opens the whole nav: then the lists live there and pages don't repeat them.
@@ -1765,7 +1772,7 @@ export default class PipelineBoard extends View {
             .on_click((_e, cx) => { if (dragging()) return; onClick(); cx.notify(); })
             .child(svg(`mods/${icon}.svg`).size(16).text_color(on ? O.fg : O.fg + "b3"))
             // Only Needs you carries a dot (something's waiting on you); the other places' counts are on their lists.
-            .when(key === "needs" && n > 0, (el) => el.child(div().absolute().top(2).right(2).child(ui.dot(O.needs, 6))))
+            .when(key === "asks" && n > 0, (el) => el.child(div().absolute().top(2).right(2).child(ui.dot(O.needs, 6))))
             .when(Boolean(dropBar(key, false)), (el) => el.child(dropBar(key, false)))
             .when(Boolean(dropBar(key, true)), (el) => el.child(dropBar(key, true))), on);
         }))
@@ -2115,6 +2122,7 @@ export default class PipelineBoard extends View {
     if (v === "projects") return "projects";
     if (v === "reviews") return "review";
     if (v === "bots") return "running";
+    if (v === "asks") return "asks";
     if (v === "inbox") return "needs";
     if (v === "board" || v === "unsorted") return "board";
     if (this.hiveNames().includes(v)) return this.projTab?.[v] ?? "overview";
@@ -2160,7 +2168,7 @@ export default class PipelineBoard extends View {
     }
     const proj = this.hiveNames().includes(scope);
     // Pages under All besides its listed ones: Assistants (its own place in the nav) and the bots dashboard.
-    const extras = proj ? PROJECT_PAGES.map(([k]) => k) : scope === "all" ? [...ALL_PAGES.map(([k]) => k), "assistants", "bots", "system"] : [];
+    const extras = proj ? PROJECT_PAGES.map(([k]) => k) : scope === "all" ? [...ALL_PAGES.map(([k]) => k), "assistants", "bots", "system", "asks"] : [];
     if (page !== "needs" && page !== "board" && !extras.includes(page)) page = "board";
     this.islandMenu = null;
     // (A project's "waiting on you": the Needs you dropdown, not the old page.)
@@ -3495,7 +3503,7 @@ export default class PipelineBoard extends View {
     // (Needs you is a dropdown now, not a page: a stale "needs" / "inbox" view, or anything unknown, is the board.
     // The dropdown's own pane copy still draws it.)
     if (props()?.part === "pane" && (v === "needs" || v === "inbox")) return v;
-    if (["settings", "projects", "reviews", "board", "bots", "assistants", "system", "unsorted"].includes(v) || (names ?? this.hiveNames()).includes(v)) return v;
+    if (["settings", "projects", "reviews", "board", "bots", "assistants", "system", "unsorted", "asks"].includes(v) || (names ?? this.hiveNames()).includes(v)) return v;
     return "board";
   }
 
@@ -4023,6 +4031,7 @@ export default class PipelineBoard extends View {
     }
     const view = this.currentView();
     if (view === "projects") return this.projectsView();
+    if (view === "asks") return this.pageIn(asksPage(this, this.renderCx));
     if (view === "settings") return this.settingsView();
     if (view === "reviews") return reviewsPage(this, this.renderCx, { mode: this.listOffPage() ? "detail" : "both" });
     // My issues: no title (the nav says where you are), just how it shows: Kanban or List.

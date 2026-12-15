@@ -132,7 +132,12 @@ export const needsPageMethods = {
       .on_size_change((size, cx) => { if (Math.abs((this.nmH ?? 0) - size.height) > 0.5) { this.nmH = size.height; cx.notify(); } })
       .child(h_flex().flex_none().h(38).px(14).gap(8).items_center().justify_center()
         .child(div().size(7).rounded_full().bg(n ? O.needs : O.passive))
-        .child(div().text_size(T.sm).font_medium().text_color(n ? O.needs : O.mutedFg).child(n ? `${n} need${n === 1 ? "s" : ""} you` : "All clear")))
+        .child(div().text_size(T.sm).font_medium().text_color(n ? O.needs : O.mutedFg).child(n ? `${n} need${n === 1 ? "s" : ""} you` : "All clear"))
+        // The full Asks page (grouped, the Queen's recommendations, keys, batches, rules).
+        .child(div().id("nm-open-asks").ml(8).px(8).h(22).rounded(R.sm).flex().items_center().cursor_pointer().text_size(T.xs).text_color(O.mutedFg)
+          .hover((st) => st.bg(O.hover).text_color(O.fg))
+          .on_click((_e, cx) => { setShared("pipeline.goScope", { scope: "all", page: "asks", at: Date.now() }); this.shrinkClose(cx); })
+          .child("Open all →")))
       // (A scroll area needs a definite height: the list is measured (nmLH) and the area set to it, up to the
       // drawer's room; with only a max height it never scrolled.)
       .child(n ? v_flex().id("needs-menu-list").w_full().h(Math.max(40, Math.min(this.nmLH ?? 200, maxH - 40))).overflow_y_scrollbar()
