@@ -5734,9 +5734,11 @@ export default class PipelineBoard extends View {
       const branch = pr?.branch ?? c.raw?.branch ?? null;
       now = v_flex().gap(4).min_w(0)
         .child(h_flex().gap(8).items_center().min_w(0).min_h(24).text_size(T.xs)
-          .child(c.robot ? blob(c.robot, blobStatus({ running: true, waiting: false, stage: c.stage }), 22) : statusPie("build", 14))
-          .child(div().flex_none().font_semibold().text_color(O.fg).child(who))
-          .child(div().min_w(0).truncate().font_medium().text_color(O.fg + "b3").child(`· ${what || c.label}`))
+          // The bot as a face in a small round disc; its name on hover.
+          .child(div().id(`bface-${c.id}`).size(22).flex_none().rounded_full().bg(O.fg + "14").border(1).border_color(O.cardEdge)
+            .flex().items_center().justify_center().tooltip(String(who))
+            .child(c.robot ? blob(c.robot, blobStatus({ running: true, waiting: false, stage: c.stage }), 16) : statusPie("build", 12)))
+          .child(div().min_w(0).truncate().font_medium().text_color(O.fg + "cc").child(what || c.label))
           .when(busy, (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(10).flex_none().text_color(O.working).spin(900)))
           .child(div().flex_1())
           .when(Boolean(action), (el) => el.child(action)))
