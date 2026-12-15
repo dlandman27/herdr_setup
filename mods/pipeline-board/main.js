@@ -5709,7 +5709,7 @@ export default class PipelineBoard extends View {
       const pos = this.queuePos(c.id);
       const starting = this.starting.has(c.id);
       const go = this.pipeError ? null : (cx) => this.start(c, cx);
-      const [text, tone, btn] = by.length ? [`Blocked by ${by[0]} · ${where(by[0])}${by.length > 1 ? ` +${by.length - 1}` : ""}`, O.review, ["Start anyway", null]]
+      const [text, tone, btn] = by.length ? [`Blocked by ${by.join(", ")}`, O.review, ["Start anyway", null]]
         : pos ? [`Next ${pos} · starts when a build slot frees`, O.fg + "b3", ["Start now", null]]
         : ["Ready to start", O.fg + "b3", ["Start", "primary"]];
       now = h_flex().gap(8).items_center().min_w(0).min_h(24).text_size(T.xs)
