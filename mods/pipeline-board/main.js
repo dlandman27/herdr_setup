@@ -2127,7 +2127,8 @@ export default class PipelineBoard extends View {
         if (split) {
           // Split: the panel's own card goes (the app's background shows), and the bar and each half are cards
           // of their own with a gap between: you see where it's split.
-          Object.assign(card, { background: "#00000000", border: { width: 0, color: "#00000000" } });
+          // (The screen's own background, O.page, not see-through: the window's colour under it is lighter.)
+          Object.assign(card, { background: O.page, border: { width: 1, color: O.page } });
           delete card.shadow;
           card.children = [...bar, { id: "dock-panes", type: shared("pipeline.rtSplitDir") === "right" ? "row" : "column", padding: [6, 0],
             // (The 6px line between the halves is the gap; drag it to resize.)
