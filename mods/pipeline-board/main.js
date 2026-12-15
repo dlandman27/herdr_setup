@@ -5709,16 +5709,42 @@ export default class PipelineBoard extends View {
       const pos = this.queuePos(c.id);
       const starting = this.starting.has(c.id);
       const go = this.pipeError ? null : (cx) => this.start(c, cx);
-      const [text, tone, btn] = by.length ? [`Blocked by ${by[0]} · ${where(by[0])}${by.length > 1 ? ` +${by.length - 1}` : ""}`, O.mutedFg, ["Start anyway", null]]
+      const [text, tone, btn] = by.length ? [`Blocked by ${by[0]} · ${where(by[0])}${by.length > 1 ? ` +${by.length - 1}` : ""}`, O.review, ["Start anyway", null]]
         : pos ? [`Next ${pos} · starts when a build slot frees`, O.fg + "b3", ["Start now", null]]
         : ["Ready to start", O.fg + "b3", ["Start", "primary"]];
       now = h_flex().gap(8).items_center().min_w(0).min_h(24).text_size(T.xs)
-        .child(statusPie("todo", 14, by.length ? O.passive : null))
-        .child(div().id(`todo-line-${c.id}`).min_w(0).truncate().font_medium().text_color(tone)
+        .child(by.length ? svg("mods/pipeline-board/icons/lock.svg").size(13).flex_none().text_color(O.review) : statusPie("todo", 14))
+        .child(div().id(`todo-line-${c.id}`).min_w(0).truncate().text_color(tone).when(by.length > 0, (el) => el.font_semibold()).when(!by.length, (el) => el.font_medium())
           .when(by.length > 0, (el) => el.tooltip(`Waits on ${by.map((b) => `${b} (${where(b)})`).join(", ")}`)).child(text))
         .child(div().flex_1())
         .child(starting ? div().flex_none().text_color(O.passive).child("Starting…")
           : this.button(t, `start-${c.id}`, btn[0], go, "pipe can't run from Herdr", btn[1]));
+    } else if (c.tracked && this.colOf(c) === "build" && !c.stuck && !c.botDown && !c.raw?.parked) {
+      // Building: who's on it and what it's doing right now (Claude's own title for its terminal), then
+      // its branch, its PR's checks and how long it's been at this step.
+      const ag = c.agent ? agents().find((a) => a.address === c.agent) : null;
+      const what = String(ag?.title ?? "").replace(/^[^A-Za-z0-9]+/, "").trim();
+      const who = c.robot ?? JOB(Object.entries(c.raw?.agents ?? {}).find(([, a]) => a === c.agent)?.[0] ?? "builder");
+      const busy = ag?.status === "working";
+      const pr = (c.prs ?? [])[0];
+      const ck = pr ? this.prCheck(pr.url) : null;
+      const branch = pr?.branch ?? c.raw?.branch ?? null;
+      now = v_flex().gap(4).min_w(0)
+        .child(h_flex().gap(8).items_center().min_w(0).min_h(24).text_size(T.xs)
+          .child(c.robot ? blob(c.robot, blobStatus({ running: true, waiting: false, stage: c.stage }), 22) : statusPie("build", 14))
+          .child(div().flex_none().font_semibold().text_color(O.fg).child(who))
+          .child(div().min_w(0).truncate().font_medium().text_color(O.fg + "b3").child(`· ${what || c.label}`))
+          .when(busy, (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(10).flex_none().text_color(O.working).spin(900)))
+          .child(div().flex_1())
+          .when(Boolean(action), (el) => el.child(action)))
+        .child(h_flex().gap(8).items_center().min_w(0).text_size(T.xs).text_color(O.passive)
+          .child(div().flex_none().child(c.label))
+          .when(Boolean(branch), (el) => el.child(h_flex().min_w(0).gap(4).items_center()
+            .child(svg("mods/pr-review/icons/branch.svg").size(11).flex_none())
+            .child(div().min_w(0).truncate().font_family(MONO).child(branch))))
+          .when(Boolean(ck), (el) => el.child(div().id(`ci-${c.id}`).flex_none().font_semibold().text_color(ck[1]).tooltip(String(ck[2] ?? "CI")).child(`CI ${ck[0]}`)))
+          .child(div().flex_1())
+          .when(Boolean(c.since), (el) => el.child(div().flex_none().font_family(MONO).child(ago(c.since)))));
     } else {
       const who = c.stuck?.robot ?? c.robot;
       const doing = c.stuck
