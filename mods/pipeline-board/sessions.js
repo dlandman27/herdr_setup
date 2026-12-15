@@ -1170,19 +1170,6 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
   if (view.composeTall && (!typed.includes("\n") && typed.length < (view.composeTallAt ?? 0) * 0.8)) view.composeTall = false;
   const tall = Boolean(view.composeTall) && !elsewhere;
   const attachBtn = !elsewhere ? iconBtn("ss-attach", "mods/pipeline-board/icons/paperclip.svg", "Attach images (or paste one)", (cx) => pickImages(view, cx)) : null;
-  // Keys for what the chat can't type (a picker like /model, a permission prompt, numbered choices, the mode):
-  // each goes straight to the chat's terminal.
-  const KEYPAD = [["esc", "Esc"], ["enter", "Enter"], ["up", "↑"], ["down", "↓"], ["tab", "Tab"], ["shift+tab", "⇧Tab · mode"], ["ctrl+c", "Ctrl+C"], ["ctrl+b", "Ctrl+B"], ["1", "1"], ["2", "2"], ["3", "3"]];
-  const keysBtn = term ? Popup.new("ss-keys-pop", iconBtn("ss-keys", "mods/workspace-chrome/terminal.svg", "Keys (for pickers and prompts in its terminal)",
-      (cx) => { view.keysOpen = !view.keysOpen; cx.notify(); })).anchor("bottom_left")
-    .when(Boolean(view.keysOpen), (el) => el.content(v_flex().id("ss-keys-menu").mb(6).w(236).p(8).gap(6).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg()
-      .on_mouse_down_out((_e, cx) => { view.keysOpen = false; cx.notify(); })
-      .child(div().text_size(T.xs).font_semibold().text_color(O.mutedFg).child("SEND A KEY"))
-      .child(h_flex().flex_wrap().gap(4).children(KEYPAD.map(([k, l]) => div().id(`ssk-${k}`).h(26).px(8).rounded(R.sm).bg(O.fg + "0d").border(1).border_color(O.border)
-        .flex().items_center().cursor_pointer().hover((st) => st.bg(O.fg + "1f")).font_family(MONO).text_size(T.xs).text_color(O.fg)
-        .on_click((_e, cx) => { exec(HC, ["keys", term.address, k]).catch(() => null); view.trFast = Date.now(); cx.notify(); })
-        .child(l))))
-      .child(div().text_size(T.xs).line_height(1.4).text_color(O.passive).child("Tip: start a message with ! to run a shell command; / for commands.")))) : null;
   const termBtn = term ? iconBtn("ss-term", "mods/workspace-chrome/terminal.svg", "Open its terminal",
     () => view.openCenter({ key: `sess-${id}`, addr: term.address, role: "assistant", who: s.title }, "terminal")) : null;
   const field = div().id("ss-field").flex_1().min_w(0).min_h(32).flex().items_center()
@@ -1194,11 +1181,11 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
     ? v_flex().id("ss-compose").gap(8).p(10)
       .child(h_flex().w_full().px(4).child(field))
       .child(h_flex().w_full().gap(8).items_center()
-        .when(Boolean(attachBtn), (el) => el.child(attachBtn)).when(Boolean(keysBtn), (el) => el.child(keysBtn)).child(div().flex_1())
+        .when(Boolean(attachBtn), (el) => el.child(attachBtn)).child(div().flex_1())
         .when(Boolean(termBtn), (el) => el.child(termBtn)).when(!elsewhere, (el) => el.child(sendBtn)))
     : h_flex().id("ss-compose").gap(8).items_end().p(10)
       .when(Boolean(attachBtn), (el) => el.child(attachBtn))
-      .when(Boolean(keysBtn), (el) => el.child(keysBtn))
+      
       // As tall as the buttons, text centred in it, so one line sits level with them.
       .child(field)
       // Its terminal, for what the conversation can't show (a permission prompt, a menu).
