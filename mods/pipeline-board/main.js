@@ -4857,6 +4857,17 @@ export default class PipelineBoard extends View {
   }
 
   // A PR from the project's PRs page: opens right there, on that page (Hive's PR view).
+  // A PR from a card, inside the app: on its project's PRs page (picked there), else in the right panel.
+  openPrHere(c, pr) {
+    const m = /github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/.exec(pr.url ?? "");
+    if (c.project && this.hiveNames().includes(c.project)) {
+      this.openPr(c, pr);
+      setShared("pipeline.goScope", { scope: c.project, page: "prs", at: Date.now() });
+    } else {
+      setShared("pipeline.sideOp", { op: "open", side: "right", view: { kind: "pr", url: pr.url, repo: m?.[1], number: m ? Number(m[2]) : null, title: c.title }, at: Date.now() });
+    }
+  }
+
   openPr(c, pr) {
     const name = c.project ?? this.scopeOf();
     (this.projPrSel ??= {})[name] = pr.url;
@@ -5862,7 +5873,8 @@ export default class PipelineBoard extends View {
         const names = people.map(([who, , , what]) => `${who} ${what}`).join(" · ") || "No reviewers yet";
         return h_flex().id(`rv-${c.id}-${p.url}`).gap(8).items_center().min_w(0).text_size(T.xs)
           .child(h_flex().id(`rvl-${c.id}-${p.url}`).gap(4).items_center().min_w(0).cursor_pointer().text_color(O.mutedFg).hover((st) => st.text_color(O.fg))
-            .on_click((_e, cx) => { cx.stop_propagation(); open(p.url); })
+            .tooltip("Open the PR")
+            .on_click((_e, cx) => { cx.stop_propagation(); this.openPrHere(c, p); })
             .child(svg("mods/pr-review/icons/pr.svg").size(11).flex_none()).child(div().truncate().font_family(MONO).child(prLabel(p.url))))
           .child(h_flex().id(`rvn-${c.id}-${p.url}`).gap(6).items_center().flex_none().tooltip(names)
             .children([count("✓", O.ready), count("⚠", O.review), count("✗", O.failed), count("⏳", O.passive)].filter(Boolean))
