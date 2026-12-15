@@ -2106,10 +2106,20 @@ export default class PipelineBoard extends View {
       const card = findNode(tree, "dock-card");
       if (!C && card) { C = { id: "dock-chat", type: "block", radius: 18, content: null }; card.children = [...(card.children ?? []), C]; }
       if (!P || !B || !C) { notify({ title: "No side panel", body: "Run install.sh: the pipeline layout needs its panels.", level: "warning" }); return false; }
+      // The panes (the tab's body, its web pages, the split) sit in one row or column under the bar: laid flat
+      // for the edit, wrapped again after, the way the split runs (below, or beside).
+      const panes = card?.children.find((n) => n.id === "dock-panes");
+      if (panes) card.children = [...card.children.filter((n) => n.id !== "dock-panes"), ...(panes.children ?? [])];
       fn(B, C, P, card);
       // A web tab's block goes with its tab (and its page closes).
       const keep = new Set(rightTabs().tabs.map((t) => webBlock(t.view)).filter(Boolean));
       if (card) card.children = card.children.filter((n) => !n.id.startsWith("dock-web-") || keep.has(n.id));
+      if (card) {
+        const bar = card.children.filter((n) => n.id === "dock-bar"), rest = card.children.filter((n) => n.id !== "dock-bar");
+        card.children = [...bar, { id: "dock-panes", type: shared("pipeline.rtSplitDir") === "right" ? "row" : "column", children: rest,
+          // (A split's halves: drag the line between them to resize.)
+          divider: { width: 1, color: "#00000000", hover: { color: "#ffffffd9", width: 1, reach: 24, style: "handle" } } }];
+      }
     });
   }
   dockIsOpen() { return dockOpen(); }

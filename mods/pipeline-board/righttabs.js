@@ -29,6 +29,7 @@ const HC = `${home()}/.local/bin/hc`;
 
 const KEY = "pipeline.rightTabs";
 const SPLIT = "pipeline.rtSplit"; // the tab shown under the one you're on (a split panel), or null
+const SPLIT_DIR = "pipeline.rtSplitDir"; // which way: "down" (under it) or "right" (beside it)
 // The panel header's colour: lighter than the page under it.
 // The panel's tab header: a shade lighter than the panel in dark mode, darker in light.
 // The header is the panel's own grey (as the chat under it), not a lighter wash: Linear's flat bars.
@@ -207,9 +208,15 @@ export const rightTabsMethods = {
 
   // Split the panel: the tab under the one you're on (⌥-click a tab, or the split button: the last other
   // tab). Again, or the button with a split open, closes it.
-  splitTab(key) {
+  splitTab(key, dir = null) {
     const st = rightTabs();
     const cur = shared(SPLIT) ?? null;
+    // A direction: open the split that way, turn an open one that way, or (already that way) close it.
+    if (dir) {
+      const was = shared(SPLIT_DIR) ?? "down";
+      setShared(SPLIT_DIR, dir);
+      if (cur && key == null && was !== dir) return this.showRight();
+    }
     if (key == null) key = cur ? null : [...st.tabs].reverse().find((t) => t.key !== st.active)?.key ?? null;
     else if (key === cur) key = null;
     // The tab you're on into the split: the split one comes up top instead.
@@ -348,11 +355,11 @@ export const rightTabsMethods = {
         .child(div().id("rt-new").size(26).flex_none().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
           .hover((h) => h.bg(O.hover)).tooltip("New tab").on_click((_e, cx) => { ask("new"); cx.notify(); }).child(icon("pipeline-board/icons/plus")))
         .when(Boolean(live && st.tabs.some((t) => t.key === live.key)), (el) => el.child(tab(st.tabs.find((t) => t.key === live.key), true))))
-      // Its width, one click to the next of the set widths (narrow, half, two-thirds; ⌘⌥1–3 go straight to one).
-      .child(btn("rt-width", "workspace-chrome/panel-right", `Width: ${DOCK_WIDTHS.map(([, l, k]) => `${l} ${k}`).join(" · ")}`,
-        () => { this.dockW = ((this.dockW ?? 1) % 3) + 1; dockTo(this.dockW); }))
+      // (Where the width button was: split sideways. The widths are still ⌘⌥1–3.)
+      .child(btn("rt-split-r", "pipeline-board/icons/split-right", shared(SPLIT) && shared(SPLIT_DIR) === "right" ? "Close the split" : "Split right: another tab beside (⌥-click a tab to pick it)", () => ask("split", { dir: "right" })))
       // Split: a second tab under the one you're on (⌥-click a tab to put that one there).
-      .child(btn("rt-split", "pipeline-board/icons/split", shared(SPLIT) ? "Close the split" : "Split: show another tab below (⌥-click a tab to pick it)", () => ask("split")))
+      // Split below or beside (the one it's split already: closes it). ⌥-click a tab to show that one there.
+      .child(btn("rt-split", "pipeline-board/icons/split", shared(SPLIT) && (shared(SPLIT_DIR) ?? "down") === "down" ? "Close the split" : "Split down: another tab below (⌥-click a tab to pick it)", () => ask("split", { dir: "down" })))
       // A chat's session id, to the clipboard.
       .when(act?.view.kind === "session" && Boolean(act.view.id), (el) => el.child(copyIdBtn(this, act.view.id, 28)))
       .when(Boolean(canWide), (el) => el.child(btn("rt-wide", "pipeline-board/icons/expand", "Open in the centre", () => ask("wide"))))
@@ -419,7 +426,7 @@ export const rightTabsMethods = {
     this.tabOpSeen = op.at;
     this.renderCx?.timer.after(0, () => {
       if (op.op === "select") this.selectTab(op.key);
-      else if (op.op === "split") this.splitTab(op.key ?? null);
+      else if (op.op === "split") this.splitTab(op.key ?? null, op.dir ?? null);
       else if (op.op === "close") this.closeTab(op.key);
       else if (op.op === "new") this.newTab();
       // A document tab's address bar: on (the globe in its tab bar) or off again (× at the bar's end).
