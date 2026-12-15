@@ -272,6 +272,15 @@ export const rightTabsMethods = {
 
   // A half's header: pick it (tab clicks fill it), or close it (the other takes the whole panel).
   focusPane(which) { setShared(FOCUS, which); },
+  // The halves change places (the picked one stays picked, now on the other side).
+  swapPanes() {
+    const st = rightTabs(), split = shared(SPLIT);
+    if (!split || !st.active) return;
+    setShared(SPLIT, st.active);
+    setShared(KEY, { ...st, active: split });
+    setShared(FOCUS, (shared(FOCUS) ?? "a") === "a" ? "b" : "a");
+    return this.showRight();
+  },
   closePane(which) {
     const st = rightTabs(), split = shared(SPLIT);
     if (!split) return;
@@ -295,10 +304,26 @@ export const rightTabsMethods = {
     return h_flex().id(`ph-${which}`).size_full().px(10).gap(8).items_center().rounded_t(18).bg(picked ? NEUTRAL[800] : headBg()).font_family(SANS)
       .border_b(1).border_color(picked ? O.fg + "40" : O.border).cursor_pointer()
       .tooltip(picked ? "Clicking a tab shows it here" : "Click to pick this half: clicking a tab then shows it here")
-      .on_click((_e, cx) => { ask("pane-focus", { pane: which }); cx.notify(); })
+      .on_click((_e, cx) => { if (this.phSwapped) { this.phSwapped = false; return; } ask("pane-focus", { pane: which }); cx.notify(); })
+      // Drag the header toward the other half: a press, then the pointer leaving the header on that side
+      // (below the first half / above the second; right / left side by side) swaps them.
+      .on_mouse_down("left", (e) => { this.phPress = { y: e.local_position?.y ?? 0, x: e.local_position?.x ?? 0, h: e.bounds?.size?.height ?? 34, w: e.bounds?.size?.width ?? 300 }; })
+      .on_mouse_up("left", () => { this.phPress = null; })
+      .on_mouse_move((e) => { if (this.phPress) { this.phPress.y = e.local_position?.y ?? this.phPress.y; this.phPress.x = e.local_position?.x ?? this.phPress.x; } })
+      .on_hover((over, cx) => {
+        const p = this.phPress;
+        if (over || !p) return;
+        this.phPress = null;
+        const right = shared(SPLIT_DIR) === "right";
+        const out = right ? (which === "a" ? p.x > p.w - 12 : p.x < 12) : (which === "a" ? p.y > p.h - 8 : p.y < 8);
+        if (out) { this.phSwapped = true; ask("pane-swap"); cx.notify(); }
+      })
       .child(div().size(6).flex_none().rounded_full().bg(picked ? O.fg : "#00000000"))
       .child(icon(ICON[v.kind] ?? "pipeline-board/icons/chat", picked ? O.fg : O.mutedFg))
       .child(div().flex_1().min_w(0).truncate().text_size(T.sm).font_medium().text_color(picked ? O.fg : O.mutedFg).child(titleOfTab(v)))
+      .child(div().id(`ph-sw-${which}`).size(20).flex_none().rounded(R.sm).flex().items_center().justify_center().tooltip("Swap the halves (or drag this header to the other half)")
+        .hover((h) => h.bg(O.hover)).on_click((_e, cx) => { cx.stop_propagation(); ask("pane-swap"); cx.notify(); })
+        .child(svg("mods/pipeline-board/icons/swap.svg").size(12).text_color(O.mutedFg).when(shared(SPLIT_DIR) === "right", (el) => el)))
       .child(div().id(`ph-x-${which}`).size(20).flex_none().rounded(R.sm).flex().items_center().justify_center().tooltip("Close this half")
         .hover((h) => h.bg(O.hover)).on_click((_e, cx) => { cx.stop_propagation(); ask("pane-close", { pane: which }); cx.notify(); })
         .child(svg("mods/workspace-chrome/x.svg").size(11).text_color(O.mutedFg)));
@@ -525,6 +550,7 @@ export const rightTabsMethods = {
       else if (op.op === "split") this.splitTab(op.key ?? null, op.dir ?? null);
       else if (op.op === "pane-focus") this.focusPane(op.pane);
       else if (op.op === "pane-close") this.closePane(op.pane);
+      else if (op.op === "pane-swap") this.swapPanes();
       else if (op.op === "close") this.closeTab(op.key);
       else if (op.op === "new") this.newTab();
       // A document tab's address bar: on (the globe in its tab bar) or off again (× at the bar's end).
