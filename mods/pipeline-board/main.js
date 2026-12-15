@@ -1628,7 +1628,7 @@ export default class PipelineBoard extends View {
             const b = shared("pipeline.boardNow") ?? {};
             const ask = (o) => setShared("pipeline.boardAsk", { ...o, at: Date.now() });
             const head = (id, text) => div().id(id).px(12).pt(10).pb(4).child(ui.label(text));
-            const msName = (k) => (k ? (k === "none" ? "No milestone" : k) : "All milestones");
+            const msName = (k) => (k ? (k === "none" ? "No milestone" : this.msNames?.[k] ?? shared("pipeline.boardNow")?.msNames?.[k] ?? k) : "All milestones");
             const allOn = b.scope === "all";
             return [
               head("nt-h-show", "SHOW"),
@@ -2284,7 +2284,7 @@ export default class PipelineBoard extends View {
     this.boardsPanel = panel;
     const boardCards = view === "board" ? cards : view === "unsorted" ? cards.filter((c) => !c.project) : cards.filter((c) => c.project === view);
     const msKeys = this.msKeys(boardCards);
-    const msName = (k) => (k ? (k === "none" ? "No milestone" : k) : "All milestones");
+    const msName = (k) => (k ? (k === "none" ? "No milestone" : this.msNames?.[k] ?? shared("pipeline.boardNow")?.msNames?.[k] ?? k) : "All milestones");
     const SORTS = [["priority", "Priority"], ["recent", "Newest"], ["milestone", "Milestone"]];
     const dropdown = (key, label, icon) => h_flex().id(`isl-${key}`).h(36).px(12).gap(6).items_center().rounded(R.md).cursor_pointer()
       .when(this.islandMenu === key, (el) => el.bg(O.muted).text_color(O.fg))
@@ -3939,7 +3939,7 @@ export default class PipelineBoard extends View {
       .when(!narrow && (c.prs ?? []).length > 0, (el) => el.child(h_flex().flex_none().h(22).px(8).gap(5).items_center().rounded_full().border(1).border_color(O.border)
         .child(svg("mods/pr-review/icons/pr.svg").size(12).text_color(O.mutedFg))
         .child(div().text_size(T.xs).text_color(O.mutedFg).child(String(c.prs.length)))))
-      .when(!narrow && Boolean(c.milestone), (el) => el.child(div().flex_none().text_size(T.xs).font_medium().text_color(O.passive).child(milestoneShort(c.milestone))))
+      .when(!narrow && Boolean(c.milestone), (el) => el.child(div().flex_none().text_size(T.xs).font_medium().text_color(O.passive).max_w(200).truncate().child(c.milestone)))
       .child(div().w(60).flex_none().text_size(T.xs).text_color(O.passive).text_right().child(c.since ? ago(c.since) : ""));
     return v_flex().id("board-list").flex_1().min_h(0).px(narrow ? 10 : 20).pt(12).pb(132).overflow_y_scrollbar()
       .child(v_flex().w_full().p(6).gap(2).rounded(R.lg).bg(isLight() ? O.cardHover : NEUTRAL[900])
@@ -3987,7 +3987,7 @@ export default class PipelineBoard extends View {
     const bview = this.boardViewOf(scope);
     const SORTS = [["priority", "Priority"], ["recent", "Newest"], ["milestone", "Milestone"]];
     const keys = this.msKeys(cards), open = this.msMenuOpen;
-    const msName = (k) => (k ? (k === "none" ? "No milestone" : k) : "All milestones");
+    const msName = (k) => (k ? (k === "none" ? "No milestone" : this.msNames?.[k] ?? shared("pipeline.boardNow")?.msNames?.[k] ?? k) : "All milestones");
     const ms = keys.length > 1 || this.msFilter ? Popup.new("bc-ms-pop", this.pageItem("bc-ms", () => { this.msMenuOpen = !open; }, h_flex().id("bc-ms").h(24).px(10).gap(6).items_center().rounded_full().cursor_pointer()
         .border(1).border_color(this.msFilter ? O.fg + "33" : O.border).bg(this.msFilter ? O.fg + "24" : O.fg + "0a")
         .text_size(T.sm).font_medium().text_color(O.fg).hover((st) => st.bg(O.fg + "14"))
@@ -4058,6 +4058,7 @@ export default class PipelineBoard extends View {
 
   // The milestones on a board's cards, for the bar's Milestone dropdown (No milestone last).
   msKeys(cards = []) {
+    for (const c of cards) if (c.milestone) (this.msNames ??= {})[this.msKey(c)] = c.milestone;
     const keys = [...new Set(cards.map((c) => this.msKey(c)))]
       .sort((a, b) => (a === "none") - (b === "none") || a.localeCompare(b, undefined, { numeric: true }));
     if (this.msFilter && !keys.includes(this.msFilter)) keys.push(this.msFilter);
@@ -4084,7 +4085,7 @@ export default class PipelineBoard extends View {
     if (view === "board") {
       // What's picked, for the sidebar's controls (a copy of its own: it asks back through "pipeline.boardAsk").
       const now = { scope: this.ticketScope ?? "mine", view: this.boardViewOf("all"), views: this.boardViews("all").map((k) => [k, BOARD_VIEWS[k][0]]), sort: this.sortBy ?? "priority",
-        ms: this.msFilter ?? "", msKeys: this.msKeys(cards) };
+        ms: this.msFilter ?? "", msKeys: this.msKeys(cards), msNames: this.msNames ?? {} };
       const packed = JSON.stringify(now);
       if (packed !== this.boardNowPacked) { this.boardNowPacked = packed; setShared("pipeline.boardNow", now); }
       // (Every open ticket is the nav's list now: the page is always your board.)
@@ -5437,8 +5438,7 @@ export default class PipelineBoard extends View {
       const m = msOf.get(l.name);
       return div().id(`lane-${i}`).absolute().left(0).top(l.top + 4).w(G.width).h(l.h - 8).rounded(R.lg).bg(NEUTRAL[950]).shadow_sm()
         .child(v_flex().absolute().left(14).top(6).w(150).gap(4)
-          .child(div().text_size(T.base).font_semibold().text_color(O.fg).child(l.name ? milestoneShort(l.name) : "No milestone"))
-          .when(Boolean(l.name) && milestoneShort(l.name) !== l.name, (el) => el.child(div().text_size(T.xs).text_color(O.mutedFg).child(l.name.replace(/^M\d+:\s*/, ""))))
+          .child(div().min_w(0).truncate().text_size(T.base).font_semibold().text_color(O.fg).child(l.name ?? "No milestone"))
           .when(Boolean(m), (el) => el
             .child(div().w(110).child(ui.progress(`lane-bar-${i}`, 100 * m.done / Math.max(1, m.total), { color: m.done === m.total ? O.ready : HIVE.honey, h: 4 })))
             .child(div().text_size(T.xs).text_color(O.mutedFg).child(`${m.done}/${m.total} done`))));
@@ -5641,7 +5641,8 @@ export default class PipelineBoard extends View {
     const only = plan?.pull_only ?? [];
     const names = (plan?.milestones ?? []).map((m) => m.name);
     const key = `ps-${projectSlug(name)}`, open = this.pullScopeOpen === name;
-    const label = only.length ? only.map((m) => milestoneShort(m)).join(", ") : "All milestones";
+    // (The name as Linear has it now: the stored one may be from before a rename; matched by its M-number.)
+    const label = only.length ? only.map((m) => (plan?.milestones ?? []).find((x) => milestoneShort(x.name) === milestoneShort(m))?.name ?? m).join(", ") : "All milestones";
     const pick = (args, cx) => {
       this.pullScopeOpen = null;
       if (this.plans[name]) this.plans[name] = { ...this.plans[name], pull_only: args[0] === "--all-milestones" ? [] : [args[1]] };
@@ -6038,7 +6039,7 @@ export default class PipelineBoard extends View {
         .text_color(c.priority === 1 ? O.needs : O.mutedFg), div().child(PRIO[c.priority])]) : null,
       c.you ? chip(`cny-${c.id}`, [div().size(6).rounded_full().bg(O.needs), div().text_color(O.fg).child("Needs you")], c.needs ?? "Waiting on your answer") : null,
       blocked ? chip(`cbl-${c.id}`, [div().size(6).rounded_full().bg(O.failed), div().text_color(O.fg).child("Blocked")], `Blocked: ${blocked}`) : null,
-      c.milestone ? chip(`cms-${c.id}`, [svg("mods/pipeline-board/icons/milestone.svg").size(11).flex_none().text_color(O.mutedFg), div().child(milestoneShort(c.milestone))], c.milestone) : null,
+      c.milestone ? chip(`cms-${c.id}`, [svg("mods/pipeline-board/icons/milestone.svg").size(11).flex_none().text_color(O.mutedFg), div().min_w(0).truncate().child(c.milestone)], c.milestone).flex_shrink(1).min_w(0).max_w(240) : null,
       unblocks > 0 ? chip(`unb-${c.id}`, [svg("mods/pipeline-board/icons/zap.svg").size(11).flex_none().text_color(O.review), div().child(`Unblocks ${unblocks}`)],
         `On the critical path: ${this.prio[c.id].unblocks_ids.join(", ")} wait${unblocks === 1 ? "s" : ""} on it. Release it first.`) : null,
       // (An untracked Todo card says its place in the queue on its bottom line instead.)
