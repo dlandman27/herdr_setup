@@ -588,6 +588,9 @@ export default class PipelineBoard extends View {
     // (The centre's chat box keeps its draft; the side panel's chats keep theirs, per chat, above.)
     if (props()?.part === "main") keepDraft(this.sessReply, "main");
     else if (props()?.part === "session") keepDraft(this.sessReply, `sess:${props().session}`);
+    // Each project's tab (Overview, Board, …) as it was: kept in shared state, so a reload (an update to the
+    // board) opens the project where you were, not on its Overview.
+    this.projTab = { ...(shared("pipeline.projTabs") ?? {}) };
     // The board's search (its toolbar's search button): narrows the lists to matching tickets.
     this.boardQ = InputState.new({ placeholder: "Find a ticket: ID, title, PR, service…" });
     this.boardQ.on("change", (_e, cx) => cx.notify());
