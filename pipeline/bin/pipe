@@ -2693,10 +2693,39 @@ def cmd_revive(args):
     print(json.dumps({"ticket": i, "revived": r} if r else {"ticket": i, "revived": [], "note": "its bots are running"}))
 
 
+def running_queen(h):
+    """A queen of hive `h` already running somewhere other than its registered lead terminal: Claude in the
+    foreground, resuming the registered lead session or named as its queen (queen-<slug>). None if none."""
+    sid = (h.get("lead_session") or {}).get("id")
+    name = f"queen-{slug(h['project'])}"[:32]
+    for addr, x in live_terminals().items():
+        try:
+            g = json.loads(hc("get", addr, "--json").stdout or "{}")
+        except json.JSONDecodeError:
+            continue
+        fg = (g.get("foreground") or {})
+        if g.get("state") not in (None, "live") or not str(fg.get("name") or "").startswith("claude"):
+            continue
+        argv = fg.get("argv") or []
+        if (sid and sid in argv) or str(g.get("name") or "").startswith(name):
+            return addr
+    return None
+
+
 def revive_queen(name):
     h = read_hive(name) or die(f"no hive named {name!r}")
     if h.get("lead") and bot_running(h["lead"]):
         return {"queen": h["lead"], "note": "already running"}
+    # (After a restart a queen can be running in another terminal, e.g. a chat that resumed her session,
+    # while the registered one is a bare shell: reviving there made two queens giving bots conflicting
+    # orders. Adopt the running one as the lead instead.)
+    other = running_queen(h)
+    if other:
+        with locked():
+            h = read_hive(name)
+            h["lead"] = other
+            write_hive(h)
+        return {"queen": other, "note": "already running in another terminal: registered it as the lead"}
     room_for_bot(f"{h['project']}'s queen")
     sess = h.get("lead_session") or {}
     work = os.path.expanduser(config().get("work_dir", "~/Documents/projects/chalkboard"))
