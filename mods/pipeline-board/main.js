@@ -5646,10 +5646,18 @@ export default class PipelineBoard extends View {
 
     // Linear's card: the ID on top, the title, then a row of small outlined chips (milestone, what it
     // unblocks, its place in the pull queue, paused, its PRs), then what's happening now.
-    // The ID, and what it touches (its service / repo) at the right.
-    const top = h_flex().gap(6).items_center().min_w(0).h(18).text_size(T.sm).text_color(O.mutedFg).child(div().flex_none().child(c.id))
+    // The ID, and the bot on it at the right: its face in a disc (red when it isn't running), its name on hover.
+    const faceWho = c.stuck?.robot ?? c.robot ?? (c.botDown ? Object.values(c.raw?.robots ?? {})[0] : null);
+    const faceEl = !faceWho ? null : c.botDown
+      ? div().id(`bdown-${c.id}`).size(22).flex_none().rounded_full().bg(O.failed + "33").border(1).border_color(O.failed + "99")
+        .flex().items_center().justify_center().tooltip(`${faceWho} isn't running: Revive brings it back`)
+        .child(div().opacity(0.6).child(blob(faceWho, blobStatus({ running: false, waiting: false, stage: c.stage }), 16)))
+      : div().id(`bface-${c.id}`).size(22).flex_none().rounded_full().bg(O.fg + "14").border(1).border_color(O.cardEdge)
+        .flex().items_center().justify_center().tooltip(String(faceWho))
+        .child(blob(faceWho, blobStatus({ running: true, waiting: Boolean(c.you), status: c.stuck?.status, stage: c.stage }), 16));
+    const top = h_flex().gap(6).items_center().min_w(0).h(22).text_size(T.sm).text_color(O.mutedFg).child(div().flex_none().child(c.id))
       .child(div().flex_1())
-      .when(Boolean(c.service), (el) => el.child(div().min_w(0).truncate().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(c.service)));
+      .when(Boolean(faceEl), (el) => el.child(faceEl));
     const chip = (id, kids, tip = null) => h_flex().id(id).flex_none().h(22).px(8).gap(5).items_center().rounded_full()
       .border(1).border_color(O.border).font_family(SANS).text_size(T.xs).text_color(O.mutedFg)
       .when(Boolean(tip), (el) => el.tooltip(tip)).children(kids);
@@ -5705,7 +5713,7 @@ export default class PipelineBoard extends View {
       ];
       now = v_flex().gap(8)
         .child(h_flex().gap(8).items_start()
-          .child(div().pt(1).flex_none().child(c.robot ? blob(c.robot, "waiting", 20) : ui.dot(O.needs, 8)))
+          .child(div().pt(5).flex_none().child(ui.dot(O.needs, 8)))
           .child(div().flex_1().min_w(0).text_size(T.sm).line_height(1.4).text_color(O.fg).child(twoLines(this.stageAsk(c.raw) ?? c.needs ?? "Needs you", 110))))
         .when(answers.length > 0, (el) => el.child(h_flex().gap(6).flex_wrap().children(answers)));
     } else if (c.phase === "todo" && !c.tracked) {
@@ -5739,10 +5747,7 @@ export default class PipelineBoard extends View {
       const branch = pr?.branch ?? c.raw?.branch ?? null;
       now = v_flex().gap(4).min_w(0)
         .child(h_flex().gap(8).items_center().min_w(0).min_h(24).text_size(T.xs)
-          // The bot as a face in a small round disc; its name on hover.
-          .child(div().id(`bface-${c.id}`).size(22).flex_none().rounded_full().bg(O.fg + "14").border(1).border_color(O.cardEdge)
-            .flex().items_center().justify_center().tooltip(String(who))
-            .child(c.robot ? blob(c.robot, blobStatus({ running: true, waiting: false, stage: c.stage }), 16) : statusPie("build", 12)))
+          .child(statusPie("build", 14))
           .child(div().min_w(0).truncate().font_medium().text_color(O.fg + "cc").child(what || c.label))
           .when(busy, (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(10).flex_none().text_color(O.working).spin(900)))
           .child(div().flex_1())
@@ -5766,12 +5771,6 @@ export default class PipelineBoard extends View {
         : [c.label ?? c.linearStatus ?? "Not started", O.mutedFg];
       now = h_flex().gap(8).items_center().min_w(0).min_h(24).text_size(T.xs)
         .child(c.stage === "shipping" ? svg("mods/pipeline-board/siren.svg").size(14).flex_none().text_color(O.failed).spin(700)
-          : who && c.botDown ? div().id(`bdown-${c.id}`).size(22).flex_none().rounded_full().bg(O.failed + "33").border(1).border_color(O.failed + "99")
-            .flex().items_center().justify_center().tooltip(`${who} isn't running: Revive brings it back`)
-            .child(div().opacity(0.6).child(blob(who, blobStatus({ running: false, waiting: false, stage: c.stage }), 16)))
-          : who ? div().id(`bface2-${c.id}`).size(22).flex_none().rounded_full().bg(O.fg + "14").border(1).border_color(O.cardEdge)
-            .flex().items_center().justify_center().tooltip(String(who))
-            .child(blob(who, blobStatus({ running: !c.botDown, waiting: false, status: c.stuck?.status, stage: c.stage }), 16))
           : statusPie(c.phase, 14))
         // (The bot is its face, its name on hover: no name in the line.)
         .child(div().min_w(0).truncate().font_medium().text_color(doing[1]).child(doing[0]))
@@ -5783,7 +5782,9 @@ export default class PipelineBoard extends View {
     }
 
     // The service and a Linear mismatch, quietly at the end.
-    const foot = linearOff ? h_flex().gap(6).items_center().min_w(0).h(18)
+    const foot = (c.service || linearOff) ? h_flex().gap(6).items_center().min_w(0).h(18)
+      // What it touches (its service / repo), bottom left.
+      .when(Boolean(c.service), (el) => el.child(div().min_w(0).truncate().font_family(MONO).text_size(T.xs).text_color(O.passive).child(c.service)))
       .child(div().flex_1())
       .when(Boolean(linearOff), (el) => el.child(div().id(`lin-${c.id}`).flex_none().text_size(T.xs).text_color(O.validating)
         .tooltip(String(c.raw?.linear_error ?? "Linear's status doesn't match")).child("Linear out of sync")))
