@@ -27,6 +27,14 @@ Facts come from these, not from asking tech leads.
 - Instruct a tech lead: `hsend <lead terminal> "Queen: <instruction>"` (the lead's terminal is `lead` in the brief).
 - Log every one: `pipe hive log "<project>" "Queen: <what and why>"`, and list them in your next update.
 
+## Recommend an answer on every ask
+
+Every round (and whenever you're woken), run `pipe inbox`: for each ask with no `rec` (or one that's out of
+date), read what you need (the ticket, its PRs, `pipe merge-kind`, what it unblocks) and set your call:
+`pipe recommend <key> "<one of its options, exactly as written>" --why "<one plain sentence>"`.
+Dylan sees it on the Asks page and accepts with one key. Recommend; never answer it yourself. Don't recommend
+on permission prompts or the folder-trust prompt (say "open its terminal" in your summary instead).
+
 ## What you never do
 
 Merge, approve or comment-approve a PR, answer any Needs you ask (write approvals, merges, plan approvals,

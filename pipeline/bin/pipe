@@ -664,7 +664,8 @@ def inbox_items():
         items.append({"key": f"t:{t['id']}", "kind": "permission" if n.get("kind") == "permission" else "ticket", "id": t["id"],
                       "title": t.get("title") or "", "text": n.get("text", ""), "detail": n.get("detail"), "options": n.get("options") or [],
                       "from": frm, "role": role, "name": robot or role.title(), "face": f"robots/{face}",
-                      "at": n.get("at"), "running": bool(frm) and bot_running(frm, live)})
+                      "at": n.get("at"), "running": bool(frm) and bot_running(frm, live),
+                      "ask": ask_kind(n, t), "rec": n.get("rec"), "snooze": n.get("snooze"), "stage": t.get("stage"), "parked": bool(t.get("parked"))})
     for n_ in sorted(os.listdir(PROJECTS)) if os.path.isdir(PROJECTS) else []:
         if not n_.endswith(".json"):
             continue
@@ -678,8 +679,41 @@ def inbox_items():
         frm = n.get("from") or h.get("lead")
         items.append({"key": f"h:{h['project']}", "kind": "hive", "id": h["project"], "title": h["project"], "text": n.get("text", ""),
                       "detail": None, "options": n.get("options") or [], "from": frm, "role": "queen", "name": h.get("queen") or "Queen",
-                      "face": f"queens/{slug(h.get('queen') or '')}", "at": n.get("at"), "running": bool(frm) and bot_running(frm, live)})
+                      "face": f"queens/{slug(h.get('queen') or '')}", "at": n.get("at"), "running": bool(frm) and bot_running(frm, live),
+                      "ask": ask_kind(n, None), "rec": n.get("rec"), "snooze": n.get("snooze")})
+    # What each unblocks (the critical path), for ordering on the Asks page.
+    try:
+        pr = {x["id"]: x for x in priorities()}
+        for it in items:
+            p = pr.get(it["id"]) or {}
+            it["unblocks"], it["unblocks_ids"] = p.get("unblocks", 0), p.get("unblocks_ids", [])
+    except Exception:
+        pass
     return sorted(items, key=lambda x: x.get("at") or "")
+
+
+def ask_kind(n, t):
+    """What sort of ask it is, for grouping: permission, trust, merge, write, release, plan, question."""
+    text, opts = (n.get("text") or ""), " ".join(n.get("options") or [])
+    if n.get("kind") == "permission":
+        return "permission"
+    if n.get("trust"):
+        return "trust"
+    if t is None:
+        return "plan" if re.search(r"approve|PRD|tech plan|breakdown|release plan", text, re.I) else "question"
+    stage = t.get("stage") or ""
+    if stage == "ready-to-ship" or re.search(r"\brelease\b|ship it|to prod", text, re.I):
+        return "release"
+    if stage in ("ready-to-merge", "review-alpha-pr") or re.search(r"\bmerge\b", text + " " + opts, re.I):
+        return "merge"
+    if re.search(r"go ahead|\bwrites?\b|cb deploy|seed|migrat", text + " " + opts, re.I):
+        return "write"
+    return "question"
+
+
+def snoozed(it):
+    s = it.get("snooze")
+    return bool(s) and parse_time(s) > datetime.now(timezone.utc)
 
 
 def cmd_inbox(args):
@@ -1504,10 +1538,135 @@ def cmd_answer(args):
             h.setdefault("log", []).append({"at": now(), "text": f"Dylan: {text} ({item['text']})", "phase": h.get("phase", "building")})
             write_hive(h)
     else:
-        if frm and bot_running(frm, live):
-            send(frm, f'Dylan\'s answer to "{item["text"]}": {text}')
+        t = read(item["id"], must=False) or {}
+        deps = (t.get("needs") or {}).get("deps") or []
+        if re.match(r"merge early", text, re.I) and deps:
+            cmd_hold([item["id"], *[x for d in deps for x in ("--after", d)]])
         cmd_clear([item["id"]])
+        msg = f'Dylan\'s answer to "{item["text"]}": {text}'
+        if frm and bot_running(frm, live):
+            send(frm, msg)
+        elif t.get("parked") or (t.get("agents") or t.get("sessions")):
+            try:
+                wake_ticket(item["id"], msg)
+            except SystemExit as e:
+                print(f"pipe: wake {item['id']}: {e}", file=sys.stderr)
     print(json.dumps({"answered": key, "with": text}))
+
+
+def _ask_entity(key, fn):
+    """Change a waiting ask (t:ID or h:PROJECT) in place: fn(needs)."""
+    kind, _, ident = key.partition(":")
+    with locked():
+        if kind == "t":
+            t = read(norm_id(ident))
+            if not t.get("needs"):
+                die(f"nothing waiting for {key}")
+            fn(t["needs"])
+            write(t)
+        elif kind == "h":
+            h = read_hive(ident) or die(f"no project {ident!r}")
+            if not h.get("needs"):
+                die(f"nothing waiting for {key}")
+            fn(h["needs"])
+            write_hive(h)
+        else:
+            die("KEY is t:PLAT-123 or h:Project name")
+
+
+def cmd_recommend(args):
+    """recommend KEY ANSWER --why TEXT   the Queen's recommended answer to an ask (shown on the Asks page)"""
+    o, rest = opts(args, ["why"])
+    if len(rest) < 2:
+        die('usage: pipe recommend t:PLAT-1 "Merge" --why "…"')
+    ans = " ".join(rest[1:])
+    _ask_entity(rest[0], lambda n: n.__setitem__("rec", {"answer": ans, "why": o.get("why") or "", "at": now()}))
+    print(json.dumps({"key": rest[0], "rec": ans}))
+
+
+def cmd_snooze(args):
+    """snooze KEY --for 2h|30m|1d | --until ISO | --clear   hide an ask from Needs you until then"""
+    o, rest = opts(args, ["for", "until"])
+    if not rest:
+        die("usage: pipe snooze t:PLAT-1 --for 2h | --until 2026-12-16T09:00 | --clear")
+    if "--clear" in rest:
+        until = None
+    elif o.get("until"):
+        until = parse_time(o["until"] if "T" in o["until"] else o["until"] + "T09:00:00").astimezone(timezone.utc).isoformat()
+    else:
+        m = re.match(r"(\d+)\s*([mhd])", o.get("for") or "2h") or die("--for like 30m, 2h or 1d")
+        until = (datetime.now(timezone.utc) + timedelta(**{{"m": "minutes", "h": "hours", "d": "days"}[m.group(2)]: int(m.group(1))})).isoformat()
+    _ask_entity(rest[0], lambda n: n.__setitem__("snooze", until) if until else n.pop("snooze", None))
+    print(json.dumps({"key": rest[0], "snooze": until}))
+
+
+# Standing rules Dylan sets: asks of a kind (and matching words) answered the same way every time, by the
+# sweep, and logged. Never for permission prompts, the folder-trust prompt or a release to prod.
+RULES = os.path.join(ROOT, "rules.json")
+RULE_KINDS = {"write", "merge", "question", "plan"}
+
+
+def read_rules():
+    try:
+        return json.load(open(RULES))
+    except (OSError, json.JSONDecodeError):
+        return []
+
+
+def cmd_rule(args):
+    """rule add --kind write|merge|question|plan --answer TEXT [--match REGEX] [--note TEXT] | ls | rm N   standing answers"""
+    sub = args[0] if args else "ls"
+    rules = read_rules()
+    if sub == "add":
+        o, _ = opts(args[1:], ["kind", "match", "answer", "note"])
+        if o.get("kind") not in RULE_KINDS:
+            die(f"--kind one of {', '.join(sorted(RULE_KINDS))} (never permission, trust or release)")
+        if not o.get("answer"):
+            die("--answer TEXT (one of the ask's options, as it reads)")
+        try:
+            re.compile(o.get("match") or "")
+        except re.error as e:
+            die(f"--match isn't a valid pattern: {e}")
+        rules.append({"kind": o["kind"], "match": o.get("match") or "", "answer": o["answer"], "note": o.get("note") or "", "at": now(), "used": 0})
+    elif sub == "rm":
+        i = int(args[1]) - 1 if len(args) > 1 and args[1].isdigit() else -1
+        if not 0 <= i < len(rules):
+            die("usage: pipe rule rm N (pipe rule ls numbers them)")
+        rules.pop(i)
+    elif sub != "ls":
+        die("usage: pipe rule add … | ls | rm N")
+    if sub != "ls":
+        with open(RULES + ".tmp", "w") as f:
+            json.dump(rules, f, indent=1)
+        os.replace(RULES + ".tmp", RULES)
+    print(json.dumps([{"n": i + 1, **r} for i, r in enumerate(rules)], indent=1))
+
+
+def apply_rules():
+    """The sweep's part: answer each waiting ask a standing rule covers (its answer must be one of the ask's options)."""
+    rules = read_rules()
+    if not rules:
+        return []
+    done, changed = [], False
+    for it in inbox_items():
+        if snoozed(it) or it.get("ask") not in RULE_KINDS:
+            continue
+        for r in rules:
+            opts_ = [o.lower() for o in it.get("options") or []]
+            if r["kind"] == it["ask"] and (not r.get("match") or re.search(r["match"], it["text"], re.I)) and (not opts_ or r["answer"].lower() in opts_):
+                try:
+                    cmd_answer([it["key"], r["answer"]])
+                except SystemExit:
+                    break
+                r["used"] = r.get("used", 0) + 1; changed = True
+                done.append({"key": it["key"], "answer": r["answer"], "rule": r.get("note") or r.get("match") or r["kind"]})
+                cmd_hive_log_for(it["id"], f"Standing rule ({r.get('note') or r['kind']}): answered {it['id']}'s ask with \"{r['answer']}\"")
+                break
+    if changed:
+        with open(RULES + ".tmp", "w") as f:
+            json.dump(rules, f, indent=1)
+        os.replace(RULES + ".tmp", RULES)
+    return done
 
 
 def cmd_whoami(args):
@@ -2317,6 +2476,11 @@ def cmd_sweep(args):
                     cmd_sync([])
         except Exception as e:
             print(f"pipe: linear sync: {e}", file=sys.stderr)
+        try:
+            for x in apply_rules():
+                print(f"{x['key']}: answered \"{x['answer']}\" by rule ({x['rule']})")
+        except Exception as e:
+            print(f"pipe: rules: {e}", file=sys.stderr)
         try:
             for x in watchdog():
                 print(f"{x['id']}: {x['role']}: {x['what']}")
@@ -3453,7 +3617,7 @@ def cmd_help(args=None):
 COMMANDS = {
     "stages": cmd_stages, "start": cmd_start, "set": cmd_set, "note": cmd_note, "need": cmd_need,
     "clear": cmd_clear, "field": cmd_field, "pr": cmd_pr, "agent": cmd_agent, "spawn": cmd_spawn,
-    "kickoff": cmd_kickoff, "watchdog": cmd_watchdog, "brief": cmd_brief, "overseer": cmd_overseer, "pull": cmd_pull, "park": cmd_park, "wake": cmd_wake, "retire": cmd_retire, "draft": cmd_draft, "copy": cmd_copy, "linear": cmd_linear, "sync": cmd_sync, "sweep": cmd_sweep, "pause": cmd_pause, "revive": cmd_revive, "revive-queen": cmd_revive_queen, "alive": cmd_alive, "agents": cmd_agents, "inbox": cmd_inbox, "approvals": cmd_approvals, "recheck": cmd_recheck, "fix": cmd_fix, "priority": cmd_priority, "merge": cmd_merge, "blockers": cmd_blockers, "merge-kind": cmd_merge_kind, "hold": cmd_hold, "release-check": cmd_release_check, "block": cmd_block, "explain": cmd_explain, "open": cmd_open, "scout": cmd_scout, "sim": cmd_sim, "mobile-test": cmd_mobile_test, "report": cmd_report, "research": cmd_research, "track": cmd_track, "timeline": cmd_timeline, "answer": cmd_answer, "whoami": cmd_whoami, "session": cmd_session, "resume": cmd_resume, "milestone": cmd_milestone, "release-plan": cmd_release_plan, "captain": cmd_captain, "issue": cmd_issue, "project": cmd_project, "hive": cmd_hive, "config": cmd_config, "memory": cmd_memory, "queen": cmd_queen,
+    "kickoff": cmd_kickoff, "watchdog": cmd_watchdog, "brief": cmd_brief, "overseer": cmd_overseer, "pull": cmd_pull, "park": cmd_park, "wake": cmd_wake, "retire": cmd_retire, "draft": cmd_draft, "copy": cmd_copy, "linear": cmd_linear, "sync": cmd_sync, "sweep": cmd_sweep, "pause": cmd_pause, "revive": cmd_revive, "revive-queen": cmd_revive_queen, "alive": cmd_alive, "agents": cmd_agents, "inbox": cmd_inbox, "approvals": cmd_approvals, "recheck": cmd_recheck, "fix": cmd_fix, "priority": cmd_priority, "merge": cmd_merge, "blockers": cmd_blockers, "recommend": cmd_recommend, "snooze": cmd_snooze, "rule": cmd_rule, "merge-kind": cmd_merge_kind, "hold": cmd_hold, "release-check": cmd_release_check, "block": cmd_block, "explain": cmd_explain, "open": cmd_open, "scout": cmd_scout, "sim": cmd_sim, "mobile-test": cmd_mobile_test, "report": cmd_report, "research": cmd_research, "track": cmd_track, "timeline": cmd_timeline, "answer": cmd_answer, "whoami": cmd_whoami, "session": cmd_session, "resume": cmd_resume, "milestone": cmd_milestone, "release-plan": cmd_release_plan, "captain": cmd_captain, "issue": cmd_issue, "project": cmd_project, "hive": cmd_hive, "config": cmd_config, "memory": cmd_memory, "queen": cmd_queen,
     "show": cmd_show, "ls": cmd_ls, "archive": cmd_archive, "repo": cmd_repo, "help": cmd_help,
 }
 
