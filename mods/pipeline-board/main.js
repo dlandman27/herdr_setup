@@ -5650,14 +5650,35 @@ export default class PipelineBoard extends View {
     const faceWho = c.stuck?.robot ?? c.robot ?? (c.botDown ? Object.values(c.raw?.robots ?? {})[0] : null);
     const faceEl = !faceWho ? null : c.botDown
       ? div().id(`bdown-${c.id}`).size(22).flex_none().rounded_full().bg(O.failed + "33").border(1).border_color(O.failed + "99")
-        .flex().items_center().justify_center().tooltip(`${faceWho} isn't running: Revive brings it back`)
+        .flex().items_center().justify_center()
         .child(div().opacity(0.6).child(blob(faceWho, blobStatus({ running: false, waiting: false, stage: c.stage }), 16)))
       : div().id(`bface-${c.id}`).size(22).flex_none().rounded_full().bg(O.fg + "14").border(1).border_color(O.cardEdge)
-        .flex().items_center().justify_center().tooltip(String(faceWho))
+        .flex().items_center().justify_center()
         .child(blob(faceWho, blobStatus({ running: true, waiting: Boolean(c.you), status: c.stuck?.status, stage: c.stage }), 16));
+    // Hovering the face: a small card with who it is, what it's doing, and its buttons (Chat, Pause / Resume,
+    // Revive), instead of buttons over the card.
+    const botCard = () => {
+      const ag = c.agent ? agents().find((a) => a.address === c.agent) : null;
+      const doingNow = c.botDown ? "Not running" : c.raw?.parked ? `Parked · waiting on ${c.raw.parked.waiting}` : String(ag?.title ?? "").replace(/^[^A-Za-z0-9]+/, "").trim() || c.label || c.stage;
+      const btn = (id, label, onClick, kind = null) => ui.button(`${id}-${c.id}`, label, { variant: kind ?? "secondary", size: "xs", onClick });
+      const role = Object.entries(c.raw?.robots ?? {}).find(([, n]) => n === faceWho)?.[0];
+      return v_flex().id(`botcard-${c.id}`).mt(6).w(240).p(12).gap(10).rounded(R.lg).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg().text_color(O.fg)
+        .child(h_flex().gap(10).items_center()
+          .child(blob(faceWho, blobStatus({ running: !c.botDown, waiting: Boolean(c.you), status: c.stuck?.status, stage: c.stage }), 28))
+          .child(v_flex().min_w(0).child(div().truncate().text_size(T.base).font_semibold().child(faceWho))
+            .child(div().truncate().text_size(T.xs).text_color(O.mutedFg).child(`${role ? JOB(role) : "Bot"} · ${c.id}`))))
+        .child(div().text_size(T.sm).line_height(1.4).text_color(c.botDown ? O.failed : O.fg + "cc").child(doingNow))
+        .child(h_flex().gap(6).flex_wrap()
+          .when(Boolean(c.botDown), (el) => el.child(btn("bc-revive", "Revive", (cx) => this.revive(c, cx), "default")))
+          .when(Boolean(chat) && !c.botDown, (el) => el.child(btn("bc-chat", "Chat", () => this.popChat(this.agentOf(c, chat)), "default")))
+          .when(c.tracked && c.phase !== "todo" && c.phase !== "shipped", (el) => el.child(c.stage === "paused"
+            ? btn("bc-resume", "Resume", (cx) => resumeTicket(c.id).then(() => this.reload(cx)))
+            : btn("bc-pause", "Pause", (cx) => pauseTicket(c.id).then(() => this.reload(cx))))));
+    };
     const top = h_flex().gap(6).items_center().min_w(0).h(22).text_size(T.sm).text_color(O.mutedFg).child(div().flex_none().child(c.id))
       .child(div().flex_1())
-      .when(Boolean(faceEl), (el) => el.child(faceEl));
+      .when(Boolean(faceEl), (el) => el.child(HoverCard.new(`botc-${c.id}`).anchor("top_right").open_delay(250).close_delay(200)
+        .trigger(faceEl).content(botCard())));
     const chip = (id, kids, tip = null) => h_flex().id(id).flex_none().h(22).px(8).gap(5).items_center().rounded_full()
       .border(1).border_color(O.border).font_family(SANS).text_size(T.xs).text_color(O.mutedFg)
       .when(Boolean(tip), (el) => el.tooltip(tip)).children(kids);
@@ -5823,7 +5844,7 @@ export default class PipelineBoard extends View {
       .when(chips.length > 0, (el) => el.child(h_flex().gap(6).flex_wrap().children(chips)))
       .child(now)
       .when(Boolean(foot), (el) => el.child(foot))
-      .when(hover, (el) => el.child(tools));
+      ;
   }
 
   chip(t, text, url) {
