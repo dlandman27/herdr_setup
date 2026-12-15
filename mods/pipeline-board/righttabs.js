@@ -254,6 +254,7 @@ export const rightTabsMethods = {
     const ask = (op, extra = {}) => setShared("pipeline.tabOp", { op, ...extra, at: Date.now() });
     if (!t) return div().size_full().bg(headBg());
     const v = t.view;
+    const icon = (path, color = O.mutedFg) => svg(`mods/${path}.svg`).size(14).flex_none().text_color(color);
     return h_flex().id(`ph-${which}`).size_full().px(10).gap(8).items_center().rounded_t(18).bg(picked ? NEUTRAL[800] : headBg()).font_family(SANS)
       .border_b(1).border_color(picked ? O.fg + "40" : O.border).cursor_pointer()
       .tooltip(picked ? "Clicking a tab shows it here" : "Click to pick this half: clicking a tab then shows it here")
