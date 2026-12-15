@@ -4823,7 +4823,8 @@ export default class PipelineBoard extends View {
   loadPrs(urls, cx) {
     this.prLoading = true;
     this.prState ??= {};
-    const fields = "state,isDraft,title,reviewDecision,statusCheckRollup,additions,deletions,baseRefName,mergedAt";
+    // (Reviews with their commit, pending requests, the head and mergeability: the Waiting on review card.)
+    const fields = "state,isDraft,title,reviewDecision,statusCheckRollup,additions,deletions,baseRefName,mergedAt,reviews,reviewRequests,headRefOid,mergeable";
     cx.spawn(async (cx) => {
       for (let i = 0; i < urls.length; i += 4) {
         await Promise.all(urls.slice(i, i + 4).map(async (url) => {
@@ -5614,7 +5615,8 @@ export default class PipelineBoard extends View {
     if (this.prLoading || !this.renderCx || props()?.part !== "main" || this.pageOf() !== "board") return;
     if (Date.now() - (this.prSweep ?? 0) < 120000) return;
     this.prSweep = Date.now();
-    const stale = cards.flatMap((c) => (c.prs ?? []).map((p) => p.url)).filter((u) => u && Date.now() - (this.prState?.[u]?.at ?? 0) > 600000);
+    // (Also any read before the board asked for reviews: the Waiting on review card needs them.)
+    const stale = cards.flatMap((c) => (c.prs ?? []).map((p) => p.url)).filter((u) => u && (Date.now() - (this.prState?.[u]?.at ?? 0) > 600000 || !this.prState?.[u]?.reviews));
     if (stale.length) this.loadPrs([...new Set(stale)].slice(0, 24), this.renderCx);
   }
 
@@ -5749,14 +5751,15 @@ export default class PipelineBoard extends View {
         return chip(`mk-${c.id}`, [div().size(6).rounded_full().bg(O.review), div().text_color(O.fg).child(on ? `Waits on ${(mk.on ?? []).map((b) => b.id).join(", ")}` : "Release hold")],
           `Contingent: ${on || mk.hold}. Never auto-merged; by default it waits until that's in prod.`);
       })(),
-      ...prs.map((p) => {
+      // (A Waiting on review card shows its PRs in full below: no PR chips up here.)
+      ...(this.colOf(c) === "review" ? [] : prs).map((p) => {
         const ck = this.prCheck(p.url);
         return chip(`cpr-${c.id}-${p.url}`, [svg("mods/pr-review/icons/pr.svg").size(11).flex_none(), div().child(prLabel(p.url)),
           ...(ck ? [div().font_bold().text_color(ck[1]).child(ck[0])] : [])], ck ? `${prLabel(p.url)} · ${ck[2]}` : prLabel(p.url))
           .cursor_pointer().hover((s) => s.text_color(O.fg).bg(O.hover))
           .on_click((_e, cx) => { cx.stop_propagation(); open(p.url); });
       }),
-      (c.prs ?? []).length > 3 ? chip(`cprm-${c.id}`, [div().child(`+${c.prs.length - 3}`)]) : null,
+      (c.prs ?? []).length > 3 && this.colOf(c) !== "review" ? chip(`cprm-${c.id}`, [div().child(`+${c.prs.length - 3}`)]) : null,
     ].filter(Boolean);
 
     // What's happening now: one line, or (needing you) the question and its answers.
@@ -5792,6 +5795,55 @@ export default class PipelineBoard extends View {
         .when(pos > 0 && !by.length, (el) => el.child(div().id(`todo-q-${c.id}`).flex_none().text_color(O.passive).tooltip("Auto-pull starts it when a build slot frees").child(`Next ${pos}`)))
         .child(starting ? div().flex_none().text_color(O.passive).child("Starting…")
           : this.button(t, `start-${c.id}`, btn[0], go, "pipe can't run from Herdr", btn[1]));
+    } else if (c.tracked && this.colOf(c) === "review") {
+      // Waiting on review: the card is about its PRs. Each PR to main: its number, CI, and every reviewer
+      // (✓ approved, ✗ changes, ⚠ approved an older commit, ⏳ asked); then what's left and how long it's waited.
+      const mains = (c.prs ?? []).filter((p) => p.base === "main" || p.base === "master");
+      const list = (mains.length ? mains : (c.prs ?? [])).slice(0, 3);
+      const left = [];
+      const block = (p) => {
+        const s = this.prState?.[p.url] ?? {};
+        const ck = this.prCheck(p.url);
+        const head = s.headRefOid ?? "";
+        const latest = {};
+        for (const r of s.reviews ?? []) if (["APPROVED", "CHANGES_REQUESTED", "DISMISSED"].includes(r.state)) latest[r.author?.login] = r;
+        const asked = (s.reviewRequests ?? []).map((r) => r.login ?? r.name ?? r.slug).filter((n) => n && !latest[n]);
+        const people = [
+          ...Object.entries(latest).filter(([, r]) => r.state !== "DISMISSED").map(([who, r]) => r.state === "CHANGES_REQUESTED" ? [who, "✗", O.failed, "asked for changes"]
+            : head && r.commit?.oid && r.commit.oid !== head ? [who, "⚠", O.review, "approved an older commit"] : [who, "✓", O.ready, "approved"]),
+          ...asked.map((who) => [who, "⏳", O.passive, "review requested"]),
+        ];
+        const ok = people.filter((x) => x[1] === "✓").length;
+        if (s.isDraft) left.push("draft"); else if (s.mergeable === "CONFLICTING") left.push("fix conflicts");
+        else if (ck?.[0] === "✕") left.push("CI failing");
+        else if (people.some((x) => x[1] === "✗")) left.push("changes requested");
+        else if (people.some((x) => x[1] === "⚠")) left.push("re-approval (new commit)");
+        else if (!ok) left.push(asked.length ? `waiting on ${asked.length} reviewer${asked.length === 1 ? "" : "s"}` : "needs a reviewer");
+        return v_flex().id(`rv-${c.id}-${p.url}`).gap(4).min_w(0)
+          .child(h_flex().gap(6).items_center().min_w(0).text_size(T.xs)
+            .child(h_flex().id(`rvl-${c.id}-${p.url}`).gap(4).items_center().min_w(0).cursor_pointer().text_color(O.fg).hover((st) => st.text_color(O.working))
+              .on_click((_e, cx) => { cx.stop_propagation(); open(p.url); })
+              .child(svg("mods/pr-review/icons/pr.svg").size(11).flex_none()).child(div().truncate().font_family(MONO).child(prLabel(p.url))))
+            .child(div().flex_1())
+            .when(Boolean(s.isDraft), (el) => el.child(div().flex_none().text_color(O.passive).child("Draft")))
+            .when(s.mergeable === "CONFLICTING", (el) => el.child(div().flex_none().font_semibold().text_color(O.failed).child("Conflict")))
+            .when(Boolean(ck), (el) => el.child(div().id(`rvc-${c.id}-${p.url}`).flex_none().font_semibold().text_color(ck[1]).tooltip(String(ck[2] ?? "CI")).child(`CI ${ck[0]}`))))
+          .when(people.length > 0, (el) => el.child(h_flex().gap(6).flex_wrap().children(people.map(([who, mark, col, what]) =>
+            h_flex().id(`rvp-${c.id}-${p.url}-${who}`).h(20).px(7).gap(4).items_center().rounded_full().border(1).border_color(O.border)
+              .text_size(T.xs).text_color(O.mutedFg).tooltip(`${who} ${what}`)
+              .child(div().font_bold().text_color(col).child(mark)).child(div().child(who))))))
+          .when(!people.length && !s.isDraft, (el) => el.child(div().text_size(T.xs).text_color(O.passive).child("No reviewers yet")));
+      };
+      const blocks = list.map(block);
+      const summary = c.raw?.parked && !left.length ? "Approved: the shepherd merges it" : left.length ? left[0][0].toUpperCase() + left[0].slice(1) : "Approved · ready to merge";
+      now = v_flex().gap(8).min_w(0)
+        .children(blocks)
+        .child(h_flex().gap(8).items_center().min_w(0).text_size(T.xs)
+          .child(statusPie("review", 12))
+          .child(div().min_w(0).truncate().font_medium().text_color(left.length ? O.fg + "cc" : O.ready).child(summary))
+          .child(div().flex_1())
+          .when(Boolean(action), (el) => el.child(action))
+          .when(!action && Boolean(c.since), (el) => el.child(div().flex_none().font_family(MONO).text_color(O.passive).tooltip("Waiting this long").child(ago(c.since)))));
     } else if (c.tracked && this.colOf(c) === "build" && !c.stuck && !c.botDown && !c.raw?.parked) {
       // Building: who's on it and what it's doing right now (Claude's own title for its terminal), then
       // its branch, its PR's checks and how long it's been at this step.
