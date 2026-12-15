@@ -195,7 +195,8 @@ export function asksPage(view, cx) {
 
   // The page: the picked ask in full (the list is in the nav), and the standing rules under it.
   const page = v_flex().id("asks-page").flex_1().min_h(0).px(12).pt(4).pb(12)
-    .child(v_flex().id("asks-detail").flex_1().min_h(0).p(24).gap(12).rounded(R.box).bg(O.fg + "08").border(1).border_color(O.cardEdge).overflow_y_scrollbar()
+    // (Centred: the ask in a column down the middle of the page.)
+    .child(v_flex().id("asks-detail").flex_1().min_h(0).p(24).gap(12).items_center().rounded(R.box).bg(O.fg + "08").border(1).border_color(O.cardEdge).overflow_y_scrollbar()
       .child(v_flex().w_full().max_w(760).gap(12)
         .child(detail)
         .when(Boolean(rulesBox), (el) => el.child(div().h(1).bg(O.border)).child(rulesBox)))

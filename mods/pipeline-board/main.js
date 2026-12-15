@@ -1480,7 +1480,7 @@ export default class PipelineBoard extends View {
     const scope = this.scopeOf(), page = this.pageOf();
     const names = this.hiveNames();
     const go = (sc, pg) => setShared("pipeline.goScope", { scope: sc, page: pg, at: Date.now() });
-    const here = names.includes(scope) || scope === "unsorted" ? "projects" : scope === "all" ? (page === "assistants" || page === "system" || page === "asks" ? page : "tickets") : scope;
+    const here = names.includes(scope) || scope === "unsorted" ? "projects" : scope === "all" ? (page === "assistants" || page === "system" || page === "asks" || page === "releases" ? page : "tickets") : scope;
     // The rail's hover panel lists the place whose icon the pointer is on ("pipeline.peekPlace").
     // (Shutting, it keeps the list it had while it slides away.)
     const place = props()?.part !== "peek" ? here : peeking() || !this.peekLast ? (this.peekLast = shared("pipeline.peekPlace") ?? here) : this.peekLast;
@@ -1494,6 +1494,8 @@ export default class PipelineBoard extends View {
       ["tickets", "My issues", "pipeline-board/icons/ticket", 0, false, () => go("all", "board")],
       // Asks: everything waiting on you, on its own page (the top bar's drawer is the quick look).
       ["asks", "Asks", "pr-review/icons/status-review", sd.needCount ?? 0, (sd.needCount ?? 0) > 0, () => go("all", "asks")],
+      // Releases: every release across projects, its named steps; a dot when one is waiting on you.
+      ["releases", "Releases", "pr-review/icons/version", 0, false, () => go("all", "releases")],
       ["prs", "Reviews", "pr-review/icons/pr", prs.length, false, () => go("prs", "review")],
       ["projects", "Projects", "pr-review/icons/project", names.length, false, () => go("projects", "projects")],
       ["agents", "Chats", "pipeline-board/icons/chat", agents.length, waitingAgents > 0, () => { setShared("pipeline.sessSel", null); go("agents", "running"); }],
@@ -1596,7 +1598,7 @@ export default class PipelineBoard extends View {
     // What a place lists in the nav: Chats' chats, Reviews' PRs, the projects, Needs you's filters, Tickets' pages.
     const listOf = (place) => {
       this.navTint = tintOf(place);
-        const listed = place === "agents" || place === "prs" || place === "tickets" || place === "projects" || place === "settings" || place === "assistants" || place === "asks";
+        const listed = place === "agents" || place === "prs" || place === "tickets" || place === "projects" || place === "settings" || place === "assistants" || place === "asks" || place === "releases";
         const pq = (this.projQ?.value?.() ?? "").trim().toLowerCase();
         const rows = place === "projects" ? names.filter((n) => !pq || n.toLowerCase().includes(pq)).flatMap((n) => {
           // Each project is an accordion of its pages: the one you're in opens by itself (unless you shut
@@ -1644,6 +1646,7 @@ export default class PipelineBoard extends View {
           : place === "assistants" ? this.assistantsNav()
           // Asks: the list in the nav (grouped, batch picks); the picked one opens on the page.
           : place === "asks" ? asksNav(this, this.renderCx)
+          : place === "releases" ? this.releasesNav()
           // Settings as the other side lists: its title, then its sections (the page shows the one picked).
           : place === "settings" ? v_flex().id("settings-nav").size_full().min_h(0)
             .child(h_flex().flex_none().h(32).mx(10).mt(10).mb(4).pl(4).items_center().text_size(T.lg).font_semibold().text_color(O.fg).child("Settings"))
@@ -2138,6 +2141,7 @@ export default class PipelineBoard extends View {
     if (v === "reviews") return "review";
     if (v === "bots") return "running";
     if (v === "asks") return "asks";
+    if (v === "releases") return "releases";
     if (v === "inbox") return "needs";
     if (v === "board" || v === "unsorted") return "board";
     if (this.hiveNames().includes(v)) return this.projTab?.[v] ?? "overview";
@@ -2183,7 +2187,7 @@ export default class PipelineBoard extends View {
     }
     const proj = this.hiveNames().includes(scope);
     // Pages under All besides its listed ones: Assistants (its own place in the nav) and the bots dashboard.
-    const extras = proj ? PROJECT_PAGES.map(([k]) => k) : scope === "all" ? [...ALL_PAGES.map(([k]) => k), "assistants", "bots", "system", "asks"] : [];
+    const extras = proj ? PROJECT_PAGES.map(([k]) => k) : scope === "all" ? [...ALL_PAGES.map(([k]) => k), "assistants", "bots", "system", "asks", "releases"] : [];
     if (page !== "needs" && page !== "board" && !extras.includes(page)) page = "board";
     this.islandMenu = null;
     // (A project's "waiting on you": the Needs you dropdown, not the old page.)
@@ -3518,7 +3522,7 @@ export default class PipelineBoard extends View {
     // (Needs you is a dropdown now, not a page: a stale "needs" / "inbox" view, or anything unknown, is the board.
     // The dropdown's own pane copy still draws it.)
     if (props()?.part === "pane" && (v === "needs" || v === "inbox")) return v;
-    if (["settings", "projects", "reviews", "board", "bots", "assistants", "system", "unsorted", "asks"].includes(v) || (names ?? this.hiveNames()).includes(v)) return v;
+    if (["settings", "projects", "reviews", "board", "bots", "assistants", "system", "unsorted", "asks", "releases"].includes(v) || (names ?? this.hiveNames()).includes(v)) return v;
     return "board";
   }
 
@@ -4047,6 +4051,7 @@ export default class PipelineBoard extends View {
     const view = this.currentView();
     if (view === "projects") return this.projectsView();
     if (view === "asks") return this.pageIn(asksPage(this, this.renderCx));
+    if (view === "releases") return this.pageIn(this.releasesView());
     if (view === "settings") return this.settingsView();
     if (view === "reviews") return reviewsPage(this, this.renderCx, { mode: this.listOffPage() ? "detail" : "both" });
     // My issues: no title (the nav says where you are), just how it shows: Kanban or List.
@@ -4686,9 +4691,11 @@ export default class PipelineBoard extends View {
   // the services in order, the gates, and every ticket at its live stage.
   // Releases going out now, one block per service: where the release is (a step track), its captain and what
   // it's doing, the release PR and its checks, the tickets in it, the latest notes, and the button that's yours.
-  liveReleases(name, cards) {
+  // (name: one project's, or null for every project; only: just that service's block, for the Releases place.)
+  liveReleases(name, cards, only = null) {
     const REL = new Set(["ready", "preparing", "ship", "releasing"]);
-    const mine = cards.filter((c) => c.project === name && c.tracked && (REL.has(c.phase) || c.stage === "monitoring" || c.stage === "escalated"));
+    const mine = cards.filter((c) => (name == null || c.project === name) && c.tracked && (REL.has(c.phase) || c.stage === "monitoring" || c.stage === "escalated")
+      && (only == null || (c.service ?? "Unknown service") === only));
     if (!mine.length) return null;
     const STEPS = [["ready", "Ready"], ["preparing", "Preparing"], ["pr", "Release PR"], ["ok", "Your OK"], ["out", "Going out"], ["watch", "Watching"]];
     const stepOf = (c) => c.stage === "monitoring" || c.stage === "escalated" ? "watch" : c.stage === "shipping" ? "out" : c.stage === "ready-to-ship" ? "ok"
@@ -4771,9 +4778,66 @@ export default class PipelineBoard extends View {
           .child(div().w(54).flex_none().font_family(MONO).text_size(T.xs).text_color(O.passive).child(ago(h.at)))
           .child(div().flex_1().min_w(0).text_size(T.xs).line_height(1.45).text_color(O.mutedFg).child(`${h.id}: ${h.note}`))))));
     };
+    if (only != null) return v_flex().gap(12).children([...groups].map(block));
     return v_flex().gap(12)
       .child(div().text_size(T.xs).font_semibold().text_color(O.mutedFg).child("GOING OUT NOW"))
       .children([...groups].map(block));
+  }
+
+  // The Releases place's list (the nav): every release across projects, a row per service, grouped Waiting on
+  // you / Going out / Ready to start / Shipped this week; a pick opens it on the page.
+  releasesNav() {
+    const cards = this.cards();
+    const REL = new Set(["ready", "preparing", "ship", "releasing"]);
+    const by = new Map();
+    for (const c of cards) {
+      if (!c.tracked) continue;
+      const out = [...(c.raw?.history ?? [])].reverse().find((h) => h.stage === "released" || h.stage === "in-app-release")?.at;
+      const live = REL.has(c.phase) || c.stage === "monitoring" || c.stage === "escalated";
+      const recent = !live && out && Date.now() - new Date(out).getTime() < 7 * 864e5;
+      if (!live && !recent) continue;
+      const k = c.service ?? "Unknown service";
+      if (!by.has(k)) by.set(k, { svc: k, cs: [], out: null });
+      const g = by.get(k); g.cs.push(c); if (recent) g.out = out;
+    }
+    const rows = [...by.values()].map((g) => {
+      const lead = g.cs.find((c) => c.raw?.release_steps) ?? g.cs.find((c) => c.raw?.agents?.release) ?? g.cs[0];
+      const r = releaseNow(lead.raw?.release_steps);
+      const live = g.cs.some((c) => REL.has(c.phase) || c.stage === "monitoring" || c.stage === "escalated");
+      const you = r?.state === "you" || g.cs.some((c) => c.stage === "ready-to-ship");
+      const group = you ? "you" : !live ? "done" : g.cs.every((c) => c.phase === "ready") && !lead.raw?.agents?.release ? "ready" : "out";
+      const version = [...new Set(g.cs.map((c) => c.raw?.version).filter(Boolean))][0];
+      const line = r ? `Step ${r.i} · ${r.name}` : group === "done" ? `Shipped ${ago(g.out)} ago` : group === "ready" ? `${g.cs.length} ready` : lead.label;
+      return { ...g, group, version, line, you };
+    });
+    const sel = shared("pipeline.relSel");
+    const row = (x) => navRow(`rel-${x.svc}`, { on: sel === x.svc, two: true, lead: statusPie(x.group === "done" ? "shipped" : x.group === "ready" ? "ready" : "releasing", 14),
+        go: () => { setShared("pipeline.relSel", x.svc); setShared("pipeline.goScope", { scope: "all", page: "releases", at: Date.now() }); } })
+      .on_click((_e, cx) => { setShared("pipeline.relSel", x.svc); setShared("pipeline.goScope", { scope: "all", page: "releases", at: Date.now() }); cx.notify(); })
+      .child(v_flex().flex_1().min_w(0).gap(1)
+        .child(h_flex().gap(6).items_center().min_w(0)
+          .child(navTitle(x.svc, { on: sel === x.svc }))
+          .when(Boolean(x.version), (el) => el.child(div().flex_none().font_family(MONO).text_size(T.xs).text_color(O.passive).child(`v${String(x.version).replace(/^v/, "")}`)))
+          .when(x.you, (el) => el.child(ui.dot(O.needs, 7))))
+        .child(div().truncate().text_size(T.xs).text_color(x.you ? O.needs : O.mutedFg).child(x.line)));
+    const sections = [["you", "Waiting on you"], ["out", "Going out"], ["ready", "Ready to start"], ["done", "Shipped this week"]]
+      .map(([k, l]) => [k, l, rows.filter((x) => x.group === k)]).filter(([, , xs]) => xs.length);
+    return v_flex().id("rel-nav").size_full().min_h(0)
+      .child(h_flex().flex_none().h(32).mx(10).mt(10).mb(4).pl(4).items_center().text_size(T.lg).font_semibold().text_color(O.fg).child("Releases"))
+      .child(navList("rel-list")
+        .when(!rows.length, (el) => el.child(navNote("Nothing going out.")))
+        .children(sections.flatMap(([k, l, xs]) => [div().id(`relg-${k}`).px(10).pt(10).pb(4).text_size(T.xs).font_medium().text_color(O.mutedFg).child(l), ...xs.map(row)])));
+  }
+
+  // The Releases page: the picked release in full (or every live one).
+  releasesView() {
+    const cards = this.cards();
+    const sel = shared("pipeline.relSel");
+    const one = sel ? this.liveReleases(null, cards, sel) : null;
+    const body = one ?? this.liveReleases(null, cards);
+    return v_flex().flex_1().min_h(0).px(12).pt(4).pb(12)
+      .child(v_flex().id("rel-page").flex_1().min_h(0).p(20).gap(12).items_center().rounded(R.box).bg(NEUTRAL[900] + "e6").border(1).border_color(O.cardEdge).overflow_y_scrollbar()
+        .child(v_flex().w_full().max_w(900).gap(12).child(body ?? ui.emptyState("rel-none", "Nothing going out", "Releases show here once a ticket is ready for prod."))));
   }
 
   releasesPane(name, plan, cards) {
