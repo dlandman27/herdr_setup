@@ -506,6 +506,8 @@ export default class PipelineBoard extends View {
         this.zoneFocus = cx.focus_handle();
         this.webAddr = InputState.new({ placeholder: "Search or enter an address" });
         this.webAddr.on("submit", (_e, cx) => this.webGo(cx));
+        // A click in a half's terminal picks that half (Herdr's focus, checked a few times a second).
+        this.paneFocusT = cx.timer.every(400, () => { try { this.followFocus(focused()?.terminal ?? null); } catch {} });
         this.webAddr.on("focus", () => { this.webAddrTyping = true; });
         this.webAddr.on("blur", (_e, cx) => { this.webAddrTyping = false; this.webAddrShown = null; cx.notify(); });
       }
@@ -984,7 +986,10 @@ export default class PipelineBoard extends View {
   // A trackpad pinch anywhere over this copy zooms the whole app, as ⌘+ / ⌘− do: the pinch adds up
   // and each 15% of it is one step of Herdr's zoom.
   render(cx) {
-    const el = this.renderBody(cx);
+    let el = this.renderBody(cx);
+    // A Hive page in one half of a split right panel: a click anywhere in it picks that half.
+    const pane = props()?.pane;
+    if (pane && el?.on_mouse_down && shared("pipeline.rtSplit")) el = el.on_mouse_down("left", () => { if ((shared("pipeline.rtFocus") ?? "a") !== pane) setShared("pipeline.rtFocus", pane); });
     if (!el?.on_pinch) return el;
     return el.on_pinch((e, cx) => {
       if (e.touch_phase === "started" || e.touch_phase === "ended" || e.touch_phase === "cancelled") { this.pinchAcc = 0; return; }

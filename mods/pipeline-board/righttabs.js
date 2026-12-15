@@ -170,8 +170,10 @@ export const rightTabsMethods = {
     if (splitKey === tab.key || !st.tabs.some((t) => t.key === splitKey)) splitKey = null;
     if ((shared(SPLIT) ?? null) !== splitKey) setShared(SPLIT, splitKey);
     const sv = splitKey ? st.tabs.find((t) => t.key === splitKey).view : null;
-    const splitBody = sv ? (sv.kind === "web" ? { web: sv.url } : this.tabBody(sv)) : null;
-    const body = this.tabBody(v);
+    // (A Hive page in a half knows which half it is: a click in it picks that half.)
+    const inPane = (b, pane) => (b?.mod === "pipeline-board" ? { ...b, props: { ...(b.props ?? {}), pane } } : b);
+    const splitBody = sv ? (sv.kind === "web" ? { web: sv.url } : inPane(this.tabBody(sv), "b")) : null;
+    const body = splitBody ? inPane(this.tabBody(v), "a") : this.tabBody(v);
     let wasOpen = true;
     const wid = webBlock(v);
     return this.editRight((B, C, P, card) => {
@@ -231,6 +233,17 @@ export const rightTabsMethods = {
     setShared(FOCUS, key && !cur ? "b" : key ? (shared(FOCUS) ?? "a") : "a");
     if (!key && !cur) { this.addTab({ kind: "newtab", n: Date.now() }, { background: true }); return this.splitTab([...rightTabs().tabs].pop()?.key); }
     return this.showRight();
+  },
+
+  // Which half has the keyboard (a terminal in it was clicked): that half is picked. Checked a few times a
+  // second by the tab bar's copy (Herdr says which terminal has focus; it can't say which page was clicked).
+  followFocus(term) {
+    const split = shared(SPLIT);
+    if (!split || !term) return;
+    const st = rightTabs();
+    const addrOf = (k) => { const v = st.tabs.find((t) => t.key === k)?.view; return v?.kind === "term" ? v.addr : v?.agent?.addr ?? null; };
+    const pane = addrOf(st.active) === term ? "a" : addrOf(split) === term ? "b" : null;
+    if (pane && (shared(FOCUS) ?? "a") !== pane) setShared(FOCUS, pane);
   },
 
   // A half's header: pick it (tab clicks fill it), or close it (the other takes the whole panel).
