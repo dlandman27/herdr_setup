@@ -502,8 +502,7 @@ export function sessionsPage(view, cx, { mode = "both" } = {}) {
         ...(counts.archived || filter === "archived" ? [["archived", "Archived", { count: counts.archived }]] : [])],
         filter, (k, cx) => { view.chatFilter = k; cx.notify(); })))
     .child(navList("ss-list")
-      // The Queen, pinned on top: the overseer across every project (pipe overseer); opening her wakes her.
-      .when(Boolean(shared("pipeline.overseer")) && filter !== "archived", (el) => el.child(queenRow(view)))
+      // (The overseer Queen's pinned row: gone with her, 2026-12-15.)
       .when(Boolean(view.sessError), (el) => el.child(navNote(view.sessError, { error: true })))
       .when(!list.length, (el) => el.child(navNote(view.sessLoading && !all.length ? "Reading your chats…" : q ? "No chat matches." : "No chats here yet.")))
       // Each group's header folds it (a chevron, then the name and count); folded groups are kept across restarts.

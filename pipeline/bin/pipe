@@ -2526,10 +2526,8 @@ def cmd_sweep(args):
                 print(f"{x['id']}: {x['role']}: {x['what']}")
         except Exception as e:
             print(f"pipe: watchdog: {e}", file=sys.stderr)
-        try:
-            overseer_tick()
-        except Exception as e:
-            print(f"pipe: queen: {e}", file=sys.stderr)
+        # (The overseer Queen's summaries and urgent wakes: off since 2026-12-15, Dylan went back to one
+        # queen per project. overseer_tick() stays for pipe overseer, unused.)
         try:
             pull_all()
         except Exception as e:  # never let the queue stop the sweep

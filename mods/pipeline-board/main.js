@@ -263,8 +263,8 @@ const liveBots = () => {
 // shell (Herdr restarted, the bot not reopened yet) it runs as a command and can wedge the prompt.
 const sendBot = (addr, text) => (addr && !(shared("pipeline.down") ?? []).includes(addr) ? exec(HSEND, [addr, text]) : Promise.resolve({ code: 1, stderr: "not running" }));
 // What the board calls each agent: its job.
-// (A project's "queen" bot is its tech lead now; the Queen is the one overseer, role "overseer".)
-export const JOB = (role) => (role === "queen" ? "Tech lead" : role === "overseer" ? "Queen" : ROLES_SHORT[role] ?? role);
+// (A project's "queen" bot is its queen again: the overseer was dropped on 2026-12-15.)
+export const JOB = (role) => (role === "queen" || role === "overseer" ? "Queen" : ROLES_SHORT[role] ?? role);
 // What each kind of agent does (from its prompt: claude/commands, pipeline/roles), for the Agents
 // page's (i).
 const JOB_ABOUT = {
@@ -3329,7 +3329,7 @@ export default class PipelineBoard extends View {
             .child(div().absolute().left(0).right(0).bottom(-5).child(this.thinking(a, "100%", tint))))
           .when(Boolean(where), (el) => el.child(div().min_w(0).truncate().text_size(T.base).text_color(O.mutedFg).child(where))))
         .child(h_flex().gap(6).items_center().min_w(0).overflow_hidden()
-          .child(div().flex_none().text_size(T.xs).text_color(O.passive).child(queen ? "Tech lead" : JOB(a.role)))
+          .child(div().flex_none().text_size(T.xs).text_color(O.passive).child(queen ? "Queen" : JOB(a.role)))
           .children(queen ? [] : this.prChips(a.prs, 2))))
       .child(h_flex().flex_none().gap(1).items_center()
         .when(Boolean(a.ticket) && a.role !== "captain", (el) => el.child(btn("cb-pause", "❚❚", `Pause ${a.ticket}'s bots (resume from the card)`, () => pauseTicket(a.ticket))))
@@ -4542,7 +4542,7 @@ export default class PipelineBoard extends View {
         .child(div().text_color(O.passive).child("→"))
         .child(editable("s-target", "target", div().id("ovs-v-target").px(4).rounded(R.sm).hover((st) => st.bg(O.hover)).text_color(lp.targetDate ? O.fg : O.passive).child(fmt(lp.targetDate, true) ?? "Target")))))
       .children((lp.teams?.nodes ?? []).slice(0, 1).map((tm) => prop("Teams", div().child(tm.name))))
-      .child(prop("Tech lead", queenRow))
+      .child(prop("Queen", queenRow))
       // The pull queue's switch (pipe pull): on, the next ticket starts by itself when a build slot frees up.
       .when(plan.phase === "building", (el) => el.child(prop("Auto-pull", this.autoPullSwitch(name, plan)))
         .child(prop("Pull from", this.pullScope(name, plan)))));
@@ -5325,7 +5325,7 @@ export default class PipelineBoard extends View {
       .child(h_flex().gap(8).items_center()
         .child(div().size(36).flex_none().rounded(R.md).bg(state === "leading" ? HIVE.honey + "2b" : O.muted).flex().items_center().justify_center()
           .child(queenIcon(plan?.queen, 28)))
-        .child(v_flex().flex_1().min_w(0).gap(2).child(ui.cardTitle(plan?.queen ? `Tech lead ${plan.queen}` : "Tech lead")).child(div().truncate().text_size(T.sm).text_color(O.mutedFg).child(name))))
+        .child(v_flex().flex_1().min_w(0).gap(2).child(ui.cardTitle(plan?.queen ? `Queen ${plan.queen}` : "Queen")).child(div().truncate().text_size(T.sm).text_color(O.mutedFg).child(name))))
       .child(ui.cardDescription(this.queenLine(plan, state)))
       .when(Boolean(this.planErrors[name]), (el) => el.child(div().text_size(T.sm).text_color(O.failed).child(this.planErrors[name])))
       .child(h_flex().gap(6).flex_wrap()
