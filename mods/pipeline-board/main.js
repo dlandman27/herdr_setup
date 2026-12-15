@@ -5659,7 +5659,7 @@ export default class PipelineBoard extends View {
       .when(open, (el) => el.content(v_flex().id(`${key}-menu`).mt(6).w(260).p(6).gap(2).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg()
         .on_mouse_down_out((_e, cx) => { this.pullScopeOpen = null; cx.notify(); })
         .child(row("all", "All milestones", !only.length, ["--all-milestones"]))
-        .children(names.map((n, i) => row(`m${i}`, `Only ${n}`, only.length === 1 && only[0] === n, ["--only", n])))));
+        .children(names.map((n, i) => row(`m${i}`, `Only ${n}`, only.length === 1 && milestoneShort(only[0]) === milestoneShort(n), ["--only", n])))));
   }
 
   setAutoPull(name, on, cx) {

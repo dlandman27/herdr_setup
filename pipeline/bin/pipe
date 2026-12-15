@@ -1966,10 +1966,12 @@ def pull_plan(h, ledger=None, pr=None):
     holds = set(h.get("holds") or [])
     ms = [m["name"] for m in h.get("milestones") or []]
     # "Only do milestone 0": pull_only lists the milestones it may start from (empty: any).
-    only = set(h.get("pull_only") or [])
+    # (Matched by its code, M0: Linear names get renamed, and a stored old name matched nothing.)
+    code = lambda n: str(n or "").split(":")[0].strip().lower()
+    only = {code(n) for n in h.get("pull_only") or []}
     cands = [x for x in h.get("tickets") or []
              if x.get("mine") and not x.get("done") and x["id"] not in led and x["id"] not in holds
-             and (not only or x.get("milestone") in only)
+             and (not only or code(x.get("milestone")) in only)
              and x.get("type") in ("backlog", "unstarted", "triage") and not x.get("blockedBy")]
     # Bumped first (Dylan's or the queen's picks, in the order bumped), then the critical path (what each
     # unblocks, all the way down: priorities()), the milestone only breaking ties. (Milestone first filled
