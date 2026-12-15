@@ -902,7 +902,10 @@ export default class PipelineBoard extends View {
         label: `${(this.deploysAlpha(t) ? DEPLOY_LABEL[t.stage] : null) ?? st.label ?? t.stage}${again.rework ? " · rework" : ""}`, you: Boolean(t.needs), needs: t.needs?.text, note: t.note, since,
         service: t.service ?? t.repo, prs: t.prs ?? [], draft: t.draft, linearStatus: issue?.state?.name,
         // (Parked: its bots were put away on purpose while it waits on a person; not "down".)
-        agent, botDown: agents.length > 0 && !agent && t.stage !== "released" && !t.parked, tracked: true,
+        // Down: nobody running on a ticket that's had bots (still listed, or only a saved session left after they
+        // were retired by hand), unless it's parked, paused or out. Then Revive brings its shepherd back.
+        agent, botDown: (agents.length > 0 || Object.keys(t.sessions ?? {}).length > 0) && !agent && !t.parked
+          && !["released", "in-app-release", "paused"].includes(t.stage), tracked: true,
         flag: t.stage === "paused" || t.stage === "blocked" ? t.stage : null,
         robot: t.robots?.shepherd, raw: t, live, project: issue?.project?.name ?? inPlan.get(t.id)?.name ?? null, milestone: issue?.projectMilestone?.name ?? inPlan.get(t.id)?.milestone ?? null,
         stuck: t.stage === "released" ? null : Object.entries(t.agents ?? {})
