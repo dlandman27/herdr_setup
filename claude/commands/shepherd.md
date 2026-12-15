@@ -80,7 +80,7 @@ unresolved review threads (`gh api graphql` on `reviewThreads`). Then act on the
 | CI failing | `pipe set <ID> ci-failing --note "<check>"`; send the builder the failing check and log |
 | CI green, alpha PR open (repo `alpha: "alpha-pr"`) | Merge it yourself, no ✋, when **all** of these hold (`gh pr view <alpha PR> --json mergeable,mergeStateStatus,statusCheckRollup,files`): every check passed, lint included (none failing or pending); it's mergeable with no conflicts; the diff is only this ticket's change (no stray files, no lockfile churn it didn't need, no migrations or infra/deploy config). Then `gh pr merge <alpha PR> --merge` (the repo's usual way into alpha), log "merged to alpha: lint + checks green", and `pipe set <ID> deploying-alpha`. Anything else (a failing or flaky check, a conflict, a diff that reaches beyond the ticket, a migration): `pipe set <ID> review-alpha-pr --note "<why it needs you>"` and Dylan reviews and merges it from the board. Lint failing: send the builder the lint output first. |
 | CI green, repo `alpha: "local"` (adminpanel) | No alpha PR and no deploy: alpha testing happens locally against alpha's backends. `pipe set <ID> qa-alpha --note "local against alpha"`, then `pipe spawn <ID> qa --cwd <worktree> "Test on alpha, locally: start it with <repo's alpha_local>, then …"`. Free the port first if another worktree holds it. Then as below (QA pass → alpha-verified). |
-| `deploying-alpha` | follow the alpha deploy run (`gh run list -R <owner>/<repo> --branch alpha`); when live: `pipe set <ID> qa-alpha`, `pipe spawn <ID> qa --cwd <worktree> "Test on alpha: …"` |
+| `deploying-alpha` | follow the alpha deploy run (`gh run list -R <owner>/<repo> --branch alpha`); when live: **alpha QA is skipped** (Dylan, 2026-12-15): `pipe set <ID> awaiting-approvals --note "on alpha; alpha QA skipped"` and go on with the main PR (below). QA runs on beta. Only if Dylan asks for alpha QA on a ticket: `pipe set <ID> qa-alpha`, `pipe spawn <ID> qa --cwd <worktree> "Test on alpha: …"` |
 | QA fail | `pipe set <ID> qa-alpha-failed --note …`; send the builder the findings file; back to ci-running when it pushes (and its alpha PR is updated) |
 | QA pass on alpha | `pipe set <ID> alpha-verified`, `pipe retire <ID> qa`; then `tested-awaiting-approval` (tested and works in alpha; only the PR's approvals are left) |
 | `tested-awaiting-approval` (or `awaiting-approvals`, untested) | make sure the main PR is ready for review (not draft), then post it to the review thread (below, once per PR) |
@@ -145,9 +145,11 @@ Check `pipe queen <ID>` each time you need one (she can start or stop). With no 
 
 ## Rules
 
-- Never merge to `main` while `pipe blockers <ID>` lists anything: what it depends on ships first.
-- Never merge to `main`, `alpha` or `master` without Dylan (the board's alpha merge, or his "Merge"
-  answer). Never touch prod. Never force-push a branch you didn't create.
+- Merging (Dylan, 2026-12-15): **alpha**: merge the ticket's alpha PR yourself when it's green and
+  ticket-only (the table above); alpha QA is skipped. **main**: only a **standalone** ticket, approved at its
+  head commit and green (`pipe merge-kind <ID>`); a **contingent** one never, unless Dylan answers "Merge
+  early" (then `pipe hold` first). Never merge to `main` while `pipe blockers <ID>` lists anything unless Dylan
+  said so. Never `master` or prod. Never force-push a branch you didn't create.
 - At most one builder and one QA bot per ticket. Don't let bots start agents.
 - Dylan's answers and board clicks win over your plan. "Dylan paused you" → stop at once: no commands,
   no messages to your bots, nothing, until "Dylan resumed you" (it may carry a correction: follow it).

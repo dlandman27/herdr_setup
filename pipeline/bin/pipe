@@ -311,7 +311,8 @@ def plan_project(project, ledger, state, cfg, stage_phase, at):
         m["captain"] = captains.get(m["name"])
     tickets = [{"id": x["identifier"], "title": x["title"], "url": x.get("url"), "milestone": milestone(x),
                 "state": x["state"]["name"], "type": x["state"]["type"], "mine": mine(x),
-                "done": x["identifier"] in done, "blockedBy": blockers(x), "priority": x.get("priority") or 0}
+                "done": x["identifier"] in done, "blockedBy": blockers(x), "priority": x.get("priority") or 0,
+                "labels": [l["name"] for l in (x.get("labels") or {}).get("nodes") or []]}
                for x in sorted(issues, key=lambda x: (milestone_rank(milestone(x)), number(x)))]
     return {
         "project": project.get("name"), "slug": slug(project.get("name")), "updated": at.isoformat(),
@@ -1294,6 +1295,12 @@ def merge_kind(t, hives=None, ledger=None):
                     on.append({"id": a, "where": WHERE.get(st.get(k.get("stage") or "", {}).get("phase") or "todo", "not started")})
     if not hold and HOLD_RE.search(t.get("note") or ""):
         hold = t["note"]
+    # Labelled "ship in order" in Linear (the project plan keeps its labels): never auto-merged either.
+    if not hold:
+        for h in (all_hives() if hives is None else hives):
+            for x in h.get("tickets") or []:
+                if x["id"] == t["id"] and any(re.search(r"ship.?in.?order", l, re.I) for l in x.get("labels") or []):
+                    hold = "labelled ship in order (Linear)"
     return {"kind": "contingent" if on or hold else "standalone", "on": on, "hold": hold}
 
 
@@ -2361,7 +2368,8 @@ def cmd_revive(args):
     if args[0] == "--all":
         out = {"tickets": {}, "queens": {}}
         for t in all_tickets():
-            if t.get("stage") in ("released", "in-app-release", "paused") or not t.get("agents"):
+            # (Parked or held on purpose: a Herdr restart doesn't bring those back; recheck wakes them when needed.)
+            if t.get("stage") in ("released", "in-app-release", "paused", "blocked-by-release") or not t.get("agents") or t.get("parked"):
                 continue
             try:
                 r = revive_ticket(t["id"])
@@ -2558,7 +2566,7 @@ def cmd_issue(args):
 PROJECT_QUERY = """query($name: String!) { projects(first: 1, filter: { name: { eq: $name } }) { nodes { id name
   url description content targetDate
   projectMilestones(first: 20) { nodes { name description } }
-  issues(first: 100) { nodes { identifier title url priority state { name type } projectMilestone { name } assignee { isMe }
+  issues(first: 100) { nodes { identifier title url priority labels { nodes { name } } state { name type } projectMilestone { name } assignee { isMe }
     attachments(first: 10) { nodes { url } }
     inverseRelations(first: 10) { nodes { type issue { identifier state { type } } } } } } } } }"""
 
