@@ -5806,7 +5806,8 @@ export default class PipelineBoard extends View {
         return chip(`cpr-${c.id}-${p.url}`, [svg("mods/pr-review/icons/pr.svg").size(11).flex_none(), div().child(prLabel(p.url)),
           ...(ck ? [div().font_bold().text_color(ck[1]).child(ck[0])] : [])], ck ? `${prLabel(p.url)} · ${ck[2]}` : prLabel(p.url))
           .cursor_pointer().hover((s) => s.text_color(O.fg).bg(O.hover))
-          .on_click((_e, cx) => { cx.stop_propagation(); open(p.url); });
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+          .on_click((_e, cx) => { cx.stop_propagation(); this.openPrHere(c, p); });
       }),
       (c.prs ?? []).length > 3 && this.colOf(c) !== "review" ? chip(`cprm-${c.id}`, [div().child(`+${c.prs.length - 3}`)]) : null,
     ].filter(Boolean);
@@ -5875,6 +5876,7 @@ export default class PipelineBoard extends View {
         return h_flex().id(`rv-${c.id}-${p.url}`).gap(8).items_center().min_w(0).text_size(T.xs)
           .child(h_flex().id(`rvl-${c.id}-${p.url}`).gap(4).items_center().min_w(0).cursor_pointer().text_color(O.mutedFg).hover((st) => st.text_color(O.fg))
             .tooltip("Open the PR")
+            .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
             .on_click((_e, cx) => { cx.stop_propagation(); this.openPrHere(c, p); })
             .child(svg("mods/pr-review/icons/pr.svg").size(11).flex_none()).child(div().truncate().font_family(MONO).child(prLabel(p.url))))
           .child(h_flex().id(`rvn-${c.id}-${p.url}`).gap(6).items_center().flex_none().tooltip(names)
