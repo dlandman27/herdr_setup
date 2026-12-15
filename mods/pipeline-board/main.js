@@ -5687,8 +5687,17 @@ export default class PipelineBoard extends View {
       // Blocked: a lock in a small amber disc; hovering it lists what it waits on and where each one is.
       .when(todoBy.length > 0, (el) => el.child(HoverCard.new(`tblk-${c.id}`).anchor("top_right").open_delay(200).close_delay(200)
         .trigger(div().id(`tblk-t-${c.id}`).size(22).flex_none().rounded_full().bg(O.review + "26").border(1).border_color(O.review + "66")
-          .flex().items_center().justify_center().child(svg("mods/pipeline-board/icons/lock.svg").size(11).text_color(O.review)))
-        .content(v_flex().id(`tblk-c-${c.id}`).mt(6).w(260).p(10).gap(6).rounded(R.lg).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg().text_color(O.fg)
+          .flex().items_center().justify_center().child(svg("mods/pipeline-board/icons/lock.svg").size(11).text_color(O.review))
+          // (Eases in like the bot card: a beat after the pointer arrives, faded and 6px high, then in place.)
+          .on_hover((h, cx) => {
+            this.botUp ??= {};
+            if (h) this.botUpT = cx.timer.after(220, (cx) => { this.botUp[`blk-${c.id}`] = true; cx.notify(); });
+            else this.botUpT = cx.timer.after(60, (cx) => { if (this.botIn !== `blk-${c.id}`) { this.botUp[`blk-${c.id}`] = false; cx.notify(); } });
+          }))
+        .content(v_flex().id(`tblk-c-${c.id}`).relative().mt(6).w(260).p(10).gap(6).rounded(R.lg).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg().text_color(O.fg)
+          .top(this.botUp?.[`blk-${c.id}`] ? 0 : -6).opacity(this.botUp?.[`blk-${c.id}`] ? 1 : 0)
+          .transition("top", { duration: 200, easing: "ease-out" }).transition("opacity", { duration: 160, easing: "ease-out" })
+          .on_hover((h, cx) => { this.botIn = h ? `blk-${c.id}` : null; if (!h) { (this.botUp ??= {})[`blk-${c.id}`] = false; cx.notify(); } })
           .child(div().text_size(T.xs).font_semibold().text_color(O.mutedFg).child(`BLOCKED BY ${todoBy.length}`))
           .children(todoBy.map((b) => {
             const k = (this.tickets ?? []).find((x) => x.id === b);
