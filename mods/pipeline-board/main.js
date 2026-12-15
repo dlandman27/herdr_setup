@@ -1078,7 +1078,10 @@ export default class PipelineBoard extends View {
     const h = navHist();
     const left = pill("top-left").flex_none().w(side).pl(88).pr(6)
       .child(tool("top-nav-toggle", "panel-left", (shared("pipeline.hiveW") ?? 268) > 100 ? "Collapse the sidebar (⌘\\)" : "Expand the sidebar (⌘\\)", true, () => toggleHive()))
-      // (No back/forward arrows: Dylan took them out to simplify the bar. ⌘[ and ⌘] still go back and forward.)
+      .children([[-1, "chevron-left", "Back (⌘[)"], [1, "chevron-right", "Forward (⌘])"]].map(([step, ic, tip]) => {
+        const can = Boolean(h.list[h.i + step]);
+        return tool(`top-nav-${step < 0 ? "back" : "fwd"}`, ic, can ? `${tip}: ${h.list[h.i + step].title}` : tip, can, () => navGo(step));
+      }))
       // (No "← Back" pill when a ticket or chat fills the page: ‹ beside it, ⌘[ and the page's own ‹ go back.)
       .when(half > 0, (el) => el.child(div().w(1).h(16).mx(4).flex_none().bg(O.fg + "1f"))
         .child(h_flex().id("top-tabs").flex_shrink(1).min_w(0).overflow_hidden().child(this.recentChips(0, half))));
