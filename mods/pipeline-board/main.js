@@ -41,7 +41,7 @@ import { liveMethods } from "./live.js";
 import { systemMethods } from "./system.js";
 import { quickLinksMethods } from "./quicklinks.js";
 import { setNavKb, navSearch, navTop, navList, navNote, navRow, navTitle } from "./navlist.js";
-import { asksPage } from "./asks.js";
+import { asksPage, asksNav } from "./asks.js";
 import { setPageKb } from "./ui.js";
 import { calendarMethods } from "./calendar.js";
 import { Overview as TicketOverview, prefetchIssue } from "./ticket/overview.js";
@@ -1596,7 +1596,7 @@ export default class PipelineBoard extends View {
     // What a place lists in the nav: Chats' chats, Reviews' PRs, the projects, Needs you's filters, Tickets' pages.
     const listOf = (place) => {
       this.navTint = tintOf(place);
-        const listed = place === "agents" || place === "prs" || place === "tickets" || place === "projects" || place === "settings" || place === "assistants";
+        const listed = place === "agents" || place === "prs" || place === "tickets" || place === "projects" || place === "settings" || place === "assistants" || place === "asks";
         const pq = (this.projQ?.value?.() ?? "").trim().toLowerCase();
         const rows = place === "projects" ? names.filter((n) => !pq || n.toLowerCase().includes(pq)).flatMap((n) => {
           // Each project is an accordion of its pages: the one you're in opens by itself (unless you shut
@@ -1642,6 +1642,8 @@ export default class PipelineBoard extends View {
           : place === "tickets" ? this.ticketsNav()
           : place === "prs" ? reviewsPage(this, this.renderCx, { mode: "list" })
           : place === "assistants" ? this.assistantsNav()
+          // Asks: the list in the nav (grouped, batch picks); the picked one opens on the page.
+          : place === "asks" ? asksNav(this, this.renderCx)
           // Settings as the other side lists: its title, then its sections (the page shows the one picked).
           : place === "settings" ? v_flex().id("settings-nav").size_full().min_h(0)
             .child(h_flex().flex_none().h(32).mx(10).mt(10).mb(4).pl(4).items_center().text_size(T.lg).font_semibold().text_color(O.fg).child("Settings"))
