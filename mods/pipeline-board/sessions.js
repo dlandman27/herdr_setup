@@ -20,7 +20,7 @@ import { activityOf, activityRow, questionCard } from "./activity.js";
 import { blob, libFace, LIBRARY_IDS } from "./blob.js";
 import { markTyping } from "./remote.js";
 import { favicon } from "./righttabs.js";
-import { dropDraft } from "./main.js"; // (a cycle, but only used on a send) // (a cycle, but only used while drawing)
+import { dropDraft, PIPE } from "./main.js"; // (a cycle, but only used on a send or a click) // (a cycle, but only used while drawing)
 // hc by its full path: Herdr can start without the shell's PATH (~/.local/bin isn't on it).
 const HC = `${home()}/.local/bin/hc`;
 
@@ -326,6 +326,26 @@ export function facePicker(view, id, faceEl) {
         .child(ui.button(`fp-reset-${id}`, "Default", { variant: "ghost", size: "sm", onClick: (cx) => set(null, cx) })))));
 }
 
+// The Queen's row: always first in Chats. Click: her chat (woken first if she's parked).
+function queenRow(view) {
+  const q = shared("pipeline.overseer") ?? {};
+  const up = Boolean(q.addr) && terminals().some((x) => x.address === q.addr && x.state === "live");
+  const open = (cx) => {
+    const show = (addr) => view.popChat({ addr, role: "overseer", who: "Queen", robot: null, queen: null, project: null, ticket: null });
+    if (up) return show(q.addr);
+    cx.spawn(async () => {
+      const r = await exec(PIPE, ["overseer", "wake", "Dylan opened your chat."]).catch(() => null);
+      try { const addr = JSON.parse(r?.stdout ?? "{}").addr; if (addr) show(addr); } catch {}
+    });
+  };
+  return navRow("ss-queen", { lead: div().relative().size(24).flex_none().rounded_full().bg(O.gold + "26").flex().items_center().justify_center()
+      .child(div().text_size(13).child("👑"))
+      .when(up, (el) => el.child(div().absolute().bottom(-1).right(-1).size(9).rounded_full().border(2).border_color(NEUTRAL[950]).bg(O.ready))), go: open })
+    .on_click((_e, cx) => { open(cx); cx.notify(); })
+    .child(navTitle("Queen", { bright: true }))
+    .child(navMeta(up ? "overseer" : "asleep"));
+}
+
 export function sessionsPage(view, cx, { mode = "both" } = {}) {
   if (cx) loadSessions(view, cx);
   const sel = shared("pipeline.sessSel");
@@ -459,6 +479,8 @@ export function sessionsPage(view, cx, { mode = "both" } = {}) {
         ...(counts.archived || filter === "archived" ? [["archived", "Archived", { count: counts.archived }]] : [])],
         filter, (k, cx) => { view.chatFilter = k; cx.notify(); })))
     .child(navList("ss-list")
+      // The Queen, pinned on top: the overseer across every project (pipe overseer); opening her wakes her.
+      .when(Boolean(shared("pipeline.overseer")) && filter !== "archived", (el) => el.child(queenRow(view)))
       .when(Boolean(view.sessError), (el) => el.child(navNote(view.sessError, { error: true })))
       .when(!list.length, (el) => el.child(navNote(view.sessLoading && !all.length ? "Reading your chats…" : q ? "No chat matches." : "No chats here yet.")))
       // Each group's header folds it (a chevron, then the name and count); folded groups are kept across restarts.

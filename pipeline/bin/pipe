@@ -2013,6 +2013,155 @@ def cmd_wake(args):
     print(json.dumps({"id": i, "shepherd": wake_ticket(i, " ".join(args[1:]) or "Dylan woke you from the board.")}))
 
 
+# ── the Queen (overseer) ────────────────────────────────────────────────────
+# One agent across every project, the one Dylan talks to (claude/commands/hive-queen.md). She reads
+# `pipe brief`, steers (queues, pull limits, auto-pull, pauses, instructions to tech leads) and never ships.
+# State: queen.json {addr, session, cwd, summaries: {"YYYY-MM-DD am|pm": at}, urgent: {key: at}}.
+
+QUEEN = os.path.join(ROOT, "queen.json")
+SUMMARY_AT = (("am", 9, 30), ("pm", 17, 30))  # weekdays
+
+
+def read_queen():
+    try:
+        with open(QUEEN) as f:
+            return json.load(f)
+    except (FileNotFoundError, json.JSONDecodeError):
+        return {}
+
+
+def write_queen(q):
+    with open(QUEEN + ".tmp", "w") as f:
+        json.dump(q, f, indent=1)
+    os.replace(QUEEN + ".tmp", QUEEN)
+
+
+def brief():
+    """Everything the Queen needs about every building project, in one go."""
+    hives, ledger = all_hives(), all_tickets()
+    led = {x["id"]: x for x in ledger}
+    st = stages()
+    pr = priorities(hives, ledger)
+    live = set(live_terminals())
+    running = sum(1 for a in {a for t in ledger for a in (t.get("agents") or {}).values()} if bot_running(a, live))
+    out = {"at": now(), "bots": {"running": running, "cap": config().get("max_bots", 12)}, "limits": lane_limits(), "projects": []}
+    for h in hives:
+        if h.get("removed") or h.get("phase") == "done":
+            continue
+        ids = [x["id"] for x in h.get("tickets") or []]
+        mine = [led[i] for i in ids if i in led]
+        plan = pull_plan(h, ledger, pr) if h.get("phase", "building") == "building" else None
+        def row(k):
+            mk = merge_kind(k, hives, ledger)
+            since = next((e["at"] for e in reversed(k.get("history") or []) if e.get("stage") == k.get("stage")), k.get("updated"))
+            return {"id": k["id"], "title": k.get("title"), "stage": k.get("stage"), "label": st.get(k.get("stage") or "", {}).get("label"),
+                    "since": since, "parked": (k.get("parked") or {}).get("waiting"), "kind": mk["kind"], "waits_on": mk["on"], "hold": mk["hold"],
+                    "needs": (k.get("needs") or {}).get("text"), "needs_at": (k.get("needs") or {}).get("at"), "note": k.get("note")}
+        out["projects"].append({
+            "project": h.get("project"), "phase": h.get("phase"), "lead": h.get("lead"), "lead_running": bool(h.get("lead")) and bot_running(h["lead"], live),
+            "paused": bool(h.get("paused")), "auto_pull": bool(h.get("auto_pull")), "pull_only": h.get("pull_only") or [], "first": h.get("first") or [], "holds": h.get("holds") or [],
+            "milestones": [{k: m.get(k) for k in ("name", "done", "total", "in_beta")} for m in h.get("milestones") or []],
+            "lanes": {k: f"{len(v)}/{plan['limits'][k]}" for k, v in plan["used"].items()} if plan else None,
+            "queue": plan["queue"][:8] if plan else [],
+            "needs": h.get("needs"),
+            "tickets": [row(k) for k in mine if k.get("stage") not in RELEASED],
+            "log": [{"at": e.get("at"), "text": e.get("text")} for e in (h.get("log") or [])[-12:]],
+        })
+    return out
+
+
+def overseer_running():
+    q = read_queen()
+    return bool(q.get("addr")) and bot_running(q["addr"]), q
+
+
+def overseer_wake(why):
+    """Bring the Queen up (her saved session, else a fresh one) and tell her why."""
+    up, q = overseer_running()
+    if up:
+        send(q["addr"], why)
+        return q["addr"]
+    room_for_bot("the Queen")
+    work = os.path.expanduser(config().get("work_dir", "~/Documents/projects/chalkboard"))
+    sid = q.get("session")
+    first = f"(The board woke you.) {why}" if sid else f"/hive-queen {why}"
+    addr = resume_in(q.get("addr"), q.get("cwd") or work, sid, first, "queen")
+    q["addr"] = addr
+    write_queen(q)
+    return addr
+
+
+def overseer_tick():
+    """The sweep's part: summaries on weekdays at their times, and urgent things at once (each once)."""
+    q = read_queen()
+    if not q.get("addr") and not q.get("session"):
+        return None  # never started: nothing to wake
+    # Keep her session id, so she comes back as herself after Herdr restarts.
+    if q.get("addr") and bot_running(q["addr"]):
+        sid, cwd = claude_session_of(q["addr"])
+        if sid and sid != q.get("session"):
+            q["session"], q["cwd"] = sid, cwd or q.get("cwd")
+            write_queen(q)
+    nowl = datetime.now()
+    q.setdefault("summaries", {}); q.setdefault("urgent", {})
+    why = None
+    if nowl.weekday() < 5:
+        for name, hh, mm in SUMMARY_AT:
+            key = f"{nowl:%Y-%m-%d} {name}"
+            if (nowl.hour, nowl.minute) >= (hh, mm) and key not in q["summaries"] and nowl.hour < hh + 2:
+                q["summaries"][key] = now()
+                why = f"Summary time ({'morning' if name == 'am' else 'evening'}): run `pipe brief` and send Dylan the {('morning' if name == 'am' else 'evening')} summary."
+    if not why:
+        urgent = []
+        for t in all_tickets():
+            if t.get("stage") == "escalated" and f"esc:{t['id']}" not in q["urgent"]:
+                urgent.append((f"esc:{t['id']}", f"{t['id']} escalated in its release ({t.get('note') or 'see pipe show'})"))
+            n = t.get("needs") or {}
+            if n.get("at") and 9 <= nowl.hour < 19 and nowl.weekday() < 5 and datetime.now(timezone.utc) - parse_time(n["at"]) > timedelta(hours=3) \
+                    and f"need:{t['id']}:{n['at']}" not in q["urgent"]:
+                urgent.append((f"need:{t['id']}:{n['at']}", f"{t['id']} has waited on Dylan for over 3 hours: {n.get('text', '')[:120]}"))
+        if urgent:
+            for k, _ in urgent:
+                q["urgent"][k] = now()
+            why = "Urgent, tell Dylan now (briefly, with your recommendation): " + "; ".join(u for _, u in urgent)
+    if why:
+        write_queen(q)
+        try:
+            return overseer_wake(why)
+        except SystemExit as e:
+            print(f"pipe: queen: {e}", file=sys.stderr)
+    return None
+
+
+def cmd_brief(args):
+    """brief                         every building project at a glance, for the Queen (JSON)"""
+    print(json.dumps(brief(), indent=1))
+
+
+def cmd_overseer(args):
+    """overseer start | status | wake [WHY] | session SID [CWD]   the Queen (one overseer across projects)"""
+    sub = args[0] if args else "status"
+    if sub == "status":
+        up, q = overseer_running()
+        print(json.dumps({**q, "running": up}, indent=1))
+    elif sub == "start":
+        up, q = overseer_running()
+        print(json.dumps({"addr": q["addr"] if up else overseer_wake("Start: introduce yourself to Dylan in one line, then send the first summary.")}))
+    elif sub == "wake":
+        print(json.dumps({"addr": overseer_wake(" ".join(args[1:]) or "Dylan opened your chat.")}))
+    elif sub == "session":
+        if len(args) < 2:
+            die("usage: pipe overseer session SID [CWD]")
+        q = read_queen(); q["session"] = args[1]
+        if len(args) > 2:
+            q["cwd"] = args[2]
+        q["addr"] = os.environ.get("HC_TERMINAL_ID") or q.get("addr")
+        write_queen(q)
+        print(json.dumps(q, indent=1))
+    else:
+        die("usage: pipe overseer start | status | wake [WHY] | session SID [CWD]")
+
+
 def cmd_retire(args):
     """retire ID ROLE [--keep]       end a bot (its session id is kept so it can be resumed)"""
     o, rest = opts(args, [])
@@ -2056,6 +2205,10 @@ def cmd_sweep(args):
                 print(f"{x['id']}: parked (waiting on {x['waiting']})")
         except Exception as e:
             print(f"pipe: park: {e}", file=sys.stderr)
+        try:
+            overseer_tick()
+        except Exception as e:
+            print(f"pipe: queen: {e}", file=sys.stderr)
         try:
             pull_all()
         except Exception as e:  # never let the queue stop the sweep
@@ -3176,7 +3329,7 @@ def cmd_help(args=None):
 COMMANDS = {
     "stages": cmd_stages, "start": cmd_start, "set": cmd_set, "note": cmd_note, "need": cmd_need,
     "clear": cmd_clear, "field": cmd_field, "pr": cmd_pr, "agent": cmd_agent, "spawn": cmd_spawn,
-    "kickoff": cmd_kickoff, "pull": cmd_pull, "park": cmd_park, "wake": cmd_wake, "retire": cmd_retire, "draft": cmd_draft, "copy": cmd_copy, "linear": cmd_linear, "sync": cmd_sync, "sweep": cmd_sweep, "pause": cmd_pause, "revive": cmd_revive, "revive-queen": cmd_revive_queen, "alive": cmd_alive, "agents": cmd_agents, "inbox": cmd_inbox, "approvals": cmd_approvals, "recheck": cmd_recheck, "fix": cmd_fix, "priority": cmd_priority, "merge": cmd_merge, "blockers": cmd_blockers, "merge-kind": cmd_merge_kind, "hold": cmd_hold, "release-check": cmd_release_check, "block": cmd_block, "explain": cmd_explain, "open": cmd_open, "scout": cmd_scout, "sim": cmd_sim, "mobile-test": cmd_mobile_test, "report": cmd_report, "research": cmd_research, "track": cmd_track, "timeline": cmd_timeline, "answer": cmd_answer, "whoami": cmd_whoami, "session": cmd_session, "resume": cmd_resume, "milestone": cmd_milestone, "release-plan": cmd_release_plan, "captain": cmd_captain, "issue": cmd_issue, "project": cmd_project, "hive": cmd_hive, "config": cmd_config, "memory": cmd_memory, "queen": cmd_queen,
+    "kickoff": cmd_kickoff, "brief": cmd_brief, "overseer": cmd_overseer, "pull": cmd_pull, "park": cmd_park, "wake": cmd_wake, "retire": cmd_retire, "draft": cmd_draft, "copy": cmd_copy, "linear": cmd_linear, "sync": cmd_sync, "sweep": cmd_sweep, "pause": cmd_pause, "revive": cmd_revive, "revive-queen": cmd_revive_queen, "alive": cmd_alive, "agents": cmd_agents, "inbox": cmd_inbox, "approvals": cmd_approvals, "recheck": cmd_recheck, "fix": cmd_fix, "priority": cmd_priority, "merge": cmd_merge, "blockers": cmd_blockers, "merge-kind": cmd_merge_kind, "hold": cmd_hold, "release-check": cmd_release_check, "block": cmd_block, "explain": cmd_explain, "open": cmd_open, "scout": cmd_scout, "sim": cmd_sim, "mobile-test": cmd_mobile_test, "report": cmd_report, "research": cmd_research, "track": cmd_track, "timeline": cmd_timeline, "answer": cmd_answer, "whoami": cmd_whoami, "session": cmd_session, "resume": cmd_resume, "milestone": cmd_milestone, "release-plan": cmd_release_plan, "captain": cmd_captain, "issue": cmd_issue, "project": cmd_project, "hive": cmd_hive, "config": cmd_config, "memory": cmd_memory, "queen": cmd_queen,
     "show": cmd_show, "ls": cmd_ls, "archive": cmd_archive, "repo": cmd_repo, "help": cmd_help,
 }
 
