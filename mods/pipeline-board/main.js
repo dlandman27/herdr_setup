@@ -1106,11 +1106,12 @@ export default class PipelineBoard extends View {
       this.peekSeenAt = openedAt; this.peekIn = false;
       this.peekT = cx.timer.after(16, (cx) => { this.peekIn = true; cx.notify(); });
     }
-    if (props()?.part === "peek") return v_flex().size_full().min_h(0).py(4).child(mouseBack(v_flex().id("hive-peek"), this).relative().flex_1().min_h(0).pt(8).rounded(18).overflow_hidden()
+    // (Square, in the window's own background, as the sidebar it slides out of: not a rounded card.)
+    if (props()?.part === "peek") return v_flex().size_full().min_h(0).child(mouseBack(v_flex().id("hive-peek"), this).relative().flex_1().min_h(0).pt(12).overflow_hidden()
       // Shut, Herdr keeps it a moment (herdr.peek already null) while it slides back.
       .left(this.peekIn && peeking() ? 0 : -14).opacity(this.peekIn && peeking() ? 1 : 0)
       .transition("left", { duration: 220, easing: "ease-out" }).transition("opacity", { duration: 180, easing: "ease-out" })
-      .bg(O.page).border(1).border_color(O.border).shadow_lg().font_family(SANS).text_size(T.base).text_color(O.fg)
+      .bg(SOLIDS[this.appBackdrop()] ?? O.page).border_r(1).border_color(O.border).shadow_lg().font_family(SANS).text_size(T.base).text_color(O.fg)
       .child(this.sidebar(t, shared("pipeline.side") ?? {}, "full")));
     // Light copies (a header, a menu, a chat list) only draw: they don't follow the view or start queens.
     const light = Boolean(props()?.chatBar || props()?.paneBar || props()?.docked || props()?.panelMenu || props()?.part === "chats");
