@@ -1990,6 +1990,18 @@ def park_idle(dry=False):
         w = park_reason(t, live)
         if w:
             out.append({"id": t["id"], "waiting": w, "roles": park_ticket(t["id"], w, dry)})
+        elif (t.get("stage") in PARK_STAGES and not t.get("parked") and (t.get("sessions") or t.get("agents"))
+              and not any(bot_running(a, live) for a in (t.get("agents") or {}).values())):
+            # Its bots were already retired (by hand, or Herdr restarted) while it waits on a person: mark it
+            # parked so the board says what it's waiting on (and recheck wakes it), not "bot not running".
+            waiting = PARK_STAGES[t["stage"]]
+            if t["stage"] == "blocked-by-release":
+                ids = [b["id"] for b in blockers_of(t)]
+                waiting = ", ".join(ids) if ids else waiting
+            if not dry:
+                with ticket(t["id"]) as k:
+                    k["parked"] = {"since": now(), "waiting": waiting, "stage": k.get("stage"), "roles": []}
+            out.append({"id": t["id"], "waiting": waiting, "roles": [], "marked": True})
     return out
 
 
