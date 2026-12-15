@@ -30,6 +30,7 @@ const HC = `${home()}/.local/bin/hc`;
 const KEY = "pipeline.rightTabs";
 const SPLIT = "pipeline.rtSplit"; // the tab shown under the one you're on (a split panel), or null
 const SPLIT_DIR = "pipeline.rtSplitDir"; // which way: "down" (under it) or "right" (beside it)
+const FOCUS = "pipeline.rtFocus"; // the half a tab click fills: "a" (the first) or "b" (the split)
 // The panel header's colour: lighter than the page under it.
 // The panel's tab header: a shade lighter than the panel in dark mode, darker in light.
 // The header is the panel's own grey (as the chat under it), not a lighter wash: Linear's flat bars.
@@ -218,19 +219,65 @@ export const rightTabsMethods = {
       if (cur && key == null && was !== dir) return this.showRight();
     }
     if (key == null) key = cur ? null : [...st.tabs].reverse().find((t) => t.key !== st.active)?.key ?? null;
-    else if (key === cur) key = null;
-    // The tab you're on into the split: the split one comes up top instead.
-    if (key && key === st.active) { if (!cur) return; setShared(KEY, { ...st, active: cur }); }
+    else if (key === cur && !dir) key = null; // (dragged onto a drop zone: it stays, turned that way)
+    // The tab you're on into the split: the split one (or the last other tab) takes the first half.
+    if (key && key === st.active) {
+      const other = cur ?? [...st.tabs].reverse().find((t) => t.key !== key)?.key;
+      if (!other) return;
+      setShared(KEY, { ...st, active: other });
+    }
     setShared(SPLIT, key);
+    // A new split: its half is the one a tab click fills next. Closed: back to the one half.
+    setShared(FOCUS, key && !cur ? "b" : key ? (shared(FOCUS) ?? "a") : "a");
     if (!key && !cur) { this.addTab({ kind: "newtab", n: Date.now() }, { background: true }); return this.splitTab([...rightTabs().tabs].pop()?.key); }
     return this.showRight();
+  },
+
+  // A half's header: pick it (tab clicks fill it), or close it (the other takes the whole panel).
+  focusPane(which) { setShared(FOCUS, which); },
+  closePane(which) {
+    const st = rightTabs(), split = shared(SPLIT);
+    if (!split) return;
+    if (which === "a") setShared(KEY, { ...st, active: split });
+    setShared(SPLIT, null);
+    setShared(FOCUS, "a");
+    return this.showRight();
+  },
+
+  // The header over each half of a split: its tab's icon and name (the picked half brighter, with an edge),
+  // and × to close that half.
+  paneHead(which) {
+    const st = rightTabs(), split = shared(SPLIT);
+    const key = which === "a" ? st.active : split;
+    const t = st.tabs.find((x) => x.key === key);
+    const picked = (shared(FOCUS) ?? "a") === which;
+    const ask = (op, extra = {}) => setShared("pipeline.tabOp", { op, ...extra, at: Date.now() });
+    if (!t) return div().size_full().bg(headBg());
+    const v = t.view;
+    return h_flex().id(`ph-${which}`).size_full().px(10).gap(8).items_center().rounded_t(18).bg(picked ? NEUTRAL[800] : headBg()).font_family(SANS)
+      .border_b(1).border_color(picked ? O.fg + "40" : O.border).cursor_pointer()
+      .tooltip(picked ? "Clicking a tab shows it here" : "Click to pick this half: clicking a tab then shows it here")
+      .on_click((_e, cx) => { ask("pane-focus", { pane: which }); cx.notify(); })
+      .child(div().size(6).flex_none().rounded_full().bg(picked ? O.fg : "#00000000"))
+      .child(icon(ICON[v.kind] ?? "pipeline-board/icons/chat", picked ? O.fg : O.mutedFg))
+      .child(div().flex_1().min_w(0).truncate().text_size(T.sm).font_medium().text_color(picked ? O.fg : O.mutedFg).child(titleOfTab(v)))
+      .child(div().id(`ph-x-${which}`).size(20).flex_none().rounded(R.sm).flex().items_center().justify_center().tooltip("Close this half")
+        .hover((h) => h.bg(O.hover)).on_click((_e, cx) => { cx.stop_propagation(); ask("pane-close", { pane: which }); cx.notify(); })
+        .child(svg("mods/workspace-chrome/x.svg").size(11).text_color(O.mutedFg)));
   },
 
   selectTab(key) {
     const st = rightTabs();
     if (!st.tabs.some((t) => t.key === key)) return;
-    // The split's tab picked: the two swap (the one you were on goes under).
-    if (key === shared(SPLIT) && st.active) setShared(SPLIT, st.active);
+    const split = shared(SPLIT);
+    // Split, with its second half picked: the tab goes there (the first half's own tab: the two swap).
+    if (split && shared(FOCUS) === "b") {
+      if (key === st.active) { setShared(SPLIT, st.active); setShared(KEY, { ...st, active: split }); }
+      else setShared(SPLIT, key);
+      return this.showRight();
+    }
+    // The split's tab picked in the first half: the two swap.
+    if (key === split && st.active) setShared(SPLIT, st.active);
     setShared(KEY, { ...st, active: key });
     return this.showRight();
   },
@@ -294,6 +341,8 @@ export const rightTabsMethods = {
     // its place in the row is an empty gap of its width.
     const tab = (t, float = false) => {
       const on = t.key === st.active, v = t.view, i = st.tabs.indexOf(t), held = Boolean(live) && live.key === t.key;
+      const split = shared(SPLIT), inSplit = Boolean(split) && split === t.key, shownT = on || inSplit;
+      const bright = split ? (shared(FOCUS) === "b" ? inSplit : on) : on;
       if (held && !float) return div().id(`rt-gap-${t.key}`).flex_none().w(wOf(t.key)).h_full();
       const slide = (el) => (live && !float ? el.left(shift[t.key] ?? 0).transition("left", { duration: 160, easing: "ease-out" }) : el);
       const face = (v.kind === "chat" || v.kind === "terminal") && v.agent ? this.face?.(v.agent, 16)
@@ -302,12 +351,13 @@ export const rightTabsMethods = {
       // A segment of the pill: the one you're on a raised pill of its own, the rest muted until hovered.
       // (⌃n is in its tooltip.)
       return slide(h_flex().id(`rt-${t.key}`).relative().h_full().flex_1().min_w(56).max_w(220).px(12).gap(8).items_center().rounded_full().cursor_pointer()
-        .tooltip(`${i < 9 ? `${titleOfTab(v)} · ⌃${i + 1}` : titleOfTab(v)}${shared(SPLIT) === t.key ? " · in the split below" : ""} (⌥-click: show it in the split)`)
+        .tooltip(i < 9 ? `${titleOfTab(v)} · ⌃${i + 1}` : titleOfTab(v))
         // The page's chips (ui.tabs, List / Kanban): the one you're on a lighter pill with a faint outline,
-        // the rest bare until hovered.
-        .when(on, (el) => el.bg(O.fg + "24").border(1).border_color(O.fg + "33"))
-        .when(!on, (el) => el.border(1).border_color("#00000000"))
-        .when(!on && !float, (el) => el.hover((h) => h.bg(O.fg + "0f")))
+        // the rest bare until hovered. Split: both shown tabs are selected, the picked half's the brighter.
+        .when(bright, (el) => el.bg(O.fg + "24").border(1).border_color(O.fg + "33"))
+        .when(shownT && !bright, (el) => el.bg(O.fg + "12").border(1).border_color(O.fg + "1a"))
+        .when(!shownT, (el) => el.border(1).border_color("#00000000"))
+        .when(!shownT && !float, (el) => el.hover((h) => h.bg(O.fg + "0f")))
         // × on the one you're on, and on any you point at.
         .on_hover((over, cx) => { if (over) this.rtHover = t.key; else if (this.rtHover === t.key) this.rtHover = null; cx.notify(); })
         .on_size_change((size, cx) => { if (!held && Math.abs(wOf(t.key) - size.width) > 0.5) { (this.rtW ??= {})[t.key] = size.width; cx.notify(); } })
@@ -320,8 +370,6 @@ export const rightTabsMethods = {
           // (Always under the pointer: its hover look would swap in the see-through hover colour.)
           .hover((h) => h.bg(NEUTRAL[700])))
         .on_click((e, cx) => { if (this.rtDragJust) return; if (e.modifiers?.alt) ask("split", { key: t.key }); else ask("select", { key: t.key }); cx.notify(); })
-        // In the split (under the one you're on): an outline, and its tooltip says so.
-        .when(!on && shared(SPLIT) === t.key, (el) => el.border_color(O.fg + "40").border_dashed())
         .child(face ? div().size(16).flex_none().rounded_full().overflow_hidden().child(face)
           : fav ? image(fav).size(14).flex_none().rounded(R.sm) : icon(ICON[v.kind] ?? "pipeline-board/icons/chat", on ? O.fg : O.mutedFg))
         .child(div().flex_1().min_w(0).truncate().text_size(T.sm).font_medium().when(on, (el) => el.font_semibold()).text_color(on ? O.fg : O.mutedFg)
@@ -356,10 +404,16 @@ export const rightTabsMethods = {
           .hover((h) => h.bg(O.hover)).tooltip("New tab").on_click((_e, cx) => { ask("new"); cx.notify(); }).child(icon("pipeline-board/icons/plus")))
         .when(Boolean(live && st.tabs.some((t) => t.key === live.key)), (el) => el.child(tab(st.tabs.find((t) => t.key === live.key), true))))
       // (Where the width button was: split sideways. The widths are still ⌘⌥1–3.)
-      .child(btn("rt-split-r", "pipeline-board/icons/split-right", shared(SPLIT) && shared(SPLIT_DIR) === "right" ? "Close the split" : "Split right: another tab beside (⌥-click a tab to pick it)", () => ask("split", { dir: "right" })))
-      // Split: a second tab under the one you're on (⌥-click a tab to put that one there).
+      // While a tab is dragged: two drop zones instead, to split it beside or below.
+      .when(!this.rtDrag?.moving, (el) => el
+        .child(btn("rt-split-r", "pipeline-board/icons/split-right", shared(SPLIT) && shared(SPLIT_DIR) === "right" ? "Close the split" : "Split right: another tab beside (or drag a tab here)", () => ask("split", { dir: "right" })))
+        .child(btn("rt-split", "pipeline-board/icons/split", shared(SPLIT) && (shared(SPLIT_DIR) ?? "down") === "down" ? "Close the split" : "Split down: another tab below (or drag a tab here)", () => ask("split", { dir: "down" }))))
+      .when(Boolean(this.rtDrag?.moving), (el) => el.children([["right", "split-right", "Split right"], ["down", "split", "Split down"]].map(([dir, ic, label]) =>
+        h_flex().id(`rt-drop-${dir}`).h(30).px(10).gap(6).flex_none().items_center().rounded(R.md).border(1).border_dashed().border_color(O.fg + "40")
+          .hover((h) => h.bg(O.fg + "1f").border_color(O.fg + "80"))
+          .on_mouse_up("left", (_e, cx) => { const k = this.rtDrag?.key; this.rtDrag = null; cx.stop_propagation(); if (k) ask("split", { key: k, dir }); cx.notify(); })
+          .child(icon(`pipeline-board/icons/${ic}`)).child(div().text_size(T.xs).text_color(O.fg).child(label)))))      // Split: a second tab under the one you're on (⌥-click a tab to put that one there).
       // Split below or beside (the one it's split already: closes it). ⌥-click a tab to show that one there.
-      .child(btn("rt-split", "pipeline-board/icons/split", shared(SPLIT) && (shared(SPLIT_DIR) ?? "down") === "down" ? "Close the split" : "Split down: another tab below (⌥-click a tab to pick it)", () => ask("split", { dir: "down" })))
       // A chat's session id, to the clipboard.
       .when(act?.view.kind === "session" && Boolean(act.view.id), (el) => el.child(copyIdBtn(this, act.view.id, 28)))
       .when(Boolean(canWide), (el) => el.child(btn("rt-wide", "pipeline-board/icons/expand", "Open in the centre", () => ask("wide"))))
@@ -367,7 +421,9 @@ export const rightTabsMethods = {
       .when(appWeb, (el) => el.child(btn("rt-doc-reload", "pipeline-board/icons/reload", "Reload", () => run("web.reload", { id: activeWeb() })))
         .child(btn("rt-doc-addr", "pipeline-board/icons/globe", "Show the address bar", () => ask("addr"))));
     // The whole header in a white wash, so it's lighter than the page under it.
-    if (act?.view.kind !== "web" || appWeb) return v_flex().size_full().justify_center().bg(headBg()).rounded_t(18).border_b(1).border_color(O.border).font_family(SANS).child(tabsRow);
+    // (Split: the bar is a card of its own over the two halves, rounded all round.)
+    const barShape = (el) => (shared(SPLIT) ? el.rounded(18).border(1).border_color(O.cardEdge) : el.rounded_t(18).border_b(1).border_color(O.border));
+    if (act?.view.kind !== "web" || appWeb) return barShape(v_flex().size_full().justify_center().bg(headBg())).font_family(SANS).child(tabsRow);
     // A web tab: Back, Forward, Reload, the address (Enter goes there; words search), Open in your browser.
     const addr = h_flex().id("rt-addr").relative().child(focusRing(this.webAddr, R.md)).flex_1().min_w(0).h(30).px(10).gap(8).items_center().rounded(R.md).bg(NEUTRAL[800]).border(1).border_color(O.border)
       .child((() => { const f = favicon(web?.url ?? act.view.url, this.renderCx); return f ? image(f).size(14).flex_none().rounded(R.sm) : icon("pipeline-board/icons/globe"); })())
@@ -380,7 +436,7 @@ export const rightTabsMethods = {
       .child(btn("rt-browser", "pipeline-board/icons/expand", "Open in your browser", () => exec("open", [web?.url ?? act.view.url])))
       // Any page's address bar can go (the globe in the tab bar brings it back).
       .child(btn("rt-addr-off", "workspace-chrome/x", "Hide the address bar", () => ask("addr")));
-    return v_flex().size_full().pt(2).bg(headBg()).rounded_t(18).border_b(1).border_color(O.border).font_family(SANS).child(tabsRow).child(addrRow);
+    return barShape(v_flex().size_full().pt(2).bg(headBg())).font_family(SANS).child(tabsRow).child(addrRow);
   },
 
   // The end of a tab drag: the order it showed while dragging is kept.
@@ -427,6 +483,8 @@ export const rightTabsMethods = {
     this.renderCx?.timer.after(0, () => {
       if (op.op === "select") this.selectTab(op.key);
       else if (op.op === "split") this.splitTab(op.key ?? null, op.dir ?? null);
+      else if (op.op === "pane-focus") this.focusPane(op.pane);
+      else if (op.op === "pane-close") this.closePane(op.pane);
       else if (op.op === "close") this.closeTab(op.key);
       else if (op.op === "new") this.newTab();
       // A document tab's address bar: on (the globe in its tab bar) or off again (× at the bar's end).

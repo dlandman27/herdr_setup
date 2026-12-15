@@ -1165,6 +1165,8 @@ export default class PipelineBoard extends View {
     if (props()?.part === "chats") return this.chatList(props().side ?? "right");
     if (props()?.part === "agents") return this.agentsList(props().side ?? "left");
     if (props()?.part === "prs") return prList(this);
+    // The header over each half of a split right panel (righttabs.js).
+    if (props()?.part === "paneHead") return this.paneHead(props().pane);
     if (props()?.part === "newtab") return this.walkPage(() => this.newTabPage(cx));
     if (props()?.part === "calendar") return this.walkPage(() => this.calendarPage(cx));
     if (props()?.part === "pr") return this.walkPage(() => prPanel(this, cx, props()));
@@ -1319,6 +1321,8 @@ export default class PipelineBoard extends View {
     if (props()?.part === "chats") return this.chatList(props().side ?? "right");
     if (props()?.part === "agents") return this.agentsList(props().side ?? "left");
     if (props()?.part === "prs") return prList(this);
+    // The header over each half of a split right panel (righttabs.js).
+    if (props()?.part === "paneHead") return this.paneHead(props().pane);
     if (props()?.part === "newtab") return this.walkPage(() => this.newTabPage(cx));
     if (props()?.part === "calendar") return this.walkPage(() => this.calendarPage(cx));
     if (props()?.part === "pr") return this.walkPage(() => prPanel(this, cx, props()));
@@ -2108,17 +2112,32 @@ export default class PipelineBoard extends View {
       if (!P || !B || !C) { notify({ title: "No side panel", body: "Run install.sh: the pipeline layout needs its panels.", level: "warning" }); return false; }
       // The panes (the tab's body, its web pages, the split) sit in one row or column under the bar: laid flat
       // for the edit, wrapped again after, the way the split runs (below, or beside).
-      const panes = card?.children.find((n) => n.id === "dock-panes");
-      if (panes) card.children = [...card.children.filter((n) => n.id !== "dock-panes"), ...(panes.children ?? [])];
+      // (Each half of a split is a column of its own: header, then its blocks. All laid flat here.)
+      const flat = (n) => (["dock-panes", "dock-pa", "dock-pb"].includes(n.id) ? (n.children ?? []).flatMap(flat) : n.id.startsWith("dock-head-") ? [] : [n]);
+      if (card) card.children = card.children.flatMap(flat);
       fn(B, C, P, card);
       // A web tab's block goes with its tab (and its page closes).
       const keep = new Set(rightTabs().tabs.map((t) => webBlock(t.view)).filter(Boolean));
       if (card) card.children = card.children.filter((n) => !n.id.startsWith("dock-web-") || keep.has(n.id));
       if (card) {
         const bar = card.children.filter((n) => n.id === "dock-bar"), rest = card.children.filter((n) => n.id !== "dock-bar");
-        card.children = [...bar, { id: "dock-panes", type: shared("pipeline.rtSplitDir") === "right" ? "row" : "column", children: rest,
-          // (A split's halves: drag the line between them to resize.)
-          divider: { width: 1, color: "#00000000", hover: { color: "#ffffffd9", width: 1, reach: 24, style: "handle" } } }];
+        const split = rest.find((n) => n.id === "dock-split");
+        const CARD = { background: "#171717", border: { width: 1, color: "#ffffff0a" }, radius: 18, shadow: "sm" };
+        const head = (w) => ({ id: `dock-head-${w}`, type: "block", size: { px: 34 }, content: { mod: "pipeline-board", props: { part: "paneHead", pane: w, side: "right" } } });
+        if (split) {
+          // Split: the panel's own card goes (the app's background shows), and the bar and each half are cards
+          // of their own with a gap between: you see where it's split.
+          Object.assign(card, { background: "#00000000", border: { width: 0, color: "#00000000" } });
+          delete card.shadow;
+          card.children = [...bar, { id: "dock-panes", type: shared("pipeline.rtSplitDir") === "right" ? "row" : "column", padding: [6, 0],
+            // (The 6px line between the halves is the gap; drag it to resize.)
+            divider: { width: 6, color: "#00000000", hover: { color: "#ffffff40", width: 2, reach: 12, style: "handle" } },
+            children: [{ id: "dock-pa", type: "column", resizable: false, ...CARD, children: [head("a"), ...rest.filter((n) => n.id !== "dock-split")] },
+              { id: "dock-pb", type: "column", resizable: false, ...CARD, children: [head("b"), split] }] }];
+        } else {
+          Object.assign(card, { background: CARD.background, border: CARD.border, shadow: "sm" });
+          card.children = [...bar, { id: "dock-panes", type: "column", resizable: false, children: rest }];
+        }
       }
     });
   }
