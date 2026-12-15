@@ -3992,17 +3992,17 @@ export default class PipelineBoard extends View {
         .border(1).border_color(this.msFilter ? O.fg + "33" : O.border).bg(this.msFilter ? O.fg + "24" : O.fg + "0a")
         .text_size(T.sm).font_medium().text_color(O.fg).hover((st) => st.bg(O.fg + "14"))
         .on_click((_e, cx) => { this.msMenuOpen = !open; cx.notify(); })
-        .child(msName(this.msFilter))
+        .child(div().max_w(300).truncate().child(msName(this.msFilter)))
         // What the filter hides, so a ticket in another milestone isn't "missing".
         .when(Boolean(this.msFilter), (el) => { const n = cards.filter((c) => !this.msMatch(c)).length;
           return n ? el.child(div().text_size(T.xs).text_color(O.mutedFg).child(`· ${n} hidden`)) : el; })
         .child(div().text_size(T.xs).text_color(O.mutedFg).child(open ? "▴" : "▾")))).anchor("top_left")
-      .when(Boolean(open), (el) => el.content(v_flex().id("bc-ms-menu").mt(6).w(200).p(6).gap(2).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg()
+      .when(Boolean(open), (el) => el.content(v_flex().id("bc-ms-menu").mt(6).w(380).p(6).gap(2).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg()
         .on_mouse_down_out((_e, cx) => { this.msMenuOpen = false; cx.notify(); })
         .children([["", "All milestones"], ...keys.map((k) => [k, msName(k)])].map(([k, l]) => this.pageItem(`bc-ms-${k || "all"}`, () => { this.msFilter = k; this.msMenuOpen = false; try { localStorage.setItem("msFilter", k); } catch {} }, h_flex().id(`bc-ms-${k || "all"}`).h(32).px(8).gap(8).items_center()
           .rounded(R.md).cursor_pointer().hover((st) => st.bg(O.hover))
           .on_click((_e, cx) => { this.msFilter = k; this.msMenuOpen = false; try { localStorage.setItem("msFilter", k); } catch {} cx.notify(); })
-          .child(div().flex_1().text_size(T.sm).text_color(O.fg).child(l))
+          .child(div().flex_1().min_w(0).truncate().text_size(T.sm).text_color(O.fg).tooltip(l).child(l))
           .when((this.msFilter ?? "") === k, (e2) => e2.child(div().text_size(T.sm).text_color(O.fg).child("✓"))))))))
       : null;
     const sep = () => div().w(1).h(16).mx(4).flex_none().bg(O.border);
@@ -5657,7 +5657,7 @@ export default class PipelineBoard extends View {
       .on_click((_e, cx) => { this.pullScopeOpen = open ? null : name; cx.notify(); })
       .child(div().text_size(T.sm).text_color(O.fg).child(label))
       .child(svg("mods/workspace-chrome/chevron-down.svg").size(11).text_color(O.mutedFg))).anchor("top_left")
-      .when(open, (el) => el.content(v_flex().id(`${key}-menu`).mt(6).w(260).p(6).gap(2).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg()
+      .when(open, (el) => el.content(v_flex().id(`${key}-menu`).mt(6).w(400).p(6).gap(2).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg()
         .on_mouse_down_out((_e, cx) => { this.pullScopeOpen = null; cx.notify(); })
         .child(row("all", "All milestones", !only.length, ["--all-milestones"]))
         .children(names.map((n, i) => row(`m${i}`, `Only ${n}`, only.length === 1 && milestoneShort(only[0]) === milestoneShort(n), ["--only", n])))));
