@@ -949,7 +949,9 @@ def cmd_recheck(args):
                 else:
                     set_stage(k, to, note)
             shep = (t.get("agents") or {}).get("shepherd")
-            if not paused and t.get("parked") and verdict in ("merged", "changes"):
+            # Parked, or its bots are simply gone (retired, Herdr restarted): wake the shepherd for work it has to do.
+            gone = not any(bot_running(x, live) for x in (t.get("agents") or {}).values())
+            if not paused and (t.get("parked") or gone) and verdict in ("merged", "changes"):
                 try:
                     wake_ticket(t["id"], {"merged": f"{t['id']}'s PRs to main are merged; it's at {st.get(to, {}).get('label', to)}.",
                                           "changes": f"a reviewer asked for changes on {t['id']}'s PR to main; address them."}[verdict])
