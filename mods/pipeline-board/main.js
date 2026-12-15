@@ -5662,7 +5662,12 @@ export default class PipelineBoard extends View {
       const doingNow = c.botDown ? "Not running" : c.raw?.parked ? `Parked · waiting on ${c.raw.parked.waiting}` : String(ag?.title ?? "").replace(/^[^A-Za-z0-9]+/, "").trim() || c.label || c.stage;
       const btn = (id, label, onClick, kind = null) => ui.button(`${id}-${c.id}`, label, { variant: kind ?? "secondary", size: "xs", onClick });
       const role = Object.entries(c.raw?.robots ?? {}).find(([, n]) => n === faceWho)?.[0];
-      return v_flex().id(`botcard-${c.id}`).mt(6).w(240).p(12).gap(10).rounded(R.lg).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg().text_color(O.fg)
+      // Eases in as it opens (faded and 6px high, then in place), as the rail's menus do.
+      const up = Boolean(this.botUp?.[c.id]);
+      return v_flex().id(`botcard-${c.id}`).relative().mt(6).w(240).p(12).gap(10).rounded(R.lg).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg().text_color(O.fg)
+        .top(up ? 0 : -6).opacity(up ? 1 : 0)
+        .transition("top", { duration: 200, easing: "ease-out" }).transition("opacity", { duration: 160, easing: "ease-out" })
+        .on_hover((h, cx) => { this.botIn = h ? c.id : null; if (!h) { (this.botUp ??= {})[c.id] = false; cx.notify(); } })
         .child(h_flex().gap(10).items_center()
           .child(blob(faceWho, blobStatus({ running: !c.botDown, waiting: Boolean(c.you), status: c.stuck?.status, stage: c.stage }), 28))
           .child(v_flex().min_w(0).child(div().truncate().text_size(T.base).font_semibold().child(faceWho))
@@ -5684,7 +5689,11 @@ export default class PipelineBoard extends View {
         .tooltip(`Blocked by ${todoBy.join(", ")}`)
         .child(svg("mods/pipeline-board/icons/lock.svg").size(11).flex_none()).child(todoBy.join(", "))))
       .when(Boolean(faceEl), (el) => el.child(HoverCard.new(`botc-${c.id}`).anchor("top_right").open_delay(250).close_delay(200)
-        .trigger(faceEl).content(botCard())));
+        .trigger(faceEl.on_hover((h, cx) => {
+          this.botUp ??= {};
+          if (h) this.botUpT = cx.timer.after(270, (cx) => { this.botUp[c.id] = true; cx.notify(); });
+          else this.botUpT = cx.timer.after(60, (cx) => { if (this.botIn !== c.id) { this.botUp[c.id] = false; cx.notify(); } });
+        })).content(botCard())));
     const chip = (id, kids, tip = null) => h_flex().id(id).flex_none().h(22).px(8).gap(5).items_center().rounded_full()
       .border(1).border_color(O.border).font_family(SANS).text_size(T.xs).text_color(O.mutedFg)
       .when(Boolean(tip), (el) => el.tooltip(tip)).children(kids);
