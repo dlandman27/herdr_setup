@@ -5675,8 +5675,14 @@ export default class PipelineBoard extends View {
             ? btn("bc-resume", "Resume", (cx) => resumeTicket(c.id).then(() => this.reload(cx)))
             : btn("bc-pause", "Pause", (cx) => pauseTicket(c.id).then(() => this.reload(cx))))));
     };
+    // A Todo card's blocker sits at the top right (where a bot's face would be): a lock and what it waits on.
+    const todoBy = c.phase === "todo" && !c.tracked ? ((this.plans?.[c.project]?.tickets ?? []).find((x) => x.id === c.id)?.blockedBy ?? []) : [];
     const top = h_flex().gap(6).items_center().min_w(0).h(22).text_size(T.sm).text_color(O.mutedFg).child(div().flex_none().child(c.id))
       .child(div().flex_1())
+      .when(todoBy.length > 0, (el) => el.child(h_flex().id(`tblk-${c.id}`).flex_none().h(22).px(8).gap(5).items_center().rounded_full()
+        .bg(O.review + "1f").border(1).border_color(O.review + "55").text_size(T.xs).font_semibold().text_color(O.review)
+        .tooltip(`Blocked by ${todoBy.join(", ")}`)
+        .child(svg("mods/pipeline-board/icons/lock.svg").size(11).flex_none()).child(todoBy.join(", "))))
       .when(Boolean(faceEl), (el) => el.child(HoverCard.new(`botc-${c.id}`).anchor("top_right").open_delay(250).close_delay(200)
         .trigger(faceEl).content(botCard())));
     const chip = (id, kids, tip = null) => h_flex().id(id).flex_none().h(22).px(8).gap(5).items_center().rounded_full()
@@ -5746,14 +5752,14 @@ export default class PipelineBoard extends View {
       const pos = this.queuePos(c.id);
       const starting = this.starting.has(c.id);
       const go = this.pipeError ? null : (cx) => this.start(c, cx);
-      const [text, tone, btn] = by.length ? [`Blocked by ${by.join(", ")}`, O.review, ["Start anyway", null]]
-        : pos ? [`Next ${pos} · starts when a build slot frees`, O.fg + "b3", ["Start now", null]]
-        : ["Ready to start", O.fg + "b3", ["Start", "primary"]];
+      // (Its blocker is at the top right; this row says what it touches, its place in the queue, and Start.)
+      const btn = by.length ? ["Start anyway", null] : pos ? ["Start now", null] : ["Start", "primary"];
       now = h_flex().gap(8).items_center().min_w(0).min_h(24).text_size(T.xs)
-        .child(by.length ? svg("mods/pipeline-board/icons/lock.svg").size(13).flex_none().text_color(O.review) : statusPie("todo", 14))
-        .child(div().id(`todo-line-${c.id}`).min_w(0).truncate().text_color(tone).when(by.length > 0, (el) => el.font_semibold()).when(!by.length, (el) => el.font_medium())
-          .when(by.length > 0, (el) => el.tooltip(`Waits on ${by.map((b) => `${b} (${where(b)})`).join(", ")}`)).child(text))
+        .child(statusPie("todo", 14))
+        .child(div().id(`todo-line-${c.id}`).min_w(0).truncate().font_family(c.service ? MONO : SANS).text_color(O.mutedFg)
+          .child(c.service ?? (by.length ? "Blocked" : "Ready to start")))
         .child(div().flex_1())
+        .when(pos > 0 && !by.length, (el) => el.child(div().id(`todo-q-${c.id}`).flex_none().text_color(O.passive).tooltip("Auto-pull starts it when a build slot frees").child(`Next ${pos}`)))
         .child(starting ? div().flex_none().text_color(O.passive).child("Starting…")
           : this.button(t, `start-${c.id}`, btn[0], go, "pipe can't run from Herdr", btn[1]));
     } else if (c.tracked && this.colOf(c) === "build" && !c.stuck && !c.botDown && !c.raw?.parked) {
@@ -5803,9 +5809,9 @@ export default class PipelineBoard extends View {
     }
 
     // The service and a Linear mismatch, quietly at the end.
-    const foot = (c.service || linearOff) ? h_flex().gap(6).items_center().min_w(0).h(18)
+    const foot = ((c.service && !(c.phase === "todo" && !c.tracked)) || linearOff) ? h_flex().gap(6).items_center().min_w(0).h(18)
       // What it touches (its service / repo), bottom left.
-      .when(Boolean(c.service), (el) => el.child(div().min_w(0).truncate().font_family(MONO).text_size(T.xs).text_color(O.passive).child(c.service)))
+      .when(Boolean(c.service) && !(c.phase === "todo" && !c.tracked), (el) => el.child(div().min_w(0).truncate().font_family(MONO).text_size(T.xs).text_color(O.passive).child(c.service)))
       .child(div().flex_1())
       .when(Boolean(linearOff), (el) => el.child(div().id(`lin-${c.id}`).flex_none().text_size(T.xs).text_color(O.validating)
         .tooltip(String(c.raw?.linear_error ?? "Linear's status doesn't match")).child("Linear out of sync")))
