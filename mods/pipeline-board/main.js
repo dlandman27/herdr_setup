@@ -5714,7 +5714,8 @@ export default class PipelineBoard extends View {
         : ["Ready to start", O.fg + "b3", ["Start", "primary"]];
       now = h_flex().gap(8).items_center().min_w(0).min_h(24).text_size(T.xs)
         .child(statusPie("todo", 14, by.length ? O.passive : null))
-        .child(div().min_w(0).truncate().font_medium().text_color(tone).tooltip(by.length ? `Waits on ${by.map((b) => `${b} (${where(b)})`).join(", ")}` : null).child(text))
+        .child(div().id(`todo-line-${c.id}`).min_w(0).truncate().font_medium().text_color(tone)
+          .when(by.length > 0, (el) => el.tooltip(`Waits on ${by.map((b) => `${b} (${where(b)})`).join(", ")}`)).child(text))
         .child(div().flex_1())
         .child(starting ? div().flex_none().text_color(O.passive).child("Starting…")
           : this.button(t, `start-${c.id}`, btn[0], go, "pipe can't run from Herdr", btn[1]));
