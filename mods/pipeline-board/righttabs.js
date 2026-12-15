@@ -21,7 +21,7 @@ const canWeb = () => {
   return webOk === true;
 };
 import { MONO, N as NEUTRAL, O, R, SANS, T, isLight } from "./look.js";
-import { loadSessions, openSession, titleOf } from "./sessions.js";
+import { loadSessions, openSession, titleOf, copyIdBtn } from "./sessions.js";
 import { dockTo, DOCK_WIDTHS } from "./main.js";
 import { focusRing } from "./ui.js"; // (a cycle, but only used on a click)
 // hc by its full path: Herdr can start without the shell's PATH (~/.local/bin isn't on it).
@@ -316,6 +316,8 @@ export const rightTabsMethods = {
       // Its width, one click to the next of the set widths (narrow, half, two-thirds; ⌘⌥1–3 go straight to one).
       .child(btn("rt-width", "workspace-chrome/panel-right", `Width: ${DOCK_WIDTHS.map(([, l, k]) => `${l} ${k}`).join(" · ")}`,
         () => { this.dockW = ((this.dockW ?? 1) % 3) + 1; dockTo(this.dockW); }))
+      // A chat's session id, to the clipboard.
+      .when(act?.view.kind === "session" && Boolean(act.view.id), (el) => el.child(copyIdBtn(this, act.view.id, 28)))
       .when(Boolean(canWide), (el) => el.child(btn("rt-wide", "pipeline-board/icons/expand", "Open in the centre", () => ask("wide"))))
       // A document: just reload, and the address bar if you want to browse from it.
       .when(appWeb, (el) => el.child(btn("rt-doc-reload", "pipeline-board/icons/reload", "Reload", () => run("web.reload", { id: activeWeb() })))

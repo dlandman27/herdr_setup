@@ -326,6 +326,23 @@ export function facePicker(view, id, faceEl) {
         .child(ui.button(`fp-reset-${id}`, "Default", { variant: "ghost", size: "sm", onClick: (cx) => set(null, cx) })))));
 }
 
+// Copy a chat's session id (a uuid) to the clipboard; the button shows a check for a moment after.
+export function copyIdBtn(view, id, size = 28) {
+  const done = view.copiedId === id && Date.now() - (view.copiedAt ?? 0) < 1500;
+  return div().id(`copy-id-${size}`).size(size).flex_none().rounded_full().flex().items_center().justify_center().cursor_pointer()
+    .text_color(done ? O.ready : O.mutedFg).hover((st) => st.bg(O.hover).text_color(O.fg))
+    .tooltip(done ? "Copied" : `Copy chat ID (${String(id).slice(0, 8)}…)`)
+    .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+    .on_click((_e, cx) => {
+      if (!/^[0-9a-f-]{8,}$/i.test(String(id))) return;
+      exec("/bin/sh", ["-c", `printf %s '${id}' | /usr/bin/pbcopy`]).catch(() => null);
+      view.copiedId = id; view.copiedAt = Date.now();
+      view.copiedT = cx.timer.after(1600, (cx) => cx.notify());
+      cx.notify();
+    })
+    .child(svg(done ? "mods/workspace-chrome/check.svg" : "mods/pipeline-board/icons/copy.svg").size(14));
+}
+
 // The Queen's row: always first in Chats. Click: her chat (woken first if she's parked).
 function queenRow(view) {
   const q = shared("pipeline.overseer") ?? {};
@@ -926,6 +943,8 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
         .child(sessionTitle(view, s.id, titleOf(s), (el) => el.text_size(T.md).font_semibold().text_color(O.fg)))
         .child(div().id("ss-where").truncate().text_size(T.xs).text_color(O.mutedFg).tooltip(s.cwd ?? "")
           .child(`${folder(s.cwd)}${s.branch && s.branch !== "HEAD" ? ` · ${s.branch}` : ""} · ${s.active ? "active now" : `${ago(s.at)} ago`}`)))
+      // Its session id, to the clipboard (for `claude --resume <id>`): the icon turns to a check a moment.
+      .child(copyIdBtn(view, s.id, 30))
       .when(!pane, (el) => el.child(div().id("ss-beside").size(30).flex_none().rounded_full().flex().items_center().justify_center().cursor_pointer()
         .text_color(O.mutedFg).hover((st) => st.bg(O.hover).text_color(O.fg)).tooltip("Open beside (right panel)")
         // Moving it beside: its tab closes here and the main area goes back to All sessions.
