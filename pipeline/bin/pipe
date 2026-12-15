@@ -375,6 +375,10 @@ def set_stage(t, stage, note=None, sync=True):
     elif stage != prev:
         t.pop("note", None)
     t.setdefault("history", []).append(entry)
+    # Moved on from where it was parked (its bots are working again): no longer parked. (A stale park record
+    # kept PLAT-1399 showing "Parked · waiting on review" while it was back in local testing.)
+    if t.get("parked") and stage != t["parked"].get("stage") and stage not in PARK_STAGES:
+        t.pop("parked", None)
     # Left a lane (on to a stage waiting on Dylan, parked, paused, done): a slot is free, so pull.
     if prev in LANE_OF and LANE_OF.get(stage) != LANE_OF.get(prev):
         pull_soon()

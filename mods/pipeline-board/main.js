@@ -3992,7 +3992,11 @@ export default class PipelineBoard extends View {
         .border(1).border_color(this.msFilter ? O.fg + "33" : O.border).bg(this.msFilter ? O.fg + "24" : O.fg + "0a")
         .text_size(T.sm).font_medium().text_color(O.fg).hover((st) => st.bg(O.fg + "14"))
         .on_click((_e, cx) => { this.msMenuOpen = !open; cx.notify(); })
-        .child(msName(this.msFilter)).child(div().text_size(T.xs).text_color(O.mutedFg).child(open ? "▴" : "▾")))).anchor("top_left")
+        .child(msName(this.msFilter))
+        // What the filter hides, so a ticket in another milestone isn't "missing".
+        .when(Boolean(this.msFilter), (el) => { const n = cards.filter((c) => !this.msMatch(c)).length;
+          return n ? el.child(div().text_size(T.xs).text_color(O.mutedFg).child(`· ${n} hidden`)) : el; })
+        .child(div().text_size(T.xs).text_color(O.mutedFg).child(open ? "▴" : "▾")))).anchor("top_left")
       .when(Boolean(open), (el) => el.content(v_flex().id("bc-ms-menu").mt(6).w(200).p(6).gap(2).rounded(R.card).bg(O.card).border(1).border_color(O.cardEdge).shadow_lg()
         .on_mouse_down_out((_e, cx) => { this.msMenuOpen = false; cx.notify(); })
         .children([["", "All milestones"], ...keys.map((k) => [k, msName(k)])].map(([k, l]) => this.pageItem(`bc-ms-${k || "all"}`, () => { this.msFilter = k; this.msMenuOpen = false; try { localStorage.setItem("msFilter", k); } catch {} }, h_flex().id(`bc-ms-${k || "all"}`).h(32).px(8).gap(8).items_center()
