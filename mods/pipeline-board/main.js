@@ -582,6 +582,9 @@ export default class PipelineBoard extends View {
     // (The centre's chat box keeps its draft; the side panel's chats keep theirs, per chat, above.)
     if (props()?.part === "main") keepDraft(this.sessReply, "main");
     else if (props()?.part === "session") keepDraft(this.sessReply, `sess:${props().session}`);
+    // The board's search (its toolbar's search button): narrows the lists to matching tickets.
+    this.boardQ = InputState.new({ placeholder: "Find a ticket: ID, title, PR, service…" });
+    this.boardQ.on("change", (_e, cx) => cx.notify());
     // The nav's Projects list: its search (the head's search icon opens it).
     this.projQ = InputState.new({ placeholder: "Search projects" });
     this.projQ.on("change", (_e, cx) => cx.notify());
@@ -3828,7 +3831,7 @@ export default class PipelineBoard extends View {
 
   // A board: its lists on the backdrop, with its header (head, a glass viewHead) laid over the top.
   columns(t, list, phases, head = null) {
-    list = list.filter((c) => this.msMatch(c));
+    list = list.filter((c) => this.msMatch(c) && this.boardMatch(c));
     // The keyboard's map of the board (boardkeys): the cards as drawn, a list per column.
     this.kbCols = []; this.kbScope = this.scopeOf();
     this.freshenPrs(list);
@@ -3940,13 +3943,38 @@ export default class PipelineBoard extends View {
           .when((this.msFilter ?? "") === k, (e2) => e2.child(div().text_size(T.sm).text_color(O.fg).child("✓"))))))))
       : null;
     const sep = () => div().w(1).h(16).mx(4).flex_none().bg(O.border);
+    // Search: a button that opens a box (open while it has words in it).
+    const typed = Boolean((this.boardQ?.value?.() ?? "").trim());
+    const searchOpen = this.boardSearch || typed;
+    const search = searchOpen
+      ? h_flex().id("bc-search").relative().h(28).w(280).px(10).gap(8).items_center().rounded(R.md).bg(O.fg + "0d").border(1).border_color(O.border)
+        .child(ui.focusRing(this.boardQ, R.md))
+        .child(svg("mods/workspace-chrome/search.svg").size(13).flex_none().text_color(O.mutedFg))
+        .child(div().flex_1().min_w(0).child(Input.new(this.boardQ).w_full().text_size(T.sm).text_color(O.fg)))
+        .child(div().id("bc-search-x").size(18).flex_none().rounded(R.sm).flex().items_center().justify_center().cursor_pointer()
+          .text_color(O.mutedFg).hover((st) => st.bg(O.hover).text_color(O.fg)).tooltip("Clear and close")
+          .on_click((_e, cx) => { this.boardQ.set_value?.(""); this.boardSearch = false; cx.notify(); })
+          .child(svg("mods/workspace-chrome/x.svg").size(11)))
+      : div().id("bc-search-btn").size(28).flex_none().rounded(R.md).flex().items_center().justify_center().cursor_pointer()
+        .hover((st) => st.bg(O.hover)).tooltip("Find a ticket")
+        .on_click((_e, cx) => { this.boardSearch = true; this.boardSearchT = cx.timer.after(30, () => this.boardQ?.focus?.()); cx.notify(); })
+        .child(svg("mods/workspace-chrome/search.svg").size(15).text_color(O.mutedFg));
     return h_flex().flex_none().flex_wrap().gap(6).items_center().px(20).pt(12)
+      .child(search).child(sep())
       .when(views, (el) => el.child(ui.tabs(`bc-view-${projectSlug(scope)}`, this.boardViews(scope).map((k) => [k, BOARD_VIEWS[k][0]]), bview,
         (k, cx) => { this.setBoardView(scope, k); cx.notify(); })))
       .when(bview !== "graph", (el) => el.when(views, (e2) => e2.child(sep()))
         .child(ui.tabs(`bc-sort-${projectSlug(scope)}`, SORTS, this.sortBy ?? "priority",
           (k, cx) => { this.sortBy = k; try { localStorage.setItem("sortBy", k); } catch {} cx.notify(); })))
       .when(Boolean(ms), (el) => el.child(sep()).child(ms));
+  }
+
+  // The board's search: every word in the ticket's ID, title, milestone, service, stage or PR numbers.
+  boardMatch(c) {
+    const q = (this.boardQ?.value?.() ?? "").trim().toLowerCase();
+    if (!q) return true;
+    const hay = `${c.id} ${c.title ?? ""} ${c.milestone ?? ""} ${c.service ?? ""} ${c.label ?? ""} ${(c.prs ?? []).map((p) => p.url).join(" ")}`.toLowerCase();
+    return q.split(/\s+/).every((w) => hay.includes(w));
   }
 
   // The milestone filter: "" (all), a milestone's short name (M1…), or "none" (no milestone).
