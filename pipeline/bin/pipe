@@ -2308,6 +2308,15 @@ def cmd_sweep(args):
                 print(f"{x['id']}: parked (waiting on {x['waiting']})")
         except Exception as e:
             print(f"pipe: park: {e}", file=sys.stderr)
+        # Linear kept in step with the board (every 15 minutes: a call per ticket in flight).
+        stamp = os.path.join(ROOT, ".linear-sync")
+        try:
+            if time.time() - (os.path.getmtime(stamp) if os.path.exists(stamp) else 0) > 900:
+                open(stamp, "w").close()
+                with contextlib.redirect_stdout(io.StringIO()):
+                    cmd_sync([])
+        except Exception as e:
+            print(f"pipe: linear sync: {e}", file=sys.stderr)
         try:
             for x in watchdog():
                 print(f"{x['id']}: {x['role']}: {x['what']}")
@@ -2623,6 +2632,12 @@ def cmd_sync(args):
             was = linear_status(t["id"], want)
         except (SystemExit, OSError) as e:
             print(f"{t['id']}: couldn't move to {want}: {e}", file=sys.stderr)
+            # Noted on the ticket: the board shows "Linear out of sync" only then.
+            with locked():
+                t2 = read(t["id"], must=False)
+                if t2:
+                    t2["linear_error"] = f"couldn't move Linear to {want}: {e}"
+                    write(t2)
             continue
         if was:
             moved += 1

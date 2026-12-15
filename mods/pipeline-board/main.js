@@ -5636,7 +5636,9 @@ export default class PipelineBoard extends View {
     const chat = c.stuck?.addr ?? need.from ?? c.agent ?? null;
     const unblocks = this.prio?.[c.id]?.unblocks ?? 0;
     // Linear's status only when it disagrees with the column (Linear lagging or ahead).
-    const linearOff = c.tracked && c.linearStatus && BY_LINEAR[c.linearStatus] && BY_LINEAR[c.linearStatus] !== c.phase ? c.linearStatus : null;
+    // Linear behind the board is fixed by the sweep (pipe sync, every 15 minutes): the card says so only when
+    // that failed (linear_error on the ticket).
+    const linearOff = c.tracked && c.raw?.linear_error ? (c.linearStatus ?? "out of sync") : null;
     const sz = c.you ? this.cardSz?.[c.id] : null;
 
     // Linear's card: the ID on top, the title, then a row of small outlined chips (milestone, what it
@@ -5775,7 +5777,7 @@ export default class PipelineBoard extends View {
     const foot = linearOff ? h_flex().gap(6).items_center().min_w(0).h(18)
       .child(div().flex_1())
       .when(Boolean(linearOff), (el) => el.child(div().id(`lin-${c.id}`).flex_none().text_size(T.xs).text_color(O.validating)
-        .tooltip("Linear's status doesn't match this column").child(`Linear: ${linearOff}`)))
+        .tooltip(String(c.raw?.linear_error ?? "Linear's status doesn't match")).child("Linear out of sync")))
       : null;
 
     // On hover, top right: Pause/Resume and Chat.
