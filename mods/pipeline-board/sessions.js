@@ -1034,17 +1034,15 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
       .child(div().text_color(EMBER).child("✻")).child(`${VERBS[hashOf(m.at) % VERBS.length][1]} for ${dur(m.secs ?? 0)}`);
     // Where Claude Code compacted the chat (its summary is hidden): a line across with the words in the middle.
     if (m.kind === "compacted") return h_flex().id(`tm-${i}`).w_full().gap(10).items_center().py(4).text_size(T.xs).text_color(O.passive)
-      .tooltip(when(m.at) ? `Compacted · ${when(m.at)}` : "Compacted")
       .child(div().flex_1().h(1).bg(O.border)).child(div().flex_none().child("✻ Conversation compacted")).child(div().flex_1().h(1).bg(O.border));
     // A slash command you ran, and what it printed (they don't go to Claude, so no bubble of their own).
     if (m.kind === "command") return h_flex().id(`tm-${i}`).w_full().justify_end()
       .child(div().id(`tmc-${i}`).px(10).py(5).rounded_full().bg(isLight() ? O.cardHover : NEUTRAL[800]).border(1).border_color(O.cardEdge)
-        .font_family(MONO).text_size(T.sm).text_color(O.fg).tooltip(when(m.at) ? `You · ${when(m.at)}` : "You").child(m.text));
+        .font_family(MONO).text_size(T.sm).text_color(O.fg).child(m.text));
     // A "!" shell command: a terminal line ($ and the command, mono, on the right like your messages);
     // what it printed in a dark mono box under it.
     if (m.kind === "shell") return h_flex().id(`tm-${i}`).w_full().justify_end()
       .child(h_flex().id(`tms-${i}`).max_w(640).min_w(0).px(10).py(6).gap(8).items_start().rounded(R.md).bg(O.page).border(1).border_color(O.border)
-        .tooltip(when(m.at) ? `You ran · ${when(m.at)}` : "You ran")
         .child(div().flex_none().font_family(MONO).text_size(T.sm).font_bold().text_color(O.ready).child("$"))
         .child(div().min_w(0).font_family(MONO).text_size(T.sm).text_color(O.fg).child(m.text)));
     if (m.kind === "shellout") {
@@ -1058,7 +1056,6 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
         .child(div().font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(o.text)).when(o.more, (el) => el.child(moreBtn(key)));
     }
     const c = clip(m.text, key);
-    const tip = when(m.at);
     // Pasted images, above the message (a click opens the full picture).
     const pics = (m.images ?? []).length ? h_flex().id(`tmi-${i}`).w_full().gap(6).flex_wrap().when(m.role === "user", (el) => el.justify_end())
       // Each picture in a faded squiggle frame (quiet, like tool calls), inset enough that the picture's
@@ -1082,8 +1079,8 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
           const o = view.bubSz[key];
           if (!o || Math.abs(o.w - size.width) > 0.5 || Math.abs(o.h - size.height) > 0.5) { view.bubSz[key] = { w: size.width, h: size.height }; cx.notify(); }
         })
-        .when(Boolean(tip), (el) => el.tooltip(`You · ${tip}`)).child(markdown(c.text, `tm-${i}-md`)).when(c.more, (el) => el.child(moreBtn(key))))
-      : v_flex().id(`tm-${i}`).w_full().min_w(0).max_w(760).when(Boolean(tip), (el) => el.tooltip(`Claude · ${tip}`)).child(markdown(c.text, `tm-${i}-md`)).when(c.more, (el) => el.child(moreBtn(key)));
+        .child(markdown(c.text, `tm-${i}-md`)).when(c.more, (el) => el.child(moreBtn(key))))
+      : v_flex().id(`tm-${i}`).w_full().min_w(0).max_w(760).child(markdown(c.text, `tm-${i}-md`)).when(c.more, (el) => el.child(moreBtn(key)));
     if (!pics) return m.pending ? div().w_full().opacity(0.6).child(msg) : msg;
     return v_flex().id(`tmw-${i}`).w_full().gap(6).when(Boolean(m.pending), (el) => el.opacity(0.6)).child(pics).when(Boolean(String(m.text ?? "").trim()), (el) => el.child(msg));
   };
