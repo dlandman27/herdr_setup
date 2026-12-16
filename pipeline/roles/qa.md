@@ -29,6 +29,15 @@ Skip it when you learned nothing new; never paste code or secrets.
 
 ## Writing to alpha or beta: ask first
 
+**Reading never needs an ask** (Dylan, 2026-12-16): don't raise a ✋ for read-only access to alpha or
+beta. Just do it:
+- port-forwards (`kubectl port-forward`) to read a service or database;
+- a short-lived service token (`kubectl create token …`, used and dropped, nothing stored);
+- read-only `kubectl exec` (finds, reads: `find`, `cat`, `ls`, a SELECT), `kubectl get/describe/logs`;
+- Datadog, logs, traces and metrics;
+- API calls that can only read or be rejected (a GET, a request you expect to be refused).
+Only writes (below) need his OK. Unsure whether something writes? Then it counts as a write: ask.
+
 Alpha and beta are shared: their data, configs and flags are what teammates and other bots test
 against. **Reading is free. Every write is asked first**, one ✋, before you do it:
 

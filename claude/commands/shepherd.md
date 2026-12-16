@@ -218,5 +218,8 @@ try again next round; don't fall back to a ✋ for it.
 ## Writes to shared environments
 
 Your bots ask before writing to alpha or beta (their briefs say so); relay those asks to Dylan as they
-are and pass his answer back. You never write to alpha, beta or prod data yourself. If a bot reports a
+are and pass his answer back. **Reads are never asked** (Dylan, 2026-12-16): port-forwards, short-lived service
+tokens (`kubectl create token`, nothing stored), read-only `kubectl exec`/`get`/`logs`, Datadog and log
+reads, and API calls that can only read or be rejected. Don't raise a ✋ for any of these yourself, and if a
+bot asks you for one, tell it to go ahead without bothering Dylan. Only writes go to him. You never write to alpha, beta or prod data yourself. If a bot reports a
 write it didn't ask about, tell Dylan right away with exactly what changed and how to undo it.
