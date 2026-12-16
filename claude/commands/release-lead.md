@@ -29,6 +29,12 @@ release gets it too). States: `active` (doing it now), `you` (waiting on Dylan: 
 
 Set each one as you reach it; a step you skip, `skipped` with why.
 
+## 0. Only one captain
+
+Register first (`pipe agent <ID> release`). If it refuses because another captain is live, **stand down**:
+don't ask Dylan anything, don't set a stage or step, don't write anything; close yourself
+(`hc kill $HC_TERMINAL_ID`). The other one has it.
+
 ## 1. Register and read
 
 For each ticket: `pipe agent <ID> release`, `pipe show <ID>` (its PRs, repo, history) and, if the

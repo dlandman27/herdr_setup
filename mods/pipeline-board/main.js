@@ -6397,6 +6397,17 @@ export default class PipelineBoard extends View {
 
   // Hand a service's Ready for Production tickets to a release lead in its own tab.
   release(service, cards, cx) {
+    // One captain a release: a click while one is starting, or with one already running for these tickets,
+    // opens that one instead (four once started in a minute, each asking Dylan the same thing).
+    const termsNow = new Map(terminals().map((x) => [x.address, x.state]));
+    const live = cards.map((c) => c.raw?.agents?.release).find((a) => a && termsNow.get(a) === "live");
+    if (live) { const c = cards.find((x) => x.raw?.agents?.release === live); this.popChat({ addr: live, role: "release", who: c?.raw?.robots?.release ?? "Captain", robot: c?.raw?.robots?.release, ticket: c?.id, project: c?.project }); return; }
+    const launched = shared("pipeline.releaseLaunch") ?? {};
+    if (this.releasing.has(service) || Date.now() - (launched[service] ?? 0) < 5 * 60000) {
+      notify({ title: `The ${service} release is already starting`, body: "Its captain opens in a new tab; give it a minute." });
+      return;
+    }
+    setShared("pipeline.releaseLaunch", { ...launched, [service]: Date.now() });
     this.releasing.add(service);
     cx.notify();
     cx.spawn(async (cx) => {

@@ -1807,6 +1807,12 @@ def cmd_agent(args):
     address = o.get("terminal") or os.environ.get("HC_TERMINAL_ID")
     if not address:
         die("no terminal: pass --terminal or run inside herdr-core ($HC_TERMINAL_ID)")
+    # One bot per role: another one live in it already (four release captains once registered over each
+    # other in a minute) means this one stands down. --force takes over anyway.
+    cur = (read(i).get("agents") or {}).get(role)
+    if cur and cur != address and "--force" not in args and bot_running(cur):
+        die(f"{i} already has a live {role} bot ({cur}). Stand down: don't ask Dylan or change anything; "
+            f"close yourself (hc kill $HC_TERMINAL_ID). (--force to take over.)")
     name = register(i, role, address, o.get("robot"))
     print(json.dumps({"ticket": i, "role": role, "terminal": address, "robot": name}))
 
