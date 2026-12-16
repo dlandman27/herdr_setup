@@ -794,6 +794,21 @@ const VERBS = [["Cooking", "Cooked"], ["Churning", "Churned"], ["Brewing", "Brew
 const hashOf = (str) => [...String(str)].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7);
 const dur = (secs) => (secs < 60 ? `${secs}s` : secs < 3600 ? `${Math.floor(secs / 60)}m ${secs % 60}s` : `${Math.floor(secs / 3600)}h ${Math.floor((secs % 3600) / 60)}m`);
 
+// Who sent a message the board or a bot typed into a chat (not Dylan), and the rest of it; null for his own.
+const AUTO = [
+  [/^Board check-in:\s*/, "Board"], [/^Auto-pull started\b/, "Auto-pull", false], [/^Queen:\s*/, "Queen"],
+  [/^Shepherd (PLAT-\d+):\s*/, "Shepherd"], [/^(Dylan reopened you after Herdr restarted|Dylan paused you|Dylan resumed you)/, "Board", false],
+  [/^Dylan's answer to "/, "Board", false], [/^Captain:\s*/, "Captain"], [/^\[(board|pipe|hive)\]\s*/i, "Board"],
+];
+export function autoSender(text) {
+  const t = String(text ?? "");
+  for (const [re, who, strip = true] of AUTO) {
+    const m = re.exec(t);
+    if (m) return { who: who === "Shepherd" ? `Shepherd ${m[1]}` : who, text: strip ? t.slice(m[0].length) : t };
+  }
+  return null;
+}
+
 export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {}) {
   view.bubSz ??= {}; // squiggles' measured sizes
   const { you: EMBER, quiet: TOOLS, more: MORE, move: NAV } = SQ;
@@ -1036,9 +1051,18 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
     if (m.kind === "compacted") return h_flex().id(`tm-${i}`).w_full().gap(10).items_center().py(4).text_size(T.xs).text_color(O.passive)
       .child(div().flex_1().h(1).bg(O.border)).child(div().flex_none().child("✻ Conversation compacted")).child(div().flex_1().h(1).bg(O.border));
     // A slash command you ran, and what it printed (they don't go to Claude, so no bubble of their own).
+    // (A terminal line, like a ! shell command: a blue / where that has a green $.)
     if (m.kind === "command") return h_flex().id(`tm-${i}`).w_full().justify_end()
-      .child(div().id(`tmc-${i}`).px(10).py(5).rounded_full().bg(isLight() ? O.cardHover : NEUTRAL[800]).border(1).border_color(O.cardEdge)
-        .font_family(MONO).text_size(T.sm).text_color(O.fg).child(m.text));
+      .child(h_flex().id(`tmc-${i}`).max_w(640).min_w(0).px(10).py(6).gap(8).items_start().rounded(R.md).bg(O.page).border(1).border_color(O.border)
+        .child(div().flex_none().font_family(MONO).text_size(T.sm).font_bold().text_color("#60a5fa").child("/"))
+        .child(div().min_w(0).font_family(MONO).text_size(T.sm).text_color(O.fg).child(String(m.text).replace(/^\//, ""))));
+    // Sent by the board or another bot, not typed by Dylan (a check-in, the queen's orders, a shepherd's
+    // relay, a revive): a quiet system line saying who, not a bubble of his.
+    const auto = m.role === "user" && !m.kind && autoSender(m.text);
+    if (auto) return h_flex().id(`tm-${i}`).w_full().gap(8).items_start().px(2).py(2)
+      .child(div().flex_none().mt(1).px(6).h(18).rounded(R.sm).bg(O.fg + "0f").border(1).border_color(O.border).flex().items_center()
+        .font_family(MONO).text_size(T.xs).text_color(O.mutedFg).child(auto.who))
+      .child(div().flex_1().min_w(0).font_family(MONO).text_size(T.xs).line_height(1.5).text_color(O.mutedFg).child(clip(auto.text, key).text));
     // A "!" shell command: a terminal line ($ and the command, mono, on the right like your messages);
     // what it printed in a dark mono box under it.
     if (m.kind === "shell") return h_flex().id(`tm-${i}`).w_full().justify_end()
