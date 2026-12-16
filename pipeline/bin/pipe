@@ -2619,6 +2619,21 @@ def cmd_sweep(args):
                 cmd_retire([t["id"], r])
         if not roles:
             remove_worktrees(t, dry)
+    # Merged to main (Dylan, 2026-12-16): the code is in main, so its worktree goes now, not at release.
+    # Its bots stay (beta QA, the release). Kept: one whose beta QA failed (the fix is worked there), a
+    # mobile app's while its beta build is being made or tested from it, and as always one with
+    # uncommitted or unpushed work or a process running in it (remove_worktrees checks).
+    st = stages()
+    for t in all_tickets():
+        if st.get(t.get("stage"), {}).get("phase") not in MERGED_PHASES or t.get("stage") == "qa-beta-failed":
+            continue
+        mobile = "mobile" in str((repos().get(t.get("repo") or "", {}) or {}).get("flow", "")) or "mobile" in str(t.get("repo") or "")
+        if mobile and t.get("stage") in ("qa-beta", "test-beta-build", "deploying-beta"):
+            continue
+        remove_worktrees(t, dry)
+
+
+MERGED_PHASES = {"beta", "ready", "preparing", "ship", "releasing", "shipped"}
 
 
 def process_cwds():
