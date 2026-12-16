@@ -4,7 +4,7 @@
 The Herdr board (mods/pipeline-board), the ticket window (mods/pipeline-agents, pr-review)
 and every pipeline bot read and write tickets through this command. Run `pipe help`.
 """
-import contextlib, fcntl, hashlib, html, io, json, os, re, shlex, subprocess, sys, time
+import contextlib, fcntl, hashlib, html, io, json, os, re, shlex, shutil, subprocess, sys, time
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 import glob as _glob, os as _os
@@ -1865,6 +1865,54 @@ def cmd_spawn(args):
 _RUNNING = None
 
 
+def disk_free_gb():
+    try:
+        st = os.statvfs(os.path.expanduser("~"))
+        return st.f_bavail * st.f_frsize / 1e9
+    except OSError:
+        return None
+
+
+# Stages a ticket sits in waiting on people or a release, its worktree idle: after SLIM_AFTER hours there,
+# its node_modules go (npm ci brings them back; the shepherd's brief says so). ~1 GB a worktree.
+SLIM_STAGES = {"ready-for-prod", "blocked-by-release", "awaiting-approvals", "tested-awaiting-approval", "ready-to-merge", "beta-verified", "paused", "blocked"}
+SLIM_AFTER = 3
+
+
+def slim_worktrees(dry=False):
+    """Free the disk: node_modules out of worktrees idle in a waiting stage, and Xcode DerivedData not
+    touched in 2 days (no xcodebuild running). Returns what it freed, by path."""
+    out = []
+    cwds = process_cwds()
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=SLIM_AFTER)
+    for t in all_tickets():
+        if t.get("stage") not in SLIM_STAGES:
+            continue
+        since = next((h["at"] for h in reversed(t.get("history") or []) if h.get("stage") == t.get("stage")), None)
+        if not since or parse_time(since) > cutoff:
+            continue
+        for p in set((t.get("worktrees") or {}).values()) | ({t["worktree"]} if t.get("worktree") else set()):
+            nm = os.path.join(p or "", "node_modules")
+            if not p or not os.path.isdir(nm) or any(c == p or c.startswith(p + "/") for c in cwds):
+                continue
+            out.append(nm)
+            if not dry:
+                shutil.rmtree(nm, ignore_errors=True)
+                with ticket(t["id"]) as k:
+                    k["slimmed"] = sorted(set(k.get("slimmed") or []) | {p})
+    dd = os.path.expanduser("~/Library/Developer/Xcode/DerivedData")
+    busy = subprocess.run(["pgrep", "-x", "xcodebuild"], capture_output=True).returncode == 0
+    if os.path.isdir(dd) and not busy:
+        old = time.time() - 2 * 86400
+        for n in os.listdir(dd):
+            q = os.path.join(dd, n)
+            if os.path.isdir(q) and n != "ModuleCache.noindex" and os.path.getmtime(q) < old:
+                out.append(q)
+                if not dry:
+                    shutil.rmtree(q, ignore_errors=True)
+    return out
+
+
 def room_for_bot(what):
     """Refuse to start another bot while the Mac is short of memory (guard's health.json, if fresh) or
     when max_bots are already running. PIPE_FORCE=1 overrides (Dylan's call)."""
@@ -1878,6 +1926,11 @@ def room_for_bot(what):
     if fresh and h.get("level") in ("tight", "critical"):
         die(f"not starting {what}: memory is {h['level']} ({h.get('free_pct')}% free, {h.get('swap_gb')} GB swap). "
             "Try again when the guard says ok (guard status), or PIPE_FORCE=1 to start it anyway.")
+    # A full disk takes Herdr down ("registry writer stopped"): no new bot under disk_min_gb free.
+    free = disk_free_gb()
+    if free is not None and free < config().get("disk_min_gb", 25):
+        die(f"not starting {what}: only {free:.0f} GB free on the disk (disk_min_gb {config().get('disk_min_gb', 25)}). "
+            "Free some space, or PIPE_FORCE=1 to start it anyway.")
     cap = config().get("max_bots", 12)
     global _RUNNING
     if _RUNNING is None:  # bots actually running Claude (a leftover shell doesn't count), counted once per command
@@ -2528,6 +2581,15 @@ def cmd_sweep(args):
         except Exception as e:
             print(f"pipe: rules: {e}", file=sys.stderr)
         try:
+            # The disk: idle worktrees' node_modules and old app builds go; under disk_min_gb, say so.
+            try:
+                for q in slim_worktrees():
+                    print(f"freed {q}")
+                free = disk_free_gb()
+                if free is not None and free < config().get("disk_min_gb", 25):
+                    print(f"pipe: disk: only {free:.0f} GB free: no new bots start until there's more", file=sys.stderr)
+            except Exception as e:
+                print(f"pipe: disk: {e}", file=sys.stderr)
             for x in watchdog():
                 print(f"{x['id']}: {x['role']}: {x['what']}")
         except Exception as e:

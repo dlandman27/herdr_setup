@@ -163,6 +163,13 @@ Check `pipe queen <ID>` each time you need one (she can start or stop). With no 
 - If you're restarted mid-ticket, rebuild your picture from `pipe show <ID>` and the PRs, re-register
   (`pipe agent <ID> shepherd`), and carry on; don't redo finished steps.
 
+## node_modules may be gone
+
+To keep the disk from filling, the sweep deletes `node_modules` from a worktree whose ticket has sat in a
+waiting stage (review, ready for prod, blocked by a release…) for 3 hours (`slimmed` on the ticket lists
+them). Before building, testing or running it locally again, check, and if it's missing run the repo's
+install (`npm ci`, or what its README says) first. Tell the builder the same.
+
 ## Design QA (chalkboard-adminpanel UI changes)
 
 Dylan, 2026-12-15: every chalkboard-adminpanel change that touches what's on screen (components, styles,
