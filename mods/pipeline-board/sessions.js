@@ -1081,8 +1081,22 @@ export function transcriptPage(view, cx, id, { pane = false, inbox = false } = {
         })
         .child(markdown(c.text, `tm-${i}-md`)).when(c.more, (el) => el.child(moreBtn(key))))
       : v_flex().id(`tm-${i}`).w_full().min_w(0).max_w(760).child(markdown(c.text, `tm-${i}-md`)).when(c.more, (el) => el.child(moreBtn(key)));
-    if (!pics) return m.pending ? div().w_full().opacity(0.6).child(msg) : msg;
-    return v_flex().id(`tmw-${i}`).w_full().gap(6).when(Boolean(m.pending), (el) => el.opacity(0.6)).child(pics).when(Boolean(String(m.text ?? "").trim()), (el) => el.child(msg));
+    // Queued (sent while Claude is busy, waiting for its turn): Send now stops what it's doing so this goes in
+    // straight away (Esc; then Enter, in case Claude Code put the queued message back in its box).
+    const sendNow = m.pending && working ? h_flex().w_full().justify_end().child(h_flex().id(`tmq-${i}`).h(24).px(10).gap(6).items_center().rounded_full()
+      .cursor_pointer().bg(O.fg + "0f").border(1).border_color(O.border).hover((st) => st.bg(O.fg + "1f"))
+      .tooltip("Stop what Claude is doing and send this now")
+      .on_click((_e, cx) => {
+        const tm = herdrTerm(id);
+        if (!tm) return;
+        exec(HC, ["keys", tm.address, "esc"]).catch(() => null);
+        view.sendNowT = cx.timer.after(900, () => { exec(HC, ["keys", tm.address, "enter"]).catch(() => null); view.trFast = Date.now(); });
+        cx.notify();
+      })
+      .child(div().text_size(T.xs).font_medium().text_color(O.fg).child("Send now"))) : null;
+    if (!pics) return m.pending ? v_flex().w_full().gap(4).child(div().w_full().opacity(0.6).child(msg)).when(Boolean(sendNow), (el) => el.child(sendNow)) : msg;
+    return v_flex().id(`tmw-${i}`).w_full().gap(6).child(v_flex().w_full().gap(6).when(Boolean(m.pending), (el) => el.opacity(0.6)).child(pics).when(Boolean(String(m.text ?? "").trim()), (el) => el.child(msg)))
+      .when(Boolean(sendNow), (el) => el.child(sendNow));
   };
   // Reply: a quiet session resumes in Herdr with this as its next message (then the live chat takes
   // over); one active elsewhere can't be typed into from here.
